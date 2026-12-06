@@ -49,42 +49,24 @@ class MessageContext:
     after: List[Message]
 
 def get_sender_name(sender_jid: str) -> str:
+    # A ponte grava só a parte do usuário (número ou LID), sem o "@...".
+    if '@' in sender_jid:
+        jids = [sender_jid]
+    else:
+        jids = [f"{sender_jid}@lid", f"{sender_jid}@s.whatsapp.net"]
+    for jid in jids:
+        name = contact_name(jid)
+        if name:
+            return name
     try:
-        conn = sqlite3.connect(MESSAGES_DB_PATH)
-        cursor = conn.cursor()
-        
-        # First try matching by exact JID
-        cursor.execute("""
-            SELECT name
-            FROM chats
-            WHERE jid = ?
+        conn = sqlite3.connect(f"file:{MESSAGES_DB_PATH}?mode=ro", uri=True)
+        user = sender_jid.split('@')[0]
+        row = conn.execute("""
+            SELECT name FROM chats
+            WHERE jid IN (?, ?) AND name IS NOT NULL AND name != ''
             LIMIT 1
-        """, (sender_jid,))
-        
-        result = cursor.fetchone()
-        
-        # If no result, try looking for the number within JIDs
-        if not result:
-            # Extract the phone number part if it's a JID
-            if '@' in sender_jid:
-                phone_part = sender_jid.split('@')[0]
-            else:
-                phone_part = sender_jid
-                
-            cursor.execute("""
-                SELECT name
-                FROM chats
-                WHERE jid LIKE ?
-                LIMIT 1
-            """, (f"%{phone_part}%",))
-            
-            result = cursor.fetchone()
-        
-        if result and result[0]:
-            return result[0]
-        else:
-            return sender_jid
-        
+        """, (f"{user}@s.whatsapp.net", f"{user}@lid")).fetchone()
+        return row[0] if row else sender_jid
     except sqlite3.Error as e:
         print(f"Database error while getting sender name: {e}")
         return sender_jid
@@ -148,7 +130,8 @@ def list_messages(
         # Add filters
         if after:
             try:
-                after = datetime.fromisoformat(after)
+                # Mesmo formato gravado pela ponte (hora local com offset), senão a comparação de texto erra.
+                after = datetime.fromisoformat(after).astimezone().isoformat(sep=' ', timespec='seconds')
             except ValueError:
                 raise ValueError(f"Invalid date format for 'after': {after}. Please use ISO-8601 format.")
             
@@ -157,7 +140,7 @@ def list_messages(
 
         if before:
             try:
-                before = datetime.fromisoformat(before)
+                before = datetime.fromisoformat(before).astimezone().isoformat(sep=' ', timespec='seconds')
             except ValueError:
                 raise ValueError(f"Invalid date format for 'before': {before}. Please use ISO-8601 format.")
             
@@ -678,10 +661,10 @@ def auth_headers() -> Dict[str, str]:
     except OSError:
         return {}
 
-def bridge_post(path: str, payload: Dict[str, Any]) -> Tuple[bool, str]:
+def bridge_post(path: str, payload: Dict[str, Any], timeout: float = 30) -> Tuple[bool, str]:
     """POST na ponte já com o token, respondendo (sucesso, mensagem) como o send_message."""
     try:
-        response = requests.post(f"{WHATSAPP_API_BASE_URL}/{path}", json=payload, headers=auth_headers(), timeout=30)
+        response = requests.post(f"{WHATSAPP_API_BASE_URL}/{path}", json=payload, headers=auth_headers(), timeout=timeout)
         if response.headers.get("Content-Type", "").startswith("application/json"):
             result = response.json()
             return result.get("success", False), result.get("message", "Unknown response")
@@ -782,122 +765,59 @@ def bridge_health() -> Tuple[bool, str]:
 
 def send_message(recipient: str, message: str, reply_to: Optional[str] = None,
                  mentions: Optional[List[str]] = None) -> Tuple[bool, str]:
-    try:
-        # Validate input
-        if not recipient:
-            return False, "Recipient must be provided"
-        if READ_ONLY:
-            return False, READ_ONLY_MSG
+    if not recipient:
+        return False, "Recipient must be provided"
+    if READ_ONLY:
+        return False, READ_ONLY_MSG
 
-        ok, reason = bridge_health()
-        if not ok:
-            return False, reason
+    ok, reason = bridge_health()
+    if not ok:
+        return False, reason
 
-        url = f"{WHATSAPP_API_BASE_URL}/send"
-        payload = {
-            "recipient": recipient,
-            "message": message,
-        }
-        if reply_to:
-            payload["reply_to"] = reply_to
-        if mentions:
-            payload["mentions"] = mentions
+    payload = {"recipient": recipient, "message": message}
+    if reply_to:
+        payload["reply_to"] = reply_to
+    if mentions:
+        payload["mentions"] = mentions
+    return bridge_post("send", payload)
 
-        response = requests.post(url, json=payload, headers=auth_headers())
-
-        # Check if the request was successful
-        if response.status_code == 200:
-            result = response.json()
-            return result.get("success", False), result.get("message", "Unknown response")
-        else:
-            return False, f"Error: HTTP {response.status_code} - {response.text}"
-
-    except requests.ConnectionError:
-        return False, BRIDGE_DOWN
-    except requests.RequestException as e:
-        return False, f"Request error: {str(e)}"
-    except json.JSONDecodeError:
-        return False, f"Error parsing response: {response.text}"
-    except Exception as e:
-        return False, f"Unexpected error: {str(e)}"
+# A ponte só responde depois de subir a mídia para o WhatsApp.
+MEDIA_SEND_TIMEOUT = 120
 
 def send_file(recipient: str, media_path: str) -> Tuple[bool, str]:
-    try:
-        # Validate input
-        if not recipient:
-            return False, "Recipient must be provided"
-        if READ_ONLY:
-            return False, READ_ONLY_MSG
-        
-        if not media_path:
-            return False, "Media path must be provided"
-        
-        if not os.path.isfile(media_path):
-            return False, f"Media file not found: {media_path}"
-        
-        url = f"{WHATSAPP_API_BASE_URL}/send"
-        payload = {
-            "recipient": recipient,
-            "media_path": media_path
-        }
-        
-        response = requests.post(url, json=payload, headers=auth_headers())
-        
-        # Check if the request was successful
-        if response.status_code == 200:
-            result = response.json()
-            return result.get("success", False), result.get("message", "Unknown response")
-        else:
-            return False, f"Error: HTTP {response.status_code} - {response.text}"
-            
-    except requests.RequestException as e:
-        return False, f"Request error: {str(e)}"
-    except json.JSONDecodeError:
-        return False, f"Error parsing response: {response.text}"
-    except Exception as e:
-        return False, f"Unexpected error: {str(e)}"
+    if not recipient:
+        return False, "Recipient must be provided"
+    if READ_ONLY:
+        return False, READ_ONLY_MSG
+    if not media_path:
+        return False, "Media path must be provided"
+    if not os.path.isfile(media_path):
+        return False, f"Media file not found: {media_path}"
+
+    return bridge_post("send", {"recipient": recipient, "media_path": media_path}, timeout=MEDIA_SEND_TIMEOUT)
 
 def send_audio_message(recipient: str, media_path: str) -> Tuple[bool, str]:
-    try:
-        # Validate input
-        if not recipient:
-            return False, "Recipient must be provided"
-        if READ_ONLY:
-            return False, READ_ONLY_MSG
-        
-        if not media_path:
-            return False, "Media path must be provided"
-        
-        if not os.path.isfile(media_path):
-            return False, f"Media file not found: {media_path}"
+    if not recipient:
+        return False, "Recipient must be provided"
+    if READ_ONLY:
+        return False, READ_ONLY_MSG
+    if not media_path:
+        return False, "Media path must be provided"
+    if not os.path.isfile(media_path):
+        return False, f"Media file not found: {media_path}"
 
-        if not media_path.endswith(".ogg"):
-            try:
-                media_path = audio.convert_to_opus_ogg_temp(media_path)
-            except Exception as e:
-                return False, f"Error converting file to opus ogg. You likely need to install ffmpeg: {str(e)}"
-        
-        url = f"{WHATSAPP_API_BASE_URL}/send"
-        payload = {
-            "recipient": recipient,
-            "media_path": media_path
-        }
-        
-        response = requests.post(url, json=payload, headers=auth_headers())
-        
-        # Check if the request was successful
-        if response.status_code == 200:
-            result = response.json()
-            return result.get("success", False), result.get("message", "Unknown response")
-        else:
-            return False, f"Error: HTTP {response.status_code} - {response.text}"
-            
-    except requests.RequestException as e:
-        return False, f"Request error: {str(e)}"
-    except json.JSONDecodeError:
-        return False, f"Error parsing response: {response.text}"
-    except Exception as e:
-        return False, f"Unexpected error: {str(e)}"
+    send_path = media_path
+    if not media_path.endswith(".ogg"):
+        try:
+            send_path = audio.convert_to_opus_ogg_temp(media_path)
+        except Exception as e:
+            return False, f"Error converting file to opus ogg. You likely need to install ffmpeg: {str(e)}"
+
+    try:
+        return bridge_post("send", {"recipient": recipient, "media_path": send_path}, timeout=MEDIA_SEND_TIMEOUT)
+    finally:
+        if send_path != media_path:
+            os.unlink(send_path)
 
 def download_media(message_id: str, chat_jid: str) -> Optional[str]:
     """Download media from a message and return the local file path.
