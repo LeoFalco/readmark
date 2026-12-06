@@ -17,6 +17,8 @@ from whatsapp import (
     mark_chat_read as whatsapp_mark_chat_read,
     send_reaction as whatsapp_send_reaction,
     add_group_participants as whatsapp_add_group_participants,
+    send_poll as whatsapp_send_poll,
+    get_poll_votes as whatsapp_get_poll_votes,
     get_group_participants as whatsapp_get_group_participants,
     BRIDGE_DIR
 )
@@ -307,6 +309,31 @@ def add_group_participants(group_jid: str, participants: List[str]) -> Dict[str,
         participants: Phone numbers with country code (no + or symbols) or contact JIDs
     """
     success, status_message = whatsapp_add_group_participants(group_jid, participants)
+    return {"success": success, "message": status_message}
+
+@mcp.tool()
+def send_poll(chat_jid: str, question: str, options: List[str], selectable_count: int = 1) -> Dict[str, Any]:
+    """Send a native WhatsApp poll to a chat or group.
+
+    Args:
+        chat_jid: The chat JID (group ends with @g.us) or a phone number with country code
+        question: The poll question
+        options: 2 to 12 answer options
+        selectable_count: How many options each person may pick; 1 = single choice, 0 = any number
+    """
+    success, status_message = whatsapp_send_poll(chat_jid, question, options, selectable_count)
+    return {"success": success, "message": status_message}
+
+@mcp.tool()
+def get_poll_votes(chat_jid: str = "", poll_id: str = "") -> Dict[str, Any]:
+    """Show who voted what in a poll sent with send_poll and, in groups, who has not voted yet.
+    Only votes received while the bridge was running are known.
+
+    Args:
+        chat_jid: The chat JID; uses the latest poll sent there when poll_id is empty
+        poll_id: The poll message ID returned by send_poll
+    """
+    success, status_message = whatsapp_get_poll_votes(chat_jid, poll_id)
     return {"success": success, "message": status_message}
 
 @mcp.tool()

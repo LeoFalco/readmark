@@ -121,6 +121,15 @@ func NewMessageStore() (*MessageStore, error) {
 		db.Exec("UPDATE chats SET last_read = ?", time.Now())
 	}
 
+	// Enquetes enviadas pela ponte e o último voto de cada pessoa; o voto chega cifrado e só se lê com o segredo da enquete.
+	if _, err := db.Exec(`
+		CREATE TABLE IF NOT EXISTS polls (id TEXT PRIMARY KEY, chat_jid TEXT, question TEXT, options TEXT, created_at TIMESTAMP);
+		CREATE TABLE IF NOT EXISTS poll_votes (poll_id TEXT, voter TEXT, voter_alt TEXT, options TEXT, voted_at TIMESTAMP, PRIMARY KEY (poll_id, voter));
+	`); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("failed to create poll tables: %v", err)
+	}
+
 	return &MessageStore{db: db}, nil
 }
 
@@ -539,6 +548,39 @@ func extractMediaInfo(msg *waProto.Message) (mediaType string, filename string, 
 	return "", "", "", nil, nil, nil, 0
 }
 
+// storePollVote grava o voto decifrado; cada voto novo traz a seleção inteira e substitui o anterior.
+func storePollVote(client *whatsmeow.Client, messageStore *MessageStore, msg *events.Message, logger waLog.Logger) {
+	vote, err := client.DecryptPollVote(context.Background(), msg)
+	if err != nil {
+		logger.Warnf("Failed to decrypt poll vote %s: %v", msg.Info.ID, err)
+		return
+	}
+	pollID := msg.Message.GetPollUpdateMessage().GetPollCreationMessageKey().GetID()
+	var options []string
+	var raw string
+	if messageStore.db.QueryRow("SELECT options FROM polls WHERE id = ?", pollID).Scan(&raw) == nil {
+		var names []string
+		json.Unmarshal([]byte(raw), &names)
+		hashes := whatsmeow.HashPollOptions(names)
+		for _, sel := range vote.GetSelectedOptions() {
+			for i, h := range hashes {
+				if bytes.Equal(sel, h) {
+					options = append(options, names[i])
+				}
+			}
+		}
+	}
+	chosen, _ := json.Marshal(options)
+	_, err = messageStore.db.Exec(`INSERT INTO poll_votes (poll_id, voter, voter_alt, options, voted_at) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (poll_id, voter) DO UPDATE SET options = excluded.options, voted_at = excluded.voted_at WHERE excluded.voted_at >= poll_votes.voted_at`,
+		pollID, msg.Info.Sender.User, msg.Info.SenderAlt.User, string(chosen), msg.Info.Timestamp)
+	if err != nil {
+		logger.Warnf("Failed to store poll vote: %v", err)
+		return
+	}
+	fmt.Printf("[%s] poll vote %s by %s: %s\n", msg.Info.Timestamp.Format("2006-01-02 15:04:05"), pollID, msg.Info.Sender.User, chosen)
+}
+
 // Handle regular incoming messages with media support
 func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *events.Message, logger waLog.Logger) {
 	// Save message to database
@@ -552,6 +594,11 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
 	err := messageStore.StoreChat(chatJID, name, msg.Info.Timestamp)
 	if err != nil {
 		logger.Warnf("Failed to store chat: %v", err)
+	}
+
+	if msg.Message.GetPollUpdateMessage() != nil {
+		storePollVote(client, messageStore, msg, logger)
+		return
 	}
 
 	// Extract text content
@@ -1055,6 +1102,113 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 			return
 		}
 		writeResult(w, true, fmt.Sprintf("%d participant(s) added", len(result)))
+	})
+
+	// Cria uma enquete nativa; selectable_count 0 libera várias respostas, 1 deixa uma só.
+	http.HandleFunc("/api/poll", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ChatJID         string   `json:"chat_jid"`
+			Question        string   `json:"question"`
+			Options         []string `json:"options"`
+			SelectableCount int      `json:"selectable_count"`
+		}
+		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&req) != nil || req.ChatJID == "" || req.Question == "" || len(req.Options) < 2 || len(req.Options) > 12 {
+			http.Error(w, "POST with chat_jid, question and 2 to 12 options is required", http.StatusBadRequest)
+			return
+		}
+		chat, err := toJID(req.ChatJID)
+		if err != nil {
+			writeResult(w, false, fmt.Sprintf("invalid chat_jid: %v", err))
+			return
+		}
+		resp, err := client.SendMessage(context.Background(), chat, client.BuildPollCreation(req.Question, req.Options, req.SelectableCount))
+		if err != nil {
+			writeResult(w, false, fmt.Sprintf("error sending poll: %v", err))
+			return
+		}
+		opts, _ := json.Marshal(req.Options)
+		if _, err := messageStore.db.Exec("INSERT OR REPLACE INTO polls (id, chat_jid, question, options, created_at) VALUES (?, ?, ?, ?, ?)",
+			resp.ID, chat.String(), req.Question, string(opts), resp.Timestamp); err != nil {
+			writeResult(w, false, fmt.Sprintf("poll sent (id %s) but not saved, votes will not be readable: %v", resp.ID, err))
+			return
+		}
+		writeResult(w, true, fmt.Sprintf("poll sent (id %s)", resp.ID))
+	})
+
+	// Votos de uma enquete enviada pela ponte (a última do chat se poll_id vier vazio) e, em grupo, quem ainda não votou.
+	http.HandleFunc("/api/poll_votes", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ChatJID string `json:"chat_jid"`
+			PollID  string `json:"poll_id"`
+		}
+		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&req) != nil || (req.ChatJID == "" && req.PollID == "") {
+			http.Error(w, "POST with chat_jid or poll_id is required", http.StatusBadRequest)
+			return
+		}
+		var pollID, chatJID, question string
+		err := messageStore.db.QueryRow(`SELECT id, chat_jid, question FROM polls WHERE (? != '' AND id = ?) OR (? = '' AND chat_jid = ?) ORDER BY created_at DESC LIMIT 1`,
+			req.PollID, req.PollID, req.PollID, req.ChatJID).Scan(&pollID, &chatJID, &question)
+		if err != nil {
+			writeResult(w, false, "no poll sent by the bridge was found")
+			return
+		}
+		nomeDe := func(jid types.JID) string {
+			if c, err := client.Store.Contacts.GetContact(context.Background(), jid); err == nil {
+				if c.FullName != "" {
+					return c.FullName
+				}
+				return c.PushName
+			}
+			return ""
+		}
+		rows, err := messageStore.db.Query("SELECT voter, voter_alt, options FROM poll_votes WHERE poll_id = ? ORDER BY voted_at", pollID)
+		if err != nil {
+			writeResult(w, false, fmt.Sprintf("error reading votes: %v", err))
+			return
+		}
+		defer rows.Close()
+		votaram := map[string]bool{}
+		var linhas []string
+		for rows.Next() {
+			var voter, alt, opts string
+			rows.Scan(&voter, &alt, &opts)
+			votou := opts != "null"
+			votaram[voter], votaram[alt] = votou, votou
+			// Em grupo com endereçamento por LID o votante vem como LID; o nome da agenda está no número.
+			if alt == "" {
+				if pn, err := client.Store.LIDs.GetPNForLID(context.Background(), types.JID{User: voter, Server: types.HiddenUserServer}); err == nil && !pn.IsEmpty() {
+					alt = pn.User
+					votaram[alt] = opts != "null"
+				}
+			}
+			numero := voter
+			if alt != "" {
+				numero = alt
+			}
+			nome := nomeDe(types.JID{User: numero, Server: types.DefaultUserServer})
+			if opts == "null" {
+				opts = "(tirou o voto)"
+			}
+			linhas = append(linhas, fmt.Sprintf("%s (%s): %s", nome, numero, opts))
+		}
+		saida := fmt.Sprintf("%s\npoll %s, %d vote(s)\n%s", question, pollID, len(linhas), strings.Join(linhas, "\n"))
+		if group, err := types.ParseJID(chatJID); err == nil && group.Server == types.GroupServer {
+			if info, err := client.GetGroupInfo(context.Background(), group); err == nil {
+				var faltam []string
+				for _, p := range info.Participants {
+					if votaram[p.JID.User] || votaram[p.PhoneNumber.User] || p.JID.User == client.Store.GetLID().User || p.PhoneNumber.User == client.Store.GetJID().User {
+						continue
+					}
+					jid := p.JID
+					if !p.PhoneNumber.IsEmpty() {
+						jid = p.PhoneNumber
+					}
+					faltam = append(faltam, fmt.Sprintf("%s (%s)", nomeDe(jid), jid.User))
+				}
+				saida += fmt.Sprintf("\n\nnot voted yet: %d\n%s", len(faltam), strings.Join(faltam, "\n"))
+			}
+		}
+		writeResult(w, true, saida)
 	})
 
 	// Lista os membros de um grupo, um por linha, com o nome da agenda quando houver.

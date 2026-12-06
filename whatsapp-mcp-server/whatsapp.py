@@ -756,6 +756,14 @@ def add_group_participants(group_jid: str, participants: List[str]) -> Tuple[boo
         return False, READ_ONLY_MSG
     return bridge_post("group_add", {"group_jid": group_jid, "participants": participants})
 
+def send_poll(chat_jid: str, question: str, options: List[str], selectable_count: int = 1) -> Tuple[bool, str]:
+    if READ_ONLY:
+        return False, READ_ONLY_MSG
+    return bridge_post("poll", {"chat_jid": chat_jid, "question": question, "options": options, "selectable_count": selectable_count})
+
+def get_poll_votes(chat_jid: str = "", poll_id: str = "") -> Tuple[bool, str]:
+    return bridge_post("poll_votes", {"chat_jid": chat_jid, "poll_id": poll_id})
+
 def get_group_participants(group_jid: str) -> Tuple[bool, str]:
     return bridge_post("group_info", {"group_jid": group_jid})
 
