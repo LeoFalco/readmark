@@ -1,5 +1,4 @@
-import os
-import shutil
+from functools import cache
 from typing import List, Dict, Any, Optional
 from mcp.server.fastmcp import FastMCP
 from whatsapp import (
@@ -268,9 +267,15 @@ def download_media(message_id: str, chat_jid: str) -> Dict[str, Any]:
             "message": "Failed to download media"
         }
 
+@cache
+def whisper_model():
+    # Carrega uma vez por processo; a primeira chamada baixa o modelo (~1.6 GB) do Hugging Face.
+    from faster_whisper import WhisperModel
+    return WhisperModel("large-v3-turbo", compute_type="int8")
+
 @mcp.tool()
 def transcribe_audio(message_id: str, chat_jid: str) -> Dict[str, Any]:
-    """Baixa o áudio de uma mensagem e devolve a transcrição em português, feita na máquina com o mlx_whisper.
+    """Baixa o áudio de uma mensagem e devolve a transcrição em português, feita na máquina com o faster-whisper.
 
     Args:
         message_id: ID da mensagem de áudio
@@ -284,22 +289,12 @@ def transcribe_audio(message_id: str, chat_jid: str) -> Dict[str, Any]:
         return {"success": False, "message": "Falha ao baixar o áudio"}
 
     try:
-        import mlx_whisper  # só existe em Mac com Apple Silicon (marcador no pyproject)
-    except ImportError:
-        return {"success": False, "message": "Transcrição exige Mac com Apple Silicon (mlx-whisper)", "file_path": file_path}
-
-    # O mlx_whisper decodifica o áudio com o ffmpeg, e o MCP sobe sem o PATH do Homebrew.
-    if not shutil.which("ffmpeg") and os.path.isdir("/opt/homebrew/bin"):
-        os.environ["PATH"] += os.pathsep + "/opt/homebrew/bin"
-
-    try:
-        resultado = mlx_whisper.transcribe(
-            file_path, path_or_hf_repo="mlx-community/whisper-large-v3-turbo", language="pt"
-        )
+        segmentos, _ = whisper_model().transcribe(file_path, language="pt")
+        texto = "".join(s.text for s in segmentos).strip()
     except Exception as e:
         return {"success": False, "message": f"Falha na transcrição: {e}", "file_path": file_path}
 
-    return {"success": True, "text": resultado["text"].strip(), "file_path": file_path}
+    return {"success": True, "text": texto, "file_path": file_path}
 
 @mcp.tool()
 def list_unread_chats(limit: int = 20) -> List[Dict[str, Any]]:
