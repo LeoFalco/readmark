@@ -12,6 +12,25 @@ It talks to WhatsApp through the multi-device web API using [whatsmeow](https://
 
 > **Caution:** like many MCP servers, this one is subject to [the lethal trifecta](https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/): a prompt injection in a message you receive could lead the agent to leak private data. Consider [read-only mode](#read-only-mode).
 
+## Install with an agent
+
+Paste this into Claude Code (or any coding agent with a terminal):
+
+```text
+Install the WhatsApp MCP server from https://github.com/LeoFalco/whatsapp-mcp
+by following the "Installation" section of its README:
+1. Check the prerequisites and tell me what is missing before installing anything.
+2. Clone the repo and build the bridge (`go build -o whatsapp-bridge .` inside
+   whatsapp-bridge/; it must always be started from that folder).
+3. The first login needs a QR code scanned on my phone: don't run the bridge
+   yourself for that, give me the exact command to run in my own terminal and
+   wait until I say it's logged in.
+4. Register the MCP server in this client with the absolute paths of the clone,
+   and ask me whether I want read-only mode (WHATSAPP_MCP_READ_ONLY=1).
+5. Tell me if the client needs a restart to load it; once loaded, verify it
+   works by listing my 5 most recent chats.
+```
+
 ## How it works
 
 - **Bridge** (`whatsapp-bridge/`, Go): logs in with a QR code, keeps the SQLite database in `whatsapp-bridge/store/` up to date and serves a REST API on `127.0.0.1:8080` for sending, downloading media and other actions that need WhatsApp.
