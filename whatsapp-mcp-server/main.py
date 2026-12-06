@@ -1,3 +1,5 @@
+import os
+import shutil
 from typing import List, Dict, Any, Optional
 from mcp.server.fastmcp import FastMCP
 from whatsapp import (
@@ -265,6 +267,39 @@ def download_media(message_id: str, chat_jid: str) -> Dict[str, Any]:
             "success": False,
             "message": "Failed to download media"
         }
+
+@mcp.tool()
+def transcribe_audio(message_id: str, chat_jid: str) -> Dict[str, Any]:
+    """Baixa o áudio de uma mensagem e devolve a transcrição em português, feita na máquina com o mlx_whisper.
+
+    Args:
+        message_id: ID da mensagem de áudio
+        chat_jid: JID da conversa da mensagem
+
+    Returns:
+        Dicionário com success, o texto transcrito e o caminho do arquivo baixado
+    """
+    file_path = whatsapp_download_media(message_id, chat_jid)
+    if not file_path:
+        return {"success": False, "message": "Falha ao baixar o áudio"}
+
+    try:
+        import mlx_whisper  # só existe em Mac com Apple Silicon (marcador no pyproject)
+    except ImportError:
+        return {"success": False, "message": "Transcrição exige Mac com Apple Silicon (mlx-whisper)", "file_path": file_path}
+
+    # O mlx_whisper decodifica o áudio com o ffmpeg, e o MCP sobe sem o PATH do Homebrew.
+    if not shutil.which("ffmpeg") and os.path.isdir("/opt/homebrew/bin"):
+        os.environ["PATH"] += os.pathsep + "/opt/homebrew/bin"
+
+    try:
+        resultado = mlx_whisper.transcribe(
+            file_path, path_or_hf_repo="mlx-community/whisper-large-v3-turbo", language="pt"
+        )
+    except Exception as e:
+        return {"success": False, "message": f"Falha na transcrição: {e}", "file_path": file_path}
+
+    return {"success": True, "text": resultado["text"].strip(), "file_path": file_path}
 
 @mcp.tool()
 def list_unread_chats(limit: int = 20) -> List[Dict[str, Any]]:
