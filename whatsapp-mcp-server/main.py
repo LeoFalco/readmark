@@ -20,7 +20,15 @@ from whatsapp import (
 )
 
 # Initialize FastMCP server
-mcp = FastMCP("whatsapp")
+mcp = FastMCP("whatsapp", instructions="""Ponte do WhatsApp (processo Go que conecta ao WhatsApp e serve REST em 127.0.0.1:8080).
+As leituras (list_messages, list_chats, search_contacts) vêm do SQLite e funcionam com a ponte parada; enviar, baixar mídia, reagir e marcar como lido precisam dela.
+
+Ver se está de pé: `pgrep -fl whatsapp-bridge` (ou `lsof -i :8080`).
+Subir: `cd ~/.local/share/whatsapp-mcp/whatsapp-bridge && ./whatsapp-bridge`, em segundo plano (run_in_background). Esperar "REST server is running" no log antes de chamar as ferramentas.
+Baixar: se foi subida nesta sessão, parar a tarefa em segundo plano (TaskStop); senão `pkill -f ./whatsapp-bridge`.
+Recompilar depois de mexer no main.go: `cd ~/.local/share/whatsapp-mcp/whatsapp-bridge && go build -o whatsapp-bridge .`
+
+"Failed to download media" com a ponte de pé costuma ser URL expirada: a ponte pede reenvio ao celular; tentar de novo após alguns segundos.""")
 
 @mcp.tool()
 def search_contacts(query: str) -> List[Dict[str, Any]]:
