@@ -1057,6 +1057,46 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		writeResult(w, true, fmt.Sprintf("%d participant(s) added", len(result)))
 	})
 
+	// Lista os membros de um grupo, um por linha, com o nome da agenda quando houver.
+	http.HandleFunc("/api/group_info", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			GroupJID string `json:"group_jid"`
+		}
+		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&req) != nil || req.GroupJID == "" {
+			http.Error(w, "POST with group_jid is required", http.StatusBadRequest)
+			return
+		}
+		group, err := types.ParseJID(req.GroupJID)
+		if err == nil && group.Server != types.GroupServer {
+			err = fmt.Errorf("not a group JID")
+		}
+		if err != nil {
+			writeResult(w, false, fmt.Sprintf("invalid group_jid: %v", err))
+			return
+		}
+		info, err := client.GetGroupInfo(context.Background(), group)
+		if err != nil {
+			writeResult(w, false, fmt.Sprintf("error getting group info: %v", err))
+			return
+		}
+		linhas := make([]string, 0, len(info.Participants))
+		for _, p := range info.Participants {
+			jid := p.JID
+			if !p.PhoneNumber.IsEmpty() {
+				jid = p.PhoneNumber
+			}
+			nome := ""
+			if c, err := client.Store.Contacts.GetContact(context.Background(), jid); err == nil {
+				nome = c.FullName
+				if nome == "" {
+					nome = c.PushName
+				}
+			}
+			linhas = append(linhas, fmt.Sprintf("%s (%s)", nome, jid.User))
+		}
+		writeResult(w, true, fmt.Sprintf("%s: %d participant(s)\n%s", info.Name, len(linhas), strings.Join(linhas, "\n")))
+	})
+
 	// Estado da conexão, para o MCP e o LaunchAgent saberem se a ponte está de pé e logada.
 	http.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

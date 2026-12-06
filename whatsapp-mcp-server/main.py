@@ -16,7 +16,8 @@ from whatsapp import (
     list_unread_chats as whatsapp_list_unread_chats,
     mark_chat_read as whatsapp_mark_chat_read,
     send_reaction as whatsapp_send_reaction,
-    add_group_participants as whatsapp_add_group_participants
+    add_group_participants as whatsapp_add_group_participants,
+    get_group_participants as whatsapp_get_group_participants
 )
 
 # Initialize FastMCP server
@@ -305,6 +306,16 @@ def add_group_participants(group_jid: str, participants: List[str]) -> Dict[str,
         participants: Phone numbers with country code (no + or symbols) or contact JIDs
     """
     success, status_message = whatsapp_add_group_participants(group_jid, participants)
+    return {"success": success, "message": status_message}
+
+@mcp.tool()
+def get_group_participants(group_jid: str) -> Dict[str, Any]:
+    """List the members of a WhatsApp group: count, then one "name (number)" per line.
+
+    Args:
+        group_jid: The group JID (ends with @g.us, from list_chats)
+    """
+    success, status_message = whatsapp_get_group_participants(group_jid)
     return {"success": success, "message": status_message}
 
 if __name__ == "__main__":

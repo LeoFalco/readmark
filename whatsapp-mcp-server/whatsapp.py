@@ -753,6 +753,10 @@ def add_group_participants(group_jid: str, participants: List[str]) -> Tuple[boo
         return False, READ_ONLY_MSG
     return bridge_post("group_add", {"group_jid": group_jid, "participants": participants})
 
+def get_group_participants(group_jid: str) -> Tuple[bool, str]:
+    return bridge_post("group_info", {"group_jid": group_jid})
+
+
 def bridge_health() -> Tuple[bool, str]:
     """(ok, motivo): a ponte responde e está conectada ao WhatsApp."""
     try:
