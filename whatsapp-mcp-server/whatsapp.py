@@ -657,8 +657,11 @@ def get_direct_chat_by_contact(sender_phone_number: str) -> Optional[Chat]:
         if 'conn' in locals():
             conn.close()
 
+# Caminho da ponte a partir deste arquivo, para a orientação continuar certa se o repositório mudar de lugar.
+BRIDGE_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'whatsapp-bridge'))
+
 BRIDGE_DOWN = ("Ponte do WhatsApp fora do ar (localhost:8080). Suba com "
-               "`cd ~/.local/share/whatsapp-mcp/whatsapp-bridge && ./whatsapp-bridge`.")
+               f"`cd {BRIDGE_DIR} && ./whatsapp-bridge`.")
 
 TOKEN_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'whatsapp-bridge', 'store', 'api_token')
 
