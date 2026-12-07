@@ -257,11 +257,21 @@ func sendWhatsAppMessage(client *bridgeClient, messageStore *MessageStore, recip
 		msg.Conversation = proto.String(message)
 	}
 
-	_, err = client.SendMessage(context.Background(), recipientJID, msg)
+	resp, err := client.SendMessage(context.Background(), recipientJID, msg)
 
 	if err != nil {
 		return false, fmt.Sprintf("Error sending message: %v", err)
 	}
 
-	return true, fmt.Sprintf("Message sent to %s", recipient)
+	// The sending device gets no copy of its own message, so it is stored here to be listed, edited and deleted later.
+	chatJID := recipientJID.String()
+	mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength := extractMediaInfo(msg)
+	if err := messageStore.StoreChat(chatJID, GetChatName(client, messageStore, recipientJID, chatJID, nil, "", appLog), resp.Timestamp); err != nil {
+		appLog.Warnf("Failed to store chat of sent message %s: %v", resp.ID, err)
+	} else if err := messageStore.StoreMessage(resp.ID, chatJID, senderJID(client, "", true).User, extractTextContent(msg), resp.Timestamp, true,
+		mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength); err != nil {
+		appLog.Warnf("Failed to store sent message %s: %v", resp.ID, err)
+	}
+
+	return true, fmt.Sprintf("Message sent to %s (ID: %s)", recipient, resp.ID)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	crand "crypto/rand"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -15,7 +16,9 @@ import (
 	"time"
 
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
+	"google.golang.org/protobuf/proto"
 )
 
 type SendMessageResponse struct {
@@ -57,6 +60,34 @@ func contactName(client *bridgeClient, jid types.JID) string {
 		return c.FullName
 	}
 	return c.PushName
+}
+
+// How long after sending WhatsApp still applies an edit and a delete for everyone.
+const (
+	editWindow   = 15 * time.Minute
+	deleteWindow = 60 * time.Hour
+)
+
+// ownMessage loads a stored message for an edit or a delete for everyone. WhatsApp applies them only
+// from the author, so a message the owner did not send is refused. problem is empty when it can go ahead.
+func ownMessage(messageStore *MessageStore, chatJID, id string) (chat types.JID, sentAt time.Time, mediaType string, problem string) {
+	var isFromMe, deleted bool
+	var media sql.NullString
+	if err := messageStore.db.QueryRow(
+		"SELECT timestamp, is_from_me, media_type, deleted_at IS NOT NULL FROM messages WHERE id = ? AND chat_jid = ?", id, chatJID,
+	).Scan(&sentAt, &isFromMe, &media, &deleted); err != nil {
+		return chat, sentAt, "", fmt.Sprintf("message not found: %s", id)
+	}
+	chat, err := parseJIDParam(chatJID, false)
+	switch {
+	case err != nil:
+		return chat, sentAt, "", fmt.Sprintf("invalid chat_jid: %v", err)
+	case !isFromMe:
+		return chat, sentAt, "", "only your own messages can be edited or deleted"
+	case deleted:
+		return chat, sentAt, "", "message was already deleted"
+	}
+	return chat, sentAt, media.String, ""
 }
 
 // writeResult answers in the same format as /api/send.
@@ -165,6 +196,72 @@ func newRESTHandler(client *bridgeClient, messageStore *MessageStore, token stri
 			return
 		}
 		writeResult(w, true, "reaction sent")
+	})
+
+	// Edits the text of a message the owner sent.
+	mux.HandleFunc("POST /api/edit", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ChatJID   string `json:"chat_jid"`
+			MessageID string `json:"message_id"`
+			Message   string `json:"message"`
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.ChatJID == "" || req.MessageID == "" || req.Message == "" {
+			http.Error(w, "POST with chat_jid, message_id and message is required", http.StatusBadRequest)
+			return
+		}
+		chat, sentAt, mediaType, problem := ownMessage(messageStore, req.ChatJID, req.MessageID)
+		switch {
+		case problem != "":
+			writeResult(w, false, problem)
+			return
+		case mediaType != "":
+			writeResult(w, false, "only text messages can be edited")
+			return
+		case time.Since(sentAt) > editWindow:
+			writeResult(w, false, "message is older than 15 minutes and can no longer be edited")
+			return
+		}
+		edit := client.BuildEdit(chat, req.MessageID, &waE2E.Message{Conversation: proto.String(req.Message)})
+		if _, err := client.SendMessage(context.Background(), chat, edit); err != nil {
+			writeResult(w, false, fmt.Sprintf("error sending edit: %v", err))
+			return
+		}
+		if _, err := messageStore.ApplyEdit([]string{req.ChatJID}, req.MessageID, true, nil, req.Message, time.Now()); err != nil {
+			writeResult(w, false, fmt.Sprintf("edited on WhatsApp but failed to save the new text: %v", err))
+			return
+		}
+		writeResult(w, true, "message edited")
+	})
+
+	// Deletes a message the owner sent, for everyone in the chat.
+	mux.HandleFunc("POST /api/delete", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ChatJID   string `json:"chat_jid"`
+			MessageID string `json:"message_id"`
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.ChatJID == "" || req.MessageID == "" {
+			http.Error(w, "POST with chat_jid and message_id is required", http.StatusBadRequest)
+			return
+		}
+		chat, sentAt, _, problem := ownMessage(messageStore, req.ChatJID, req.MessageID)
+		switch {
+		case problem != "":
+			writeResult(w, false, problem)
+			return
+		case time.Since(sentAt) > deleteWindow:
+			// The other phones ignore a later revoke, so sending it would only erase the local copy.
+			writeResult(w, false, "message is older than 60 hours and can no longer be deleted for everyone")
+			return
+		}
+		if _, err := client.SendMessage(context.Background(), chat, client.BuildRevoke(chat, types.EmptyJID, req.MessageID)); err != nil {
+			writeResult(w, false, fmt.Sprintf("error sending delete: %v", err))
+			return
+		}
+		if _, err := messageStore.ApplyRevoke([]string{req.ChatJID}, req.MessageID, true, nil, time.Now()); err != nil {
+			writeResult(w, false, fmt.Sprintf("deleted on WhatsApp but failed to save the deletion: %v", err))
+			return
+		}
+		writeResult(w, true, "message deleted")
 	})
 
 	// Marks the chat's unread incoming messages as read (the other people see the blue ticks).

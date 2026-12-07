@@ -108,6 +108,25 @@ func TestStoreMessageSkipsEmpty(t *testing.T) {
 	}
 }
 
+func TestApplyRevokeWithoutAuthorMatchesNothing(t *testing.T) {
+	store := newTestStore(t)
+	store.StoreChat("5511999@s.whatsapp.net", "Ana", time.Now())
+	store.StoreMessage("m", "5511999@s.whatsapp.net", "", "hi", time.Now(), false, "", "", "", nil, nil, nil, 0)
+	if applied, err := store.ApplyRevoke([]string{"5511999@s.whatsapp.net"}, "m", false, nil, time.Now()); applied || err != nil {
+		t.Errorf("revoke without author = %t %v", applied, err)
+	}
+}
+
+func TestNewMessageStoreReopensMigratedStore(t *testing.T) {
+	store := newTestStore(t)
+	store.Close()
+	again, err := NewMessageStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.Close()
+}
+
 func TestNewMessageStoreFailsWithoutStoreDir(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if err := os.WriteFile("store", nil, 0600); err != nil {

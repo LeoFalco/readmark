@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waVnameCert"
 	"go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
@@ -334,4 +335,64 @@ func TestDownloadRoute(t *testing.T) {
 	if code != 500 || res.Success || !strings.Contains(res.Message, "Failed to download media: failed to find message") {
 		t.Errorf("missing download = %d %s", code, out)
 	}
+}
+
+func TestEditAndDeleteRoutes(t *testing.T) {
+	rt := newRouteTester(t)
+	const chat = "5511999@s.whatsapp.net"
+	rt.ms.StoreChat(chat, "Ana", time.Now())
+	store := func(id string, age time.Duration, mine bool, mediaType string) {
+		rt.ms.StoreMessage(id, chat, ownNumber, "text "+id, time.Now().Add(-age), mine, mediaType, "", "", nil, nil, nil, 0)
+	}
+	store("own", 0, true, "")
+	store("own2", 0, true, "")
+	store("theirs", 0, false, "")
+	store("img", 0, true, "image")
+	store("hour", time.Hour, true, "")
+	store("ancient", 61*time.Hour, true, "")
+	rt.ms.StoreChat("@s.whatsapp.net", "", time.Now())
+	rt.ms.StoreMessage("bad", "@s.whatsapp.net", "x", "hi", time.Now(), true, "", "", "", nil, nil, nil, 0)
+	body := func(id, text string) string {
+		return `{"chat_jid":"` + chat + `","message_id":"` + id + `","message":"` + text + `"}`
+	}
+	stored := func(id string) (content string, edited, deleted bool) {
+		rt.ms.db.QueryRow("SELECT content, edited_at IS NOT NULL, deleted_at IS NOT NULL FROM messages WHERE id = ?", id).Scan(&content, &edited, &deleted)
+		return
+	}
+
+	rt.expectBadRequest("/api/edit", `{`, `{"chat_jid":"`+chat+`","message_id":"own"}`, `{"message_id":"own","message":"x"}`)
+	rt.expect("/api/edit", body("nope", "x"), false, "message not found: nope")
+	rt.expect("/api/edit", `{"chat_jid":"@s.whatsapp.net","message_id":"bad","message":"x"}`, false, "invalid chat_jid")
+	rt.expect("/api/edit", body("theirs", "x"), false, "only your own messages")
+	rt.expect("/api/edit", body("img", "x"), false, "only text messages")
+	rt.expect("/api/edit", body("hour", "x"), false, "older than 15 minutes")
+	rt.expect("/api/edit", body("own", "fixed"), true, "message edited")
+	if pm := rt.api.sent[0].msg.GetProtocolMessage(); pm.GetKey().GetID() != "own" || pm.GetEditedMessage().GetConversation() != "fixed" || rt.api.sent[0].to.String() != chat {
+		t.Errorf("edit = %v to %v", pm, rt.api.sent[0].to)
+	}
+	if content, edited, _ := stored("own"); content != "fixed" || !edited {
+		t.Errorf("edited row = %q edited=%t", content, edited)
+	}
+
+	rt.expectBadRequest("/api/delete", `{`, `{"chat_jid":"`+chat+`"}`, `{"message_id":"own"}`)
+	rt.expect("/api/delete", body("theirs", ""), false, "only your own messages")
+	rt.expect("/api/delete", body("ancient", ""), false, "older than 60 hours")
+	rt.expect("/api/delete", body("hour", ""), true, "message deleted")
+	if pm := rt.api.sent[1].msg.GetProtocolMessage(); pm.GetType() != waE2E.ProtocolMessage_REVOKE || pm.GetKey().GetID() != "hour" {
+		t.Errorf("revoke = %v", pm)
+	}
+	if content, _, deleted := stored("hour"); content != "" || !deleted {
+		t.Errorf("deleted row = %q deleted=%t", content, deleted)
+	}
+	rt.expect("/api/delete", body("hour", ""), false, "already deleted")
+	rt.expect("/api/edit", body("hour", "x"), false, "already deleted")
+
+	// Saving the change can fail after WhatsApp accepted it: the caller must know the store is behind.
+	rt.ms.db.Exec("CREATE TRIGGER no_update BEFORE UPDATE ON messages BEGIN SELECT RAISE(ABORT, 'read only'); END")
+	rt.expect("/api/edit", body("own2", "x"), false, "edited on WhatsApp but failed to save")
+	rt.expect("/api/delete", body("own2", ""), false, "deleted on WhatsApp but failed to save")
+
+	rt.api.sendErr = errors.New("offline")
+	rt.expect("/api/edit", body("own2", "x"), false, "error sending edit: offline")
+	rt.expect("/api/delete", body("own2", ""), false, "error sending delete: offline")
 }

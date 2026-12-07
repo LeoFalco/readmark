@@ -84,13 +84,35 @@ func TestSenderJID(t *testing.T) {
 func TestSendTextMessage(t *testing.T) {
 	ms := newTestStore(t)
 	client, api := newTestClient(t)
+	api.sendResp = whatsmeow.SendResponse{ID: "s1", Timestamp: time.Now()}
 
 	ok, msg := sendWhatsAppMessage(client, ms, "5511999", "hi", "", "", nil)
-	if !ok || msg != "Message sent to 5511999" || len(api.sent) != 1 {
+	if !ok || msg != "Message sent to 5511999 (ID: s1)" || len(api.sent) != 1 {
 		t.Fatalf("send = %t %q, sent %d", ok, msg, len(api.sent))
 	}
 	if s := api.sent[0]; s.to.String() != "5511999@s.whatsapp.net" || s.msg.GetConversation() != "hi" {
 		t.Errorf("sent %v to %v", s.msg, s.to)
+	}
+	// No echo reaches the sending device, so the bridge stores its own message to edit or delete it later.
+	var sender, content string
+	var mine bool
+	if err := ms.db.QueryRow("SELECT sender, content, is_from_me FROM messages WHERE id = 's1' AND chat_jid = '5511999@s.whatsapp.net'").Scan(&sender, &content, &mine); err != nil ||
+		sender != ownNumber || content != "hi" || !mine {
+		t.Errorf("stored sent message = %q %q %t, %v", sender, content, mine, err)
+	}
+
+	// A failure to store the copy does not fail a message WhatsApp already accepted.
+	logger, buf := captureLogger()
+	prev := appLog
+	appLog = logger
+	t.Cleanup(func() { appLog = prev })
+	ms.db.Exec("DROP TABLE messages")
+	if ok, _ := sendWhatsAppMessage(client, ms, "5511999", "hi", "", "", nil); !ok || !strings.Contains(buf.String(), "Failed to store sent message") {
+		t.Errorf("send with broken messages table = %t, log %q", ok, buf)
+	}
+	ms.db.Exec("DROP TABLE chats")
+	if ok, _ := sendWhatsAppMessage(client, ms, "5511999", "hi", "", "", nil); !ok || !strings.Contains(buf.String(), "Failed to store chat of sent message") {
+		t.Errorf("send with broken chats table = %t, log %q", ok, buf)
 	}
 
 	for _, c := range []struct {

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -59,6 +60,14 @@ func NewMessageStore() (*MessageStore, error) {
 	// history counts as read. On later starts the ALTER fails with "duplicate column" and nothing changes.
 	if _, err := db.Exec("ALTER TABLE chats ADD COLUMN last_read TIMESTAMP"); err == nil {
 		db.Exec("UPDATE chats SET last_read = ?", time.Now())
+	}
+
+	// Edits and deletes for everyone change a stored message. On later starts the ALTER fails with "duplicate column".
+	for _, col := range []string{"edited_at", "deleted_at"} {
+		if _, err := db.Exec("ALTER TABLE messages ADD COLUMN " + col + " TIMESTAMP"); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			db.Close()
+			return nil, fmt.Errorf("failed to add messages.%s: %w", col, err)
+		}
 	}
 
 	// Polls sent by the bridge and the latest vote of each person. A vote arrives encrypted and can be read only with the poll secret.
@@ -125,13 +134,66 @@ func storeMessage(db sqlExecutor, id, chatJID, sender, content string, timestamp
 		return nil
 	}
 
+	// A message delivered again (history sync) keeps its edited text, and a deleted one stays deleted.
 	_, err := db.Exec(
-		`INSERT OR REPLACE INTO messages
+		`INSERT INTO messages
 		(id, chat_jid, sender, content, timestamp, is_from_me, media_type, filename, url, media_key, file_sha256, file_enc_sha256, file_length)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id, chat_jid) DO UPDATE SET
+			sender = excluded.sender,
+			content = CASE WHEN messages.edited_at IS NULL THEN excluded.content ELSE messages.content END,
+			timestamp = excluded.timestamp, is_from_me = excluded.is_from_me,
+			media_type = excluded.media_type, filename = excluded.filename, url = excluded.url,
+			media_key = excluded.media_key, file_sha256 = excluded.file_sha256,
+			file_enc_sha256 = excluded.file_enc_sha256, file_length = excluded.file_length
+		WHERE messages.deleted_at IS NULL`,
 		id, chatJID, sender, content, timestamp, isFromMe, mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength,
 	)
 	return err
+}
+
+// ApplyEdit replaces the text of a message, and ApplyRevoke empties a message deleted for everyone.
+// Both change only a message by the same author, so someone else's edit or revoke (a group admin's
+// delete included) is ignored. chats and authors list every JID or user the row may be stored under,
+// since a contact can be keyed by phone number or by LID. fromMe matches the owner's messages instead
+// of authors. They report whether a message changed.
+func (store *MessageStore) ApplyEdit(chats []string, id string, fromMe bool, authors []string, content string, at time.Time) (bool, error) {
+	return store.updateAuthored(chats, id, fromMe, authors, "content = ?, edited_at = ?", content, at)
+}
+
+func (store *MessageStore) ApplyRevoke(chats []string, id string, fromMe bool, authors []string, at time.Time) (bool, error) {
+	return store.updateAuthored(chats, id, fromMe, authors,
+		"content = '', deleted_at = ?, url = NULL, media_key = NULL, file_sha256 = NULL, file_enc_sha256 = NULL, file_length = NULL", at)
+}
+
+func (store *MessageStore) updateAuthored(chats []string, id string, fromMe bool, authors []string, set string, args ...any) (bool, error) {
+	query := "UPDATE messages SET " + set + " WHERE id = ? AND deleted_at IS NULL AND chat_jid IN " + placeholders(len(chats))
+	args = append(args, id)
+	for _, c := range chats {
+		args = append(args, c)
+	}
+	if fromMe {
+		query += " AND is_from_me = 1"
+	} else {
+		query += " AND is_from_me = 0 AND sender IN " + placeholders(len(authors))
+		for _, a := range authors {
+			args = append(args, a)
+		}
+	}
+	res, err := store.db.Exec(query, args...)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// placeholders returns "(?, ?, ...)" with n marks. With n = 0 it returns "(NULL)", which matches nothing.
+func placeholders(n int) string {
+	if n == 0 {
+		return "(NULL)"
+	}
+	return "(?" + strings.Repeat(", ?", n-1) + ")"
 }
 
 func (store *MessageStore) GetMediaInfo(id, chatJID string) (string, string, string, []byte, []byte, []byte, uint64, error) {

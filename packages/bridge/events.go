@@ -101,7 +101,61 @@ func storePollVote(client *bridgeClient, messageStore *MessageStore, msg *events
 	appLog.Infof("[%s] poll vote %s by %s: %s", msg.Info.Timestamp.Format("2006-01-02 15:04:05"), pollID, msg.Info.Sender.User, chosen)
 }
 
+// counterpart returns the same account under its other address (the LID of a phone number JID and
+// the reverse), or an empty JID when the session does not know the mapping.
+func counterpart(client *bridgeClient, jid types.JID) types.JID {
+	ctx := context.Background()
+	var other types.JID
+	switch jid.Server {
+	case types.HiddenUserServer:
+		other, _ = client.Store.LIDs.GetPNForLID(ctx, jid.ToNonAD())
+	case types.DefaultUserServer:
+		other, _ = client.Store.LIDs.GetLIDForPN(ctx, jid.ToNonAD())
+	}
+	return other
+}
+
+// applyEditOrRevoke updates the stored message an incoming edit or delete for everyone points to.
+// The row may be keyed by phone number or by LID, in the chat and in the sender, depending on how
+// WhatsApp addressed the original message, so every known spelling is matched.
+func applyEditOrRevoke(client *bridgeClient, messageStore *MessageStore, msg *events.Message, pm *waE2E.ProtocolMessage, logger waLog.Logger) {
+	chats := []string{msg.Info.Chat.String()}
+	if other := counterpart(client, msg.Info.Chat); !other.IsEmpty() {
+		chats = append(chats, other.String())
+	}
+	var authors []string
+	for _, jid := range []types.JID{msg.Info.Sender, msg.Info.SenderAlt, counterpart(client, msg.Info.Sender)} {
+		if jid.User != "" {
+			authors = append(authors, jid.User)
+		}
+	}
+	at := msg.Info.Timestamp
+	if ms := pm.GetTimestampMS(); ms != 0 {
+		at = time.UnixMilli(ms)
+	}
+	targetID := pm.GetKey().GetID()
+	var applied bool
+	var err error
+	if pm.GetType() == waE2E.ProtocolMessage_MESSAGE_EDIT {
+		applied, err = messageStore.ApplyEdit(chats, targetID, msg.Info.IsFromMe, authors, extractTextContent(pm.GetEditedMessage()), at)
+	} else {
+		applied, err = messageStore.ApplyRevoke(chats, targetID, msg.Info.IsFromMe, authors, at)
+	}
+	if err != nil {
+		logger.Warnf("Failed to apply %s of %s: %v", pm.GetType(), targetID, err)
+		return
+	}
+	appLog.Infof("[%s] %s of %s by %s: applied=%t", at.Format("2006-01-02 15:04:05"), pm.GetType(), targetID, msg.Info.Sender.User, applied)
+}
+
 func handleMessage(client *bridgeClient, messageStore *MessageStore, msg *events.Message, logger waLog.Logger) {
+	// An edit or a delete changes an existing message: it is not a new one and does not move the chat's last message time.
+	if pm := msg.Message.GetProtocolMessage(); pm != nil &&
+		(pm.GetType() == waE2E.ProtocolMessage_MESSAGE_EDIT || pm.GetType() == waE2E.ProtocolMessage_REVOKE) {
+		applyEditOrRevoke(client, messageStore, msg, pm, logger)
+		return
+	}
+
 	chatJID := msg.Info.Chat.String()
 	sender := msg.Info.Sender.User
 

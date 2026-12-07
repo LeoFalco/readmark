@@ -102,6 +102,18 @@ func (f *fakeAPI) BuildReaction(chat, sender types.JID, id types.MessageID, reac
 	}}
 }
 
+func (f *fakeAPI) BuildEdit(chat types.JID, id types.MessageID, content *waE2E.Message) *waE2E.Message {
+	return &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{
+		Type: waE2E.ProtocolMessage_MESSAGE_EDIT.Enum(), Key: &waCommon.MessageKey{ID: proto.String(id)}, EditedMessage: content,
+	}}
+}
+
+func (f *fakeAPI) BuildRevoke(chat, sender types.JID, id types.MessageID) *waE2E.Message {
+	return &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{
+		Type: waE2E.ProtocolMessage_REVOKE.Enum(), Key: &waCommon.MessageKey{ID: proto.String(id)},
+	}}
+}
+
 func (f *fakeAPI) Connect() error { return f.connectErr }
 
 func (f *fakeAPI) DecryptPollVote(ctx context.Context, vote *events.Message) (*waE2E.PollVoteMessage, error) {

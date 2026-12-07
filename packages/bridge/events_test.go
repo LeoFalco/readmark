@@ -187,6 +187,93 @@ func pollVote(pollID, voter, voterAlt string, at time.Time) *events.Message {
 	return msg
 }
 
+func protocolMessage(sender types.JID, chat types.JID, fromMe bool, pm *waE2E.ProtocolMessage) *events.Message {
+	return &events.Message{
+		Info: types.MessageInfo{
+			ID:            "p-" + pm.GetKey().GetID(),
+			MessageSource: types.MessageSource{Chat: chat, Sender: sender, IsFromMe: fromMe},
+			Timestamp:     time.Date(2026, 2, 1, 10, 0, 0, 0, time.Local),
+		},
+		Message: &waE2E.Message{ProtocolMessage: pm},
+	}
+}
+
+func editOf(id, text string) *waE2E.ProtocolMessage {
+	return &waE2E.ProtocolMessage{
+		Type: waE2E.ProtocolMessage_MESSAGE_EDIT.Enum(), Key: &waCommon.MessageKey{ID: proto.String(id)},
+		EditedMessage: &waE2E.Message{Conversation: proto.String(text)}, TimestampMS: proto.Int64(1767261600000),
+	}
+}
+
+func revokeOf(id string) *waE2E.ProtocolMessage {
+	return &waE2E.ProtocolMessage{Type: waE2E.ProtocolMessage_REVOKE.Enum(), Key: &waCommon.MessageKey{ID: proto.String(id)}}
+}
+
+func TestHandleMessageAppliesEditsAndRevokes(t *testing.T) {
+	ms := newTestStore(t)
+	client, _ := newTestClient(t)
+	logger, buf := captureLogger()
+	lid := types.JID{User: "777", Server: types.HiddenUserServer}
+	pn := types.JID{User: "5511777", Server: types.DefaultUserServer}
+	if err := client.Store.LIDs.PutLIDMapping(context.Background(), lid, pn); err != nil {
+		t.Fatal(err)
+	}
+	group := types.JID{User: "120", Server: types.GroupServer}
+	ts := time.Date(2026, 2, 1, 9, 0, 0, 0, time.Local)
+	ms.StoreChat(pn.String(), "Ana", ts)
+	ms.StoreChat(group.String(), "Team", ts)
+	ms.StoreMessage("a", pn.String(), "5511777", "typo", ts, false, "", "", "", nil, nil, nil, 0)
+	ms.StoreMessage("b", group.String(), "777", "oops", ts, false, "image", "b.jpg", "https://mmg.whatsapp.net/b", []byte("k"), nil, nil, 3)
+	ms.StoreMessage("c", group.String(), "5511888", "keep", ts, false, "", "", "", nil, nil, nil, 0)
+	ms.StoreMessage("d", pn.String(), ownNumber, "mine", ts, true, "", "", "", nil, nil, nil, 0)
+	row := func(id string) string {
+		var content, url string
+		var edited, deleted bool
+		ms.db.QueryRow("SELECT content, COALESCE(url, ''), edited_at IS NOT NULL, deleted_at IS NOT NULL FROM messages WHERE id = ?", id).Scan(&content, &url, &edited, &deleted)
+		return fmt.Sprintf("%s|%s|%t|%t", content, url, edited, deleted)
+	}
+
+	// The row is keyed by phone number while the edit arrives addressed by LID, in the chat and in the sender.
+	handleMessage(client, ms, protocolMessage(lid, lid, false, editOf("a", "fixed")), logger)
+	// The row is keyed by LID while the revoke names the author by phone number.
+	handleMessage(client, ms, protocolMessage(pn, group, false, revokeOf("b")), logger)
+	// Someone who is not the author (a group admin, for example) cannot change the message.
+	handleMessage(client, ms, protocolMessage(lid, group, false, revokeOf("c")), logger)
+	handleMessage(client, ms, protocolMessage(lid, lid, false, editOf("d", "hijack")), logger)
+	// The owner's edit from the phone.
+	own := types.JID{User: ownNumber, Server: types.DefaultUserServer}
+	handleMessage(client, ms, protocolMessage(own, pn, true, editOf("d", "mine, fixed")), logger)
+
+	for id, want := range map[string]string{
+		"a": "fixed||true|false",
+		"b": "||false|true",
+		"c": "keep||false|false",
+		"d": "mine, fixed||true|false",
+	} {
+		if got := row(id); got != want {
+			t.Errorf("message %s = %s, want %s", id, got, want)
+		}
+	}
+	var chats int
+	ms.db.QueryRow("SELECT COUNT(*) FROM chats").Scan(&chats)
+	if chats != 2 {
+		t.Errorf("chats = %d, an edit or revoke must not create a chat", chats)
+	}
+
+	// History sync delivers the original again: the edited text and the deletion stay.
+	ms.StoreMessage("a", pn.String(), "5511777", "typo", ts, false, "", "", "", nil, nil, nil, 0)
+	ms.StoreMessage("b", group.String(), "777", "oops", ts, false, "image", "b.jpg", "https://mmg.whatsapp.net/b", []byte("k"), nil, nil, 3)
+	if a, b := row("a"), row("b"); a != "fixed||true|false" || b != "||false|true" {
+		t.Errorf("after redelivery a = %s, b = %s", a, b)
+	}
+
+	ms.db.Exec("DROP TABLE messages")
+	handleMessage(client, ms, protocolMessage(lid, lid, false, revokeOf("a")), logger)
+	if !strings.Contains(buf.String(), "Failed to apply REVOKE of a") {
+		t.Errorf("log misses the failed revoke: %q", buf)
+	}
+}
+
 func TestStorePollVote(t *testing.T) {
 	ms := newTestStore(t)
 	client, api := newTestClient(t)
