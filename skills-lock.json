@@ -1,12 +1,5 @@
 {
   "skills": {
-    "python-project-structure": {
-      "commit": "e66c24f24d475dff3d34cc3042038b4003ced44e",
-      "computedHash": "b7d35eb6783ddf2a99c130dc570e47341fd78749024382a6f74d146024404918",
-      "skillPath": "plugins/python-development/skills/python-project-structure/SKILL.md",
-      "source": "wshobson/agents",
-      "sourceType": "github"
-    },
     "resolve-merge-conflicts": {
       "commit": "9b5c6382de5459fcb7aeb9a8de4aa9bb9a821e9d",
       "computedHash": "3802a21716b85d4d457cde34f093e2bbb413ffc28a7c0a23403077acf6bd5764",
