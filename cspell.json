@@ -11,7 +11,8 @@
     "**/store/**",
     "**/logs/**",
     "**/.venv/**",
-    "**/node_modules/**"
+    "**/node_modules/**",
+    "**/.claude/skills/**"
   ],
   "words": [
     "bitrate",
@@ -36,6 +37,7 @@
     "protobuf",
     "pycache",
     "pyproject",
+    "pyright",
     "qrterminal",
     "quicktime",
     "saida",
@@ -49,6 +51,7 @@
     "warpdotdev",
     "webp",
     "whatsapp",
-    "whatsmeow"
+    "whatsmeow",
+    "wshobson"
   ]
 }

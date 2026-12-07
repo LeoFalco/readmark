@@ -1,0 +1,506 @@
+"""Leituras de mensagens e chats no SQLite da ponte, que funcionam com a ponte parada."""
+import sqlite3
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+from config import MESSAGES_DB_PATH
+from contacts import contact_name
+from formatting import format_message, format_messages_list
+from models import Chat, Message, MessageContext
+
+
+def list_messages(
+    after: Optional[str] = None,
+    before: Optional[str] = None,
+    sender_phone_number: Optional[str] = None,
+    chat_jid: Optional[str] = None,
+    query: Optional[str] = None,
+    limit: int = 20,
+    page: int = 0,
+    include_context: bool = True,
+    context_before: int = 1,
+    context_after: int = 1
+) -> str:
+    """Get messages matching the specified criteria with optional context."""
+    conn = None
+    try:
+        conn = sqlite3.connect(MESSAGES_DB_PATH)
+        cursor = conn.cursor()
+
+        # Build base query
+        query_parts = ["SELECT messages.timestamp, messages.sender, chats.name, messages.content, messages.is_from_me, chats.jid, messages.id, messages.media_type FROM messages"]
+        query_parts.append("JOIN chats ON messages.chat_jid = chats.jid")
+        where_clauses = []
+        params = []
+
+        # Add filters
+        if after:
+            try:
+                # Mesmo formato gravado pela ponte (hora local com offset), senão a comparação de texto erra.
+                after = datetime.fromisoformat(after).astimezone().isoformat(sep=' ', timespec='seconds')
+            except ValueError:
+                raise ValueError(f"Invalid date format for 'after': {after}. Please use ISO-8601 format.")
+
+            where_clauses.append("messages.timestamp > ?")
+            params.append(after)
+
+        if before:
+            try:
+                before = datetime.fromisoformat(before).astimezone().isoformat(sep=' ', timespec='seconds')
+            except ValueError:
+                raise ValueError(f"Invalid date format for 'before': {before}. Please use ISO-8601 format.")
+
+            where_clauses.append("messages.timestamp < ?")
+            params.append(before)
+
+        if sender_phone_number:
+            where_clauses.append("messages.sender = ?")
+            params.append(sender_phone_number)
+
+        if chat_jid:
+            where_clauses.append("messages.chat_jid = ?")
+            params.append(chat_jid)
+
+        if query:
+            where_clauses.append("LOWER(messages.content) LIKE LOWER(?)")
+            params.append(f"%{query}%")
+
+        if where_clauses:
+            query_parts.append("WHERE " + " AND ".join(where_clauses))
+
+        # Add pagination
+        offset = page * limit
+        query_parts.append("ORDER BY messages.timestamp DESC")
+        query_parts.append("LIMIT ? OFFSET ?")
+        params.extend([limit, offset])
+
+        cursor.execute(" ".join(query_parts), tuple(params))
+        messages = cursor.fetchall()
+
+        result = []
+        for msg in messages:
+            message = Message(
+                timestamp=datetime.fromisoformat(msg[0]),
+                sender=msg[1],
+                chat_name=msg[2],
+                content=msg[3],
+                is_from_me=msg[4],
+                chat_jid=msg[5],
+                id=msg[6],
+                media_type=msg[7]
+            )
+            result.append(message)
+
+        if include_context and result:
+            # Add context for each message
+            messages_with_context = []
+            for msg in result:
+                context = get_message_context(msg.id, context_before, context_after)
+                messages_with_context.extend(context.before)
+                messages_with_context.append(context.message)
+                messages_with_context.extend(context.after)
+
+            return format_messages_list(messages_with_context, show_chat_info=True)
+
+        # Format and display messages without context
+        return format_messages_list(result, show_chat_info=True)
+
+    except sqlite3.Error as e:
+        print(f"Database error: {e}")
+        return ""
+    finally:
+        if conn:
+            conn.close()
+
+
+def get_message_context(
+    message_id: str,
+    before: int = 5,
+    after: int = 5
+) -> MessageContext:
+    """Get context around a specific message."""
+    conn = None
+    try:
+        conn = sqlite3.connect(MESSAGES_DB_PATH)
+        cursor = conn.cursor()
+
+        # Get the target message first
+        cursor.execute("""
+            SELECT messages.timestamp, messages.sender, chats.name, messages.content, messages.is_from_me, chats.jid, messages.id, messages.chat_jid, messages.media_type
+            FROM messages
+            JOIN chats ON messages.chat_jid = chats.jid
+            WHERE messages.id = ?
+        """, (message_id,))
+        msg_data = cursor.fetchone()
+
+        if not msg_data:
+            raise ValueError(f"Message with ID {message_id} not found")
+
+        target_message = Message(
+            timestamp=datetime.fromisoformat(msg_data[0]),
+            sender=msg_data[1],
+            chat_name=msg_data[2],
+            content=msg_data[3],
+            is_from_me=msg_data[4],
+            chat_jid=msg_data[5],
+            id=msg_data[6],
+            media_type=msg_data[8]
+        )
+
+        # Get messages before
+        cursor.execute("""
+            SELECT messages.timestamp, messages.sender, chats.name, messages.content, messages.is_from_me, chats.jid, messages.id, messages.media_type
+            FROM messages
+            JOIN chats ON messages.chat_jid = chats.jid
+            WHERE messages.chat_jid = ? AND messages.timestamp < ?
+            ORDER BY messages.timestamp DESC
+            LIMIT ?
+        """, (msg_data[7], msg_data[0], before))
+
+        before_messages = []
+        for msg in cursor.fetchall():
+            before_messages.append(Message(
+                timestamp=datetime.fromisoformat(msg[0]),
+                sender=msg[1],
+                chat_name=msg[2],
+                content=msg[3],
+                is_from_me=msg[4],
+                chat_jid=msg[5],
+                id=msg[6],
+                media_type=msg[7]
+            ))
+
+        # Get messages after
+        cursor.execute("""
+            SELECT messages.timestamp, messages.sender, chats.name, messages.content, messages.is_from_me, chats.jid, messages.id, messages.media_type
+            FROM messages
+            JOIN chats ON messages.chat_jid = chats.jid
+            WHERE messages.chat_jid = ? AND messages.timestamp > ?
+            ORDER BY messages.timestamp ASC
+            LIMIT ?
+        """, (msg_data[7], msg_data[0], after))
+
+        after_messages = []
+        for msg in cursor.fetchall():
+            after_messages.append(Message(
+                timestamp=datetime.fromisoformat(msg[0]),
+                sender=msg[1],
+                chat_name=msg[2],
+                content=msg[3],
+                is_from_me=msg[4],
+                chat_jid=msg[5],
+                id=msg[6],
+                media_type=msg[7]
+            ))
+
+        return MessageContext(
+            message=target_message,
+            before=before_messages,
+            after=after_messages
+        )
+
+    except sqlite3.Error as e:
+        print(f"Database error: {e}")
+        raise
+    finally:
+        if conn:
+            conn.close()
+
+
+def list_chats(
+    query: Optional[str] = None,
+    limit: int = 20,
+    page: int = 0,
+    include_last_message: bool = True,
+    sort_by: str = "last_active"
+) -> List[Chat]:
+    """Get chats matching the specified criteria."""
+    conn = None
+    try:
+        conn = sqlite3.connect(MESSAGES_DB_PATH)
+        cursor = conn.cursor()
+
+        # Build base query
+        query_parts = ["""
+            SELECT
+                chats.jid,
+                chats.name,
+                chats.last_message_time,
+                messages.content as last_message,
+                messages.sender as last_sender,
+                messages.is_from_me as last_is_from_me
+            FROM chats
+        """]
+
+        if include_last_message:
+            query_parts.append("""
+                LEFT JOIN messages ON chats.jid = messages.chat_jid
+                AND chats.last_message_time = messages.timestamp
+            """)
+
+        where_clauses = []
+        params = []
+
+        if query:
+            where_clauses.append("(LOWER(chats.name) LIKE LOWER(?) OR chats.jid LIKE ?)")
+            params.extend([f"%{query}%", f"%{query}%"])
+
+        if where_clauses:
+            query_parts.append("WHERE " + " AND ".join(where_clauses))
+
+        # Add sorting
+        order_by = "chats.last_message_time DESC" if sort_by == "last_active" else "chats.name"
+        query_parts.append(f"ORDER BY {order_by}")
+
+        # Add pagination
+        offset = (page ) * limit
+        query_parts.append("LIMIT ? OFFSET ?")
+        params.extend([limit, offset])
+
+        cursor.execute(" ".join(query_parts), tuple(params))
+        chats = cursor.fetchall()
+
+        result = []
+        for chat_data in chats:
+            chat = Chat(
+                jid=chat_data[0],
+                name=chat_data[1],
+                last_message_time=datetime.fromisoformat(chat_data[2]) if chat_data[2] else None,
+                last_message=chat_data[3],
+                last_sender=chat_data[4],
+                last_is_from_me=chat_data[5]
+            )
+            result.append(chat)
+
+        return result
+
+    except sqlite3.Error as e:
+        print(f"Database error: {e}")
+        return []
+    finally:
+        if conn:
+            conn.close()
+
+
+def get_contact_chats(jid: str, limit: int = 20, page: int = 0) -> List[Chat]:
+    """Get all chats involving the contact.
+
+    Args:
+        jid: The contact's JID to search for
+        limit: Maximum number of chats to return (default 20)
+        page: Page number for pagination (default 0)
+    """
+    conn = None
+    try:
+        conn = sqlite3.connect(MESSAGES_DB_PATH)
+        cursor = conn.cursor()
+
+        cursor.execute("""
+            SELECT DISTINCT
+                c.jid,
+                c.name,
+                c.last_message_time,
+                m.content as last_message,
+                m.sender as last_sender,
+                m.is_from_me as last_is_from_me
+            FROM chats c
+            JOIN messages m ON c.jid = m.chat_jid
+            WHERE m.sender = ? OR c.jid = ?
+            ORDER BY c.last_message_time DESC
+            LIMIT ? OFFSET ?
+        """, (jid, jid, limit, page * limit))
+
+        chats = cursor.fetchall()
+
+        result = []
+        for chat_data in chats:
+            chat = Chat(
+                jid=chat_data[0],
+                name=chat_data[1],
+                last_message_time=datetime.fromisoformat(chat_data[2]) if chat_data[2] else None,
+                last_message=chat_data[3],
+                last_sender=chat_data[4],
+                last_is_from_me=chat_data[5]
+            )
+            result.append(chat)
+
+        return result
+
+    except sqlite3.Error as e:
+        print(f"Database error: {e}")
+        return []
+    finally:
+        if conn:
+            conn.close()
+
+
+def get_last_interaction(jid: str) -> Optional[str]:
+    """Get most recent message involving the contact."""
+    conn = None
+    try:
+        conn = sqlite3.connect(MESSAGES_DB_PATH)
+        cursor = conn.cursor()
+
+        cursor.execute("""
+            SELECT
+                m.timestamp,
+                m.sender,
+                c.name,
+                m.content,
+                m.is_from_me,
+                c.jid,
+                m.id,
+                m.media_type
+            FROM messages m
+            JOIN chats c ON m.chat_jid = c.jid
+            WHERE m.sender = ? OR c.jid = ?
+            ORDER BY m.timestamp DESC
+            LIMIT 1
+        """, (jid, jid))
+
+        msg_data = cursor.fetchone()
+
+        if not msg_data:
+            return None
+
+        message = Message(
+            timestamp=datetime.fromisoformat(msg_data[0]),
+            sender=msg_data[1],
+            chat_name=msg_data[2],
+            content=msg_data[3],
+            is_from_me=msg_data[4],
+            chat_jid=msg_data[5],
+            id=msg_data[6],
+            media_type=msg_data[7]
+        )
+
+        return format_message(message)
+
+    except sqlite3.Error as e:
+        print(f"Database error: {e}")
+        return None
+    finally:
+        if conn:
+            conn.close()
+
+
+def get_chat(chat_jid: str, include_last_message: bool = True) -> Optional[Chat]:
+    """Get chat metadata by JID."""
+    conn = None
+    try:
+        conn = sqlite3.connect(MESSAGES_DB_PATH)
+        cursor = conn.cursor()
+
+        query = """
+            SELECT
+                c.jid,
+                c.name,
+                c.last_message_time,
+                m.content as last_message,
+                m.sender as last_sender,
+                m.is_from_me as last_is_from_me
+            FROM chats c
+        """
+
+        if include_last_message:
+            query += """
+                LEFT JOIN messages m ON c.jid = m.chat_jid
+                AND c.last_message_time = m.timestamp
+            """
+
+        query += " WHERE c.jid = ?"
+
+        cursor.execute(query, (chat_jid,))
+        chat_data = cursor.fetchone()
+
+        if not chat_data:
+            return None
+
+        return Chat(
+            jid=chat_data[0],
+            name=chat_data[1],
+            last_message_time=datetime.fromisoformat(chat_data[2]) if chat_data[2] else None,
+            last_message=chat_data[3],
+            last_sender=chat_data[4],
+            last_is_from_me=chat_data[5]
+        )
+
+    except sqlite3.Error as e:
+        print(f"Database error: {e}")
+        return None
+    finally:
+        if conn:
+            conn.close()
+
+
+def get_direct_chat_by_contact(sender_phone_number: str) -> Optional[Chat]:
+    """Get chat metadata by sender phone number."""
+    conn = None
+    try:
+        conn = sqlite3.connect(MESSAGES_DB_PATH)
+        cursor = conn.cursor()
+
+        cursor.execute("""
+            SELECT
+                c.jid,
+                c.name,
+                c.last_message_time,
+                m.content as last_message,
+                m.sender as last_sender,
+                m.is_from_me as last_is_from_me
+            FROM chats c
+            LEFT JOIN messages m ON c.jid = m.chat_jid
+                AND c.last_message_time = m.timestamp
+            WHERE c.jid LIKE ? AND c.jid NOT LIKE '%@g.us'
+            LIMIT 1
+        """, (f"%{sender_phone_number}%",))
+
+        chat_data = cursor.fetchone()
+
+        if not chat_data:
+            return None
+
+        return Chat(
+            jid=chat_data[0],
+            name=chat_data[1],
+            last_message_time=datetime.fromisoformat(chat_data[2]) if chat_data[2] else None,
+            last_message=chat_data[3],
+            last_sender=chat_data[4],
+            last_is_from_me=chat_data[5]
+        )
+
+    except sqlite3.Error as e:
+        print(f"Database error: {e}")
+        return None
+    finally:
+        if conn:
+            conn.close()
+
+
+def list_unread_chats(limit: int = 20) -> List[Dict[str, Any]]:
+    """Chats com mensagens recebidas depois da última leitura do dono (recibo de leitura do celular)
+    ou da última mensagem que ele mandou no chat, o que for mais recente."""
+    # O histórico anterior à instalação já nasce lido: a ponte preenche last_read ao criar a coluna.
+    conn = None
+    try:
+        conn = sqlite3.connect(f"file:{MESSAGES_DB_PATH}?mode=ro", uri=True)
+        rows = conn.execute("""
+            SELECT m.chat_jid, c.name, COUNT(*) AS unread, MAX(m.timestamp) AS last
+            FROM messages m JOIN chats c ON c.jid = m.chat_jid
+            WHERE m.is_from_me = 0
+              AND m.timestamp > COALESCE(MAX(
+                    COALESCE(c.last_read, ''),
+                    COALESCE((SELECT MAX(timestamp) FROM messages WHERE chat_jid = m.chat_jid AND is_from_me = 1), '')
+                  ), '')
+            GROUP BY m.chat_jid
+            ORDER BY last DESC
+            LIMIT ?
+        """, (limit,)).fetchall()
+        return [{"jid": jid, "name": contact_name(jid) or name, "unread_count": n, "last_message_time": last}
+                for jid, name, n, last in rows]
+    except sqlite3.Error as e:
+        print(f"Database error: {e}")
+        return []
+    finally:
+        if conn:
+            conn.close()

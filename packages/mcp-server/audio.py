@@ -1,6 +1,7 @@
 import os
 import subprocess
 import tempfile
+from functools import cache
 
 def convert_to_opus_ogg_temp(input_file, bitrate="32k", sample_rate=24000):
     """
@@ -48,3 +49,10 @@ def convert_to_opus_ogg_temp(input_file, bitrate="32k", sample_rate=24000):
         if isinstance(e, subprocess.CalledProcessError):
             raise RuntimeError(f"Failed to convert audio. You likely need to install ffmpeg {e.stderr}")
         raise
+
+
+@cache
+def whisper_model():
+    # Carrega uma vez por processo; a primeira chamada baixa o modelo (~1.6 GB) do Hugging Face.
+    from faster_whisper import WhisperModel
+    return WhisperModel("large-v3-turbo", compute_type="int8")

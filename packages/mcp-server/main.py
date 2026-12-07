@@ -1,8 +1,22 @@
-from functools import cache
 from typing import List, Dict, Any, Optional
 from mcp.server.fastmcp import FastMCP
-from whatsapp import (
-    search_contacts as whatsapp_search_contacts,
+from audio import whisper_model
+from bridge import (
+    send_message as whatsapp_send_message,
+    send_file as whatsapp_send_file,
+    download_media as whatsapp_download_media,
+    mark_chat_read as whatsapp_mark_chat_read,
+    send_reaction as whatsapp_send_reaction,
+    add_group_participants as whatsapp_add_group_participants,
+    send_poll as whatsapp_send_poll,
+    get_poll_votes as whatsapp_get_poll_votes,
+    get_group_participants as whatsapp_get_group_participants,
+    send_audio_message as whatsapp_audio_voice_message,
+)
+from config import BRIDGE_DIR
+from models import Chat, Contact, MessageContext
+from contacts import search_contacts as whatsapp_search_contacts
+from messages import (
     list_messages as whatsapp_list_messages,
     list_chats as whatsapp_list_chats,
     get_chat as whatsapp_get_chat,
@@ -10,18 +24,7 @@ from whatsapp import (
     get_contact_chats as whatsapp_get_contact_chats,
     get_last_interaction as whatsapp_get_last_interaction,
     get_message_context as whatsapp_get_message_context,
-    send_message as whatsapp_send_message,
-    send_file as whatsapp_send_file,
-    send_audio_message as whatsapp_audio_voice_message,
-    download_media as whatsapp_download_media,
     list_unread_chats as whatsapp_list_unread_chats,
-    mark_chat_read as whatsapp_mark_chat_read,
-    send_reaction as whatsapp_send_reaction,
-    add_group_participants as whatsapp_add_group_participants,
-    send_poll as whatsapp_send_poll,
-    get_poll_votes as whatsapp_get_poll_votes,
-    get_group_participants as whatsapp_get_group_participants,
-    BRIDGE_DIR
 )
 
 # Initialize FastMCP server
@@ -36,7 +39,7 @@ Recompilar depois de mexer no main.go: `cd {BRIDGE_DIR} && go build -o whatsapp-
 "Failed to download media" com a ponte de pé costuma ser URL expirada: a ponte pede reenvio ao celular; tentar de novo após alguns segundos.""")
 
 @mcp.tool()
-def search_contacts(query: str) -> List[Dict[str, Any]]:
+def search_contacts(query: str) -> List[Contact]:
     """Search WhatsApp contacts by name or phone number.
     
     Args:
@@ -57,7 +60,7 @@ def list_messages(
     include_context: bool = True,
     context_before: int = 1,
     context_after: int = 1
-) -> List[Dict[str, Any]]:
+) -> str:
     """Get WhatsApp messages matching specified criteria with optional context.
     
     Args:
@@ -93,7 +96,7 @@ def list_chats(
     page: int = 0,
     include_last_message: bool = True,
     sort_by: str = "last_active"
-) -> List[Dict[str, Any]]:
+) -> List[Chat]:
     """Get WhatsApp chats matching specified criteria.
     
     Args:
@@ -113,7 +116,7 @@ def list_chats(
     return chats
 
 @mcp.tool()
-def get_chat(chat_jid: str, include_last_message: bool = True) -> Dict[str, Any]:
+def get_chat(chat_jid: str, include_last_message: bool = True) -> Optional[Chat]:
     """Get WhatsApp chat metadata by JID.
     
     Args:
@@ -124,7 +127,7 @@ def get_chat(chat_jid: str, include_last_message: bool = True) -> Dict[str, Any]
     return chat
 
 @mcp.tool()
-def get_direct_chat_by_contact(sender_phone_number: str) -> Dict[str, Any]:
+def get_direct_chat_by_contact(sender_phone_number: str) -> Optional[Chat]:
     """Get WhatsApp chat metadata by sender phone number.
     
     Args:
@@ -134,7 +137,7 @@ def get_direct_chat_by_contact(sender_phone_number: str) -> Dict[str, Any]:
     return chat
 
 @mcp.tool()
-def get_contact_chats(jid: str, limit: int = 20, page: int = 0) -> List[Dict[str, Any]]:
+def get_contact_chats(jid: str, limit: int = 20, page: int = 0) -> List[Chat]:
     """Get all WhatsApp chats involving the contact.
     
     Args:
@@ -146,7 +149,7 @@ def get_contact_chats(jid: str, limit: int = 20, page: int = 0) -> List[Dict[str
     return chats
 
 @mcp.tool()
-def get_last_interaction(jid: str) -> str:
+def get_last_interaction(jid: str) -> Optional[str]:
     """Get most recent WhatsApp message involving the contact.
     
     Args:
@@ -160,7 +163,7 @@ def get_message_context(
     message_id: str,
     before: int = 5,
     after: int = 5
-) -> Dict[str, Any]:
+) -> MessageContext:
     """Get context around a specific WhatsApp message.
     
     Args:
@@ -266,12 +269,6 @@ def download_media(message_id: str, chat_jid: str) -> Dict[str, Any]:
             "success": False,
             "message": "Failed to download media"
         }
-
-@cache
-def whisper_model():
-    # Carrega uma vez por processo; a primeira chamada baixa o modelo (~1.6 GB) do Hugging Face.
-    from faster_whisper import WhisperModel
-    return WhisperModel("large-v3-turbo", compute_type="int8")
 
 @mcp.tool()
 def transcribe_audio(message_id: str, chat_jid: str) -> Dict[str, Any]:
