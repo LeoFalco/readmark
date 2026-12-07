@@ -13,39 +13,39 @@ Resolve conflicts without opening full files unless the compact view is insuffic
 
 1. Start with a summary.
 
-```bash
-python3 .agents/skills/resolve-merge-conflicts/scripts/extract_conflict_context.py
-```
+   ```bash
+   python3 .agents/skills/resolve-merge-conflicts/scripts/extract_conflict_context.py
+   ```
 
-Use the summary to identify which files are unresolved, which index stages exist, and how many text hunks each file contains.
+   Use the summary to identify which files are unresolved, which index stages exist, and how many text hunks each file contains.
 
 2. Drill into one file.
 
-```bash
-python3 .agents/skills/resolve-merge-conflicts/scripts/extract_conflict_context.py --file path/to/file
-```
+   ```bash
+   python3 .agents/skills/resolve-merge-conflicts/scripts/extract_conflict_context.py --file path/to/file
+   ```
 
-Prefer this over reading the whole file. The script prints only nearby context, the `ours` / `base` / `theirs` sections for each hunk, and a compact unified diff between `ours` and `theirs`.
+   Prefer this over reading the whole file. The script prints only nearby context, the `ours` / `base` / `theirs` sections for each hunk, and a compact unified diff between `ours` and `theirs`.
 
 3. Resolve the file.
 
-- Take one side wholesale with `git checkout --ours -- path/to/file` or `git checkout --theirs -- path/to/file` when appropriate.
-- Otherwise edit the file directly and remove the conflict markers.
-- Read more of the file only if the compact output is not enough to decide the correct merge.
+   - Take one side wholesale with `git checkout --ours -- path/to/file` or `git checkout --theirs -- path/to/file` when appropriate.
+   - Otherwise edit the file directly and remove the conflict markers.
+   - Read more of the file only if the compact output is not enough to decide the correct merge.
 
 4. Re-check unresolved files.
 
-```bash
-python3 .agents/skills/resolve-merge-conflicts/scripts/extract_conflict_context.py
-git diff --name-only --diff-filter=U
-```
+   ```bash
+   python3 .agents/skills/resolve-merge-conflicts/scripts/extract_conflict_context.py
+   git diff --name-only --diff-filter=U
+   ```
 
 5. Validate the resolution.
 
-- Ensure no unmerged paths remain.
-- Ensure no `<<<<<<<`, `=======`, or `>>>>>>>` markers remain in the resolved files.
-- Run targeted tests, builds, or linters for the touched area.
-- Stage the resolved files.
+   - Ensure no unmerged paths remain.
+   - Ensure no `<<<<<<<`, `=======`, or `>>>>>>>` markers remain in the resolved files.
+   - Run targeted tests, builds, or linters for the touched area.
+   - Stage the resolved files.
 
 ## Commands
 
