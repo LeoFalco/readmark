@@ -6,15 +6,15 @@ from functools import cache
 def convert_to_opus_ogg_temp(input_file, bitrate="32k", sample_rate=24000):
     """
     Convert an audio file to Opus format in an Ogg container and store in a temporary file.
-    
+
     Args:
         input_file (str): Path to the input audio file
         bitrate (str, optional): Target bitrate for Opus encoding (default: "32k")
         sample_rate (int, optional): Sample rate for output (default: 24000)
-    
+
     Returns:
         str: Path to the temporary file with the converted audio
-        
+
     Raises:
         FileNotFoundError: If the input file doesn't exist
         RuntimeError: If the ffmpeg conversion fails
