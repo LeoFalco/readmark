@@ -22,11 +22,11 @@ func TestReadMediaFileRefusesSecrets(t *testing.T) {
 		}
 		return p
 	}
-	photo := write(filepath.Join(dir, "fotos", "a.jpg"))
+	photo := write(filepath.Join(dir, "photos", "a.jpg"))
 	downloaded := write(filepath.Join("store", "5511999@s.whatsapp.net", "b.jpg"))
 	key := write(filepath.Join(dir, ".ssh", "id_rsa"))
 	token := write(filepath.Join("store", "api_token"))
-	link := filepath.Join(dir, "inocente.txt")
+	link := filepath.Join(dir, "innocent.txt")
 	if err := os.Symlink(key, link); err != nil {
 		t.Fatal(err)
 	}
@@ -36,14 +36,14 @@ func TestReadMediaFileRefusesSecrets(t *testing.T) {
 			t.Errorf("%s refused: %v", p, err)
 		}
 	}
-	for _, p := range []string{key, token, filepath.Join(dir, "store", "api_token"), link, filepath.Join(dir, "fotos")} {
+	for _, p := range []string{key, token, filepath.Join(dir, "store", "api_token"), link, filepath.Join(dir, "photos")} {
 		if _, err := readMediaFile(p); err == nil {
 			t.Errorf("%s was accepted", p)
 		}
 	}
 }
 
-// Depois de um logout o Store.ID fica nil, e reagir ou responder a uma mensagem minha não pode entrar em pânico.
+// After a logout Store.ID is nil, and reacting or replying to one of my own messages must not panic.
 func TestSenderJIDAfterLogout(t *testing.T) {
 	client := &whatsmeow.Client{Store: &store.Device{}}
 	if got := senderJID(client, "5511999", true); got != types.EmptyJID {

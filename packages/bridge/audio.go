@@ -8,7 +8,7 @@ import (
 	"math/rand"
 )
 
-// analyzeOggOpus lê a duração de um Ogg Opus pelo granule da última página e gera uma forma de onda sintética.
+// analyzeOggOpus reads the duration of an Ogg Opus file from the granule of its last page and generates a synthetic waveform.
 func analyzeOggOpus(data []byte) (duration uint32, waveform []byte, err error) {
 	if len(data) < 4 || string(data[0:4]) != "OggS" {
 		return 0, nil, errors.New("not a valid Ogg file (missing OggS signature)")
@@ -46,14 +46,14 @@ func analyzeOggOpus(data []byte) (duration uint32, waveform []byte, err error) {
 			break
 		}
 
-		// O OpusHead fica nas primeiras páginas.
+		// The OpusHead packet is in the first pages.
 		if !foundOpusHead && pageSeqNum <= 1 {
 			pageData := data[i : i+pageSize]
 			headPos := bytes.Index(pageData, []byte("OpusHead"))
 			if headPos >= 0 {
 				// OpusHead format: Magic(8) + Version(1) + Channels(1) + PreSkip(2) + SampleRate(4) + ...
-				// PreSkip fica no offset 10 do "OpusHead". O SampleRate do cabeçalho é só a taxa original
-				// da gravação: o granule do Ogg Opus é sempre em 48 kHz (RFC 7845), então não o usamos.
+				// PreSkip is at offset 10 of "OpusHead". The header SampleRate is only the original rate of
+				// the recording: the Ogg Opus granule is always 48 kHz (RFC 7845), so it is not used.
 				if headPos+12 <= len(pageData) {
 					preSkip = binary.LittleEndian.Uint16(pageData[headPos+10 : headPos+12])
 					foundOpusHead = true
@@ -80,7 +80,7 @@ func analyzeOggOpus(data []byte) (duration uint32, waveform []byte, err error) {
 			durationSeconds, lastGranule)
 	} else {
 		appLog.Warnf("No valid granule position found, using estimation")
-		durationEstimate := float64(len(data)) / 2000.0 // estimativa grosseira, só quando falta o granule
+		durationEstimate := float64(len(data)) / 2000.0 // rough estimate, used only when no granule was found
 		duration = uint32(durationEstimate)
 	}
 
@@ -96,25 +96,25 @@ func analyzeOggOpus(data []byte) (duration uint32, waveform []byte, err error) {
 	return duration, waveform, nil
 }
 
-// placeholderWaveform gera uma forma de onda sintética: o arquivo não é decodificado, então
-// a onda só imita uma fala, com variação que depende da duração.
+// placeholderWaveform generates a synthetic waveform. The file is not decoded, so the waveform
+// only imitates speech, with a variation that depends on the duration.
 func placeholderWaveform(duration uint32) []byte {
 	// WhatsApp expects a 64-byte waveform for voice messages
 	const waveformLength = 64
 	waveform := make([]byte, waveformLength)
 
-	// Gerador próprio com a duração como semente, para a mesma duração dar a mesma forma de onda.
-	// O rand.Seed global é ignorado a partir do Go 1.24.
+	// A local generator seeded with the duration, so that the same duration gives the same waveform.
+	// The global rand.Seed is ignored from Go 1.24 on.
 	rng := rand.New(rand.NewSource(int64(duration)))
 
-	// Mensagens mais longas ganham frequência maior.
+	// Longer messages get a higher frequency.
 	baseAmplitude := 35.0
 	frequencyFactor := float64(min(int(duration), 120)) / 30.0
 
 	for i := range waveform {
 		pos := float64(i) / float64(waveformLength)
 
-		// Senoides de frequências diferentes somadas imitam a variação de uma fala.
+		// The sum of sine waves with different frequencies imitates the variation of speech.
 		val := baseAmplitude * math.Sin(pos*math.Pi*frequencyFactor*8)
 		val += (baseAmplitude / 2) * math.Sin(pos*math.Pi*frequencyFactor*16)
 
@@ -123,7 +123,7 @@ func placeholderWaveform(duration uint32) []byte {
 		fadeInOut := math.Sin(pos * math.Pi)
 		val = val * (0.7 + 0.3*fadeInOut)
 
-		// 50 é a linha de base de uma voz na escala 0 a 100 do WhatsApp.
+		// 50 is the baseline of a voice on the WhatsApp 0 to 100 scale.
 		val = val + 50
 
 		val = min(max(val, 0), 100)

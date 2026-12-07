@@ -1,4 +1,4 @@
-"""Caminhos e opções do servidor: onde ficam o banco e o token da ponte, e o modo só leitura."""
+"""Server paths and options: where the bridge database and token live, and read-only mode."""
 import os
 
 MESSAGES_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'bridge', 'store', 'messages.db')
@@ -7,16 +7,16 @@ SESSION_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..',
 
 WHATSAPP_API_BASE_URL = "http://localhost:8080/api"
 
-# Caminho da ponte a partir deste arquivo, para a orientação continuar certa se o repositório mudar de lugar.
+# Bridge path relative to this file, so the instructions stay correct if the repository is moved.
 BRIDGE_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'bridge'))
 
-BRIDGE_DOWN = ("Ponte do WhatsApp fora do ar (localhost:8080). Suba com "
+BRIDGE_DOWN = ("WhatsApp bridge is down (localhost:8080). Start it with "
                f"`cd {BRIDGE_DIR} && ./whatsapp-bridge`.")
 
 TOKEN_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'bridge', 'store', 'api_token')
 
-# Modo só leitura: com WHATSAPP_MCP_READ_ONLY=1 no ambiente do MCP, nada é enviado nem marcado como lido.
-# Protege contra uma mensagem recebida induzir o agente a mandar algo.
+# Read-only mode: with WHATSAPP_MCP_READ_ONLY=1 in the MCP environment, nothing is sent or marked as read.
+# Guards against an incoming message tricking the agent into sending something.
 READ_ONLY = os.environ.get("WHATSAPP_MCP_READ_ONLY") == "1"
 
-READ_ONLY_MSG = "MCP do WhatsApp em modo só leitura (WHATSAPP_MCP_READ_ONLY=1): nada foi enviado."
+READ_ONLY_MSG = "WhatsApp MCP is in read-only mode (WHATSAPP_MCP_READ_ONLY=1): nothing was sent."

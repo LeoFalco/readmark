@@ -15,7 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// toJID aceita um JID completo ou só o número de telefone.
+// toJID accepts a full JID or only a phone number.
 func toJID(recipient string) (types.JID, error) {
 	if strings.Contains(recipient, "@") {
 		return types.ParseJID(recipient)
@@ -23,11 +23,11 @@ func toJID(recipient string) (types.JID, error) {
 	return types.JID{User: recipient, Server: types.DefaultUserServer}, nil
 }
 
-// senderJID devolve o JID completo de um remetente de messages.db, que guarda só o usuário:
-// o servidor (@lid ou número) sai do mapa da sessão.
+// senderJID returns the full JID of a sender from messages.db, which stores only the user part.
+// The server (@lid or phone number) comes from the session's LID map.
 func senderJID(client *whatsmeow.Client, sender string, isFromMe bool) types.JID {
 	if isFromMe {
-		// Depois de um logout o ID fica nil. O envio seguinte falha com erro, sem pânico aqui.
+		// After a logout the ID is nil. The send that follows fails with an error instead of a panic here.
 		if id := client.Store.ID; id != nil {
 			return id.ToNonAD()
 		}
@@ -40,7 +40,7 @@ func senderJID(client *whatsmeow.Client, sender string, isFromMe bool) types.JID
 	return types.JID{User: sender, Server: types.DefaultUserServer}
 }
 
-// buildContextInfo monta a citação (replyTo) e as menções de uma mensagem de texto.
+// buildContextInfo builds the quote (replyTo) and the mentions of a text message.
 func buildContextInfo(client *whatsmeow.Client, messageStore *MessageStore, replyTo string, mentions []string) (*waE2E.ContextInfo, error) {
 	info := &waE2E.ContextInfo{}
 	for _, m := range mentions {
@@ -74,19 +74,19 @@ func buildContextInfo(client *whatsmeow.Client, messageStore *MessageStore, repl
 	return info, nil
 }
 
-// Maior arquivo que o WhatsApp aceita (documentos); também impede ler /dev/zero até estourar a memória.
+// The largest file WhatsApp accepts (documents). It also stops a read of /dev/zero from exhausting memory.
 const maxMediaSize = 2 << 30
 
-// readMediaFile lê um arquivo para envio. O caminho vem do modelo, que pode ter sido induzido por uma
-// mensagem recebida: recusa os arquivos da raiz de store/ (chaves da sessão, token, bancos) e qualquer caminho com
-// componente oculto (~/.ssh, ~/.aws, .env), resolvendo links simbólicos antes de checar.
+// readMediaFile reads a file to send. The path comes from the model, which an incoming message can
+// manipulate. So it refuses the files at the root of store/ (session keys, token, databases) and any
+// path with a hidden component (~/.ssh, ~/.aws, .env), and it resolves symbolic links before the check.
 func readMediaFile(path string) ([]byte, error) {
 	real, err := resolvePath(path)
 	if err != nil {
 		return nil, err
 	}
 	if store, err := resolvePath("store"); err == nil {
-		// Bancos e token ficam na raiz de store/; as mídias baixadas, em subpastas, podem ser reenviadas.
+		// The databases and the token are at the root of store/. Downloaded media, in subdirectories, can be sent again.
 		if rel, err := filepath.Rel(store, real); err == nil && filepath.IsLocal(rel) && filepath.Dir(rel) == "." {
 			return nil, errors.New("bridge database and token files cannot be sent")
 		}
@@ -109,7 +109,7 @@ func readMediaFile(path string) ([]byte, error) {
 	return os.ReadFile(real)
 }
 
-// resolvePath devolve o caminho absoluto sem links simbólicos (no macOS, /var aponta para /private/var).
+// resolvePath returns the absolute path without symbolic links (on macOS, /var points to /private/var).
 func resolvePath(path string) (string, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -141,7 +141,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 		var mimeType string
 
 		switch fileExt {
-		// Imagens
+		// Images
 		case "jpg", "jpeg":
 			mediaType = whatsmeow.MediaImage
 			mimeType = "image/jpeg"
@@ -155,12 +155,12 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 			mediaType = whatsmeow.MediaImage
 			mimeType = "image/webp"
 
-		// Áudio
+		// Audio
 		case "ogg":
 			mediaType = whatsmeow.MediaAudio
 			mimeType = "audio/ogg; codecs=opus"
 
-		// Vídeo
+		// Video
 		case "mp4":
 			mediaType = whatsmeow.MediaVideo
 			mimeType = "video/mp4"
@@ -171,7 +171,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 			mediaType = whatsmeow.MediaVideo
 			mimeType = "video/quicktime"
 
-		// Qualquer outra extensão vai como documento.
+		// Any other extension is sent as a document.
 		default:
 			mediaType = whatsmeow.MediaDocument
 			mimeType = "application/octet-stream"
@@ -195,7 +195,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 				FileLength:    &resp.FileLength,
 			}
 		case whatsmeow.MediaAudio:
-			var seconds uint32 = 30 // usado quando a análise do OGG falha
+			var seconds uint32 = 30 // used when the OGG analysis fails
 			var waveform []byte = nil
 
 			if strings.Contains(mimeType, "ogg") {
@@ -247,7 +247,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 			}
 		}
 	} else if replyTo != "" || len(mentions) > 0 {
-		// shortcut: citação e menção só em texto; mídia segue sem ContextInfo até alguém precisar.
+		// shortcut: quotes and mentions only on text messages; media has no ContextInfo until someone needs it.
 		ctxInfo, err := buildContextInfo(client, messageStore, replyTo, mentions)
 		if err != nil {
 			return false, err.Error()

@@ -1,4 +1,4 @@
-"""Leituras de mensagens e chats no SQLite da ponte, que funcionam com a ponte parada."""
+"""Message and chat reads from the bridge SQLite database, which work with the bridge stopped."""
 import sqlite3
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -33,7 +33,7 @@ def list_messages(
 
         if after:
             try:
-                # Mesmo formato gravado pela ponte (hora local com offset), senão a comparação de texto erra.
+                # Same format the bridge stores (local time with offset), otherwise the text comparison is wrong.
                 after = datetime.fromisoformat(after).astimezone().isoformat(sep=' ', timespec='seconds')
             except ValueError:
                 raise ValueError(f"Invalid date format for 'after': {after}. Please use ISO-8601 format.")
@@ -454,9 +454,9 @@ def get_direct_chat_by_contact(sender_phone_number: str) -> Optional[Chat]:
 
 
 def list_unread_chats(limit: int = 20) -> List[Dict[str, Any]]:
-    """Chats com mensagens recebidas depois da última leitura do dono (recibo de leitura do celular)
-    ou da última mensagem que ele mandou no chat, o que for mais recente."""
-    # O histórico anterior à instalação já nasce lido: a ponte preenche last_read ao criar a coluna.
+    """Chats with messages received after the owner's last read (read receipt from the phone)
+    or the last message the owner sent in the chat, whichever is later."""
+    # History from before installation starts out read: the bridge fills last_read when it creates the column.
     conn = None
     try:
         conn = sqlite3.connect(f"file:{MESSAGES_DB_PATH}?mode=ro", uri=True)

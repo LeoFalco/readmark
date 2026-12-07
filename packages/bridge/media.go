@@ -55,8 +55,8 @@ func (d *MediaDownloader) GetMediaType() whatsmeow.MediaType {
 	return d.MediaType
 }
 
-// mediaFileName monta o nome local da mídia. ID e nome do documento vêm do remetente: o Base impede
-// que "../" ou "/" tirem o arquivo da pasta do chat.
+// mediaFileName builds the local media file name. The ID and the document name come from the sender,
+// so filepath.Base stops "../" or "/" from moving the file out of the chat directory.
 func mediaFileName(messageID, filename string) string {
 	return filepath.Base(messageID + "_" + filename)
 }
@@ -92,7 +92,7 @@ func downloadMedia(ctx context.Context, client *whatsmeow.Client, messageStore *
 		return false, "", "", "", fmt.Errorf("failed to create chat directory: %w", err)
 	}
 
-	// O nome gravado tem resolução de segundo; o ID evita que mídias do mesmo segundo se sobrescrevam.
+	// The stored name has a resolution of one second, so the ID stops media from the same second overwriting each other.
 	filename = mediaFileName(messageID, filename)
 	localPath = fmt.Sprintf("%s/%s", chatDir, filename)
 
@@ -142,7 +142,7 @@ func downloadMedia(ctx context.Context, client *whatsmeow.Client, messageStore *
 	if errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith403) ||
 		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith404) ||
 		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith410) {
-		// URL do CDN expirou: pede ao celular que reenvie a mídia e baixa pelo novo caminho.
+		// The CDN URL expired: ask the phone to upload the media again and download from the new path.
 		appLog.Infof("Media URL expired for %s (%v), requesting media retry from phone", messageID, err)
 		mediaData, err = retryMediaDownload(ctx, client, messageStore, downloader, messageID, chatJID)
 	}
@@ -150,7 +150,7 @@ func downloadMedia(ctx context.Context, client *whatsmeow.Client, messageStore *
 		return false, "", "", "", fmt.Errorf("failed to download media: %w", err)
 	}
 
-	// Grava num temporário e renomeia: um arquivo pela metade (queda, disco cheio) nunca vira o "já baixado" acima.
+	// Write to a temporary file and rename it, so a partial file (crash, full disk) never passes the "already downloaded" check above.
 	if err := writeFileAtomic(localPath, mediaData); err != nil {
 		return false, "", "", "", fmt.Errorf("failed to save media file: %w", err)
 	}
@@ -159,13 +159,13 @@ func downloadMedia(ctx context.Context, client *whatsmeow.Client, messageStore *
 	return true, mediaType, filename, absPath, nil
 }
 
-// writeFileAtomic grava em path só depois que o conteúdo inteiro está no disco.
+// writeFileAtomic puts the file at path only after the whole content is on disk.
 func writeFileAtomic(path string, data []byte) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".download-*")
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name()) // falha depois do rename quando deu certo, sem efeito
+	defer os.Remove(tmp.Name()) // after a successful rename this fails and has no effect
 	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()
 		return err
@@ -176,13 +176,13 @@ func writeFileAtomic(path string, data []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// mediaRetryWaiters liga o ID da mensagem ao canal que espera o *events.MediaRetry do celular.
+// mediaRetryWaiters maps a message ID to the channel that waits for the phone's *events.MediaRetry.
 var mediaRetryWaiters sync.Map
 
 const mediaRetryTimeout = 60 * time.Second
 
-// retryMediaDownload segue o fluxo do SendMediaRetryReceipt do whatsmeow: pede o reenvio ao celular,
-// espera a notificação, troca o direct path salvo da mensagem e baixa de novo.
+// retryMediaDownload follows the whatsmeow SendMediaRetryReceipt flow: it asks the phone to upload the
+// media again, waits for the notification, replaces the stored direct path and downloads again.
 func retryMediaDownload(ctx context.Context, client *whatsmeow.Client, messageStore *MessageStore, downloader *MediaDownloader, messageID, chatJID string) ([]byte, error) {
 	var sender string
 	var isFromMe bool
@@ -209,7 +209,7 @@ func retryMediaDownload(ctx context.Context, client *whatsmeow.Client, messageSt
 	mediaRetryWaiters.Store(messageID, ch)
 	defer mediaRetryWaiters.Delete(messageID)
 
-	// O prazo vale só para a resposta do celular; o download que vem depois usa o ctx da requisição inteiro.
+	// The deadline applies only to the phone's answer. The download after it uses the full request ctx.
 	waitCtx, cancel := context.WithTimeout(ctx, mediaRetryTimeout)
 	defer cancel()
 	if err := client.SendMediaRetryReceipt(waitCtx, info, downloader.MediaKey); err != nil {
@@ -230,7 +230,7 @@ func retryMediaDownload(ctx context.Context, client *whatsmeow.Client, messageSt
 		return nil, fmt.Errorf("media retry failed: phone answered %s", retryData.GetResult())
 	}
 
-	// A coluna url guarda só o caminho útil: extractDirectPathFromURL recupera o direct path dela.
+	// The url column needs only the path, because extractDirectPathFromURL recovers the direct path from it.
 	newURL := "https://mmg.whatsapp.net" + retryData.GetDirectPath()
 	if _, err := messageStore.db.Exec("UPDATE messages SET url = ? WHERE id = ? AND chat_jid = ?", newURL, messageID, chatJID); err != nil {
 		appLog.Warnf("Failed to store new media path for %s: %v", messageID, err)
@@ -247,6 +247,6 @@ func extractDirectPathFromURL(url string) string {
 	if !ok {
 		return url
 	}
-	pathPart, _, _ = strings.Cut(pathPart, "?") // sem os parâmetros
+	pathPart, _, _ = strings.Cut(pathPart, "?") // drop the query string
 	return "/" + pathPart
 }

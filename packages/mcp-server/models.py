@@ -1,4 +1,4 @@
-"""Estruturas que as leituras do SQLite devolvem."""
+"""Structures returned by the SQLite reads."""
 from dataclasses import dataclass
 from datetime import datetime
 from typing import List, Optional
@@ -16,7 +16,7 @@ class Message:
     media_type: Optional[str] = None
 
     def __post_init__(self):
-        # O SQLite devolve 0/1; o cliente MCP deve receber true/false.
+        # SQLite returns 0/1; the MCP client should receive true/false.
         self.is_from_me = bool(self.is_from_me)
 
 

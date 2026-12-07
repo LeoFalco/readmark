@@ -52,6 +52,6 @@ def convert_to_opus_ogg_temp(input_file, bitrate="32k", sample_rate=24000):
 
 @cache
 def whisper_model():
-    # Carrega uma vez por processo; a primeira chamada baixa o modelo (~1.6 GB) do Hugging Face.
+    # Loaded once per process; the first call downloads the model (~1.6 GB) from Hugging Face.
     from faster_whisper import WhisperModel
     return WhisperModel("large-v3-turbo", compute_type="int8")

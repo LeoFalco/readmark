@@ -20,7 +20,7 @@ import (
 )
 
 func main() {
-	// Log com data completa em stdout e em logs/bridge.log, para dar para medir as quedas depois.
+	// Log with the full date to stdout and logs/bridge.log, so that disconnections can be measured later.
 	if err := os.MkdirAll("logs", 0700); err != nil {
 		fmt.Printf("Failed to create logs directory: %v\n", err)
 		return
@@ -30,7 +30,7 @@ func main() {
 		fmt.Printf("Failed to open log file: %v\n", err)
 		return
 	}
-	// O modo do OpenFile só vale quando o arquivo é criado, então um log que já existe recebe o modo aqui.
+	// OpenFile applies the mode only when it creates the file, so an existing log gets the mode here.
 	os.Chmod("logs/bridge.log", 0600)
 	defer logFile.Close()
 	out := log.New(io.MultiWriter(os.Stdout, logFile), "", log.LstdFlags)
@@ -44,7 +44,7 @@ func main() {
 		logger.Errorf("Failed to create store directory: %v", err)
 		return
 	}
-	// O MkdirAll não muda o modo de uma pasta que já existe, e store/ guarda as chaves da sessão e as mídias.
+	// MkdirAll does not change the mode of an existing directory, and store/ holds the session keys and the media.
 	if err := os.Chmod("store", 0700); err != nil {
 		logger.Warnf("Failed to restrict store directory: %v", err)
 	}
@@ -115,7 +115,7 @@ func main() {
 			logger.Warnf("Keepalive timeout (errors: %d)", v.ErrorCount)
 
 		case *events.Receipt:
-			// Recibo de leitura do próprio dono = ele leu o chat no celular ou em outro aparelho.
+			// A read receipt from the account owner means the owner read the chat on the phone or on another device.
 			if v.IsFromMe && (v.Type == types.ReceiptTypeRead || v.Type == types.ReceiptTypeReadSelf) {
 				if err := messageStore.MarkChatRead(v.Chat.String(), v.Timestamp); err != nil {
 					logger.Warnf("Failed to store read receipt: %v", err)
@@ -127,7 +127,7 @@ func main() {
 	if client.Store.ID == nil {
 		qrChan, err := client.GetQRChannel(context.Background())
 		if err != nil {
-			// Com erro o canal é nil, e um range num canal nil bloqueia para sempre.
+			// On error the channel is nil, and a range over a nil channel blocks forever.
 			logger.Errorf("Failed to start QR pairing: %v", err)
 			return
 		}
@@ -136,7 +136,7 @@ func main() {
 			return
 		}
 
-		// O canal fecha sozinho quando o pareamento acaba (sucesso, QR expirado ou erro).
+		// The channel closes when pairing ends (success, QR timeout or error).
 		paired := false
 		for evt := range qrChan {
 			switch evt.Event {
@@ -162,7 +162,7 @@ func main() {
 		}
 	}
 
-	// Espera a conexão assentar antes de conferir IsConnected.
+	// Give the connection time to settle before checking IsConnected.
 	time.Sleep(2 * time.Second)
 
 	if !client.IsConnected() {
@@ -191,7 +191,7 @@ func main() {
 		logger.Errorf("REST API server stopped: %v", err)
 	}
 
-	// Termina as requisições em andamento antes de desconectar e fechar o banco (o defer acima).
+	// Finish in-flight requests before disconnecting and closing the database (the defer above).
 	logger.Infof("Disconnecting")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

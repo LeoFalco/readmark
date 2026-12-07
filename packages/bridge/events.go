@@ -68,7 +68,7 @@ func extractMediaInfo(msg *waE2E.Message) (mediaType string, filename string, ur
 	return "", "", "", nil, nil, nil, 0
 }
 
-// storePollVote grava o voto decifrado; cada voto novo traz a seleção inteira e substitui o anterior.
+// storePollVote stores the decrypted vote. Each new vote carries the full selection and replaces the previous one.
 func storePollVote(client *whatsmeow.Client, messageStore *MessageStore, msg *events.Message, logger waLog.Logger) {
 	vote, err := client.DecryptPollVote(context.Background(), msg)
 	if err != nil {
@@ -158,14 +158,14 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
 	}
 }
 
-// groupInfoTried marca os grupos cujo nome já foi pedido à rede nesta execução.
+// groupInfoTried marks the groups whose name was already requested from the network in this run.
 var groupInfoTried sync.Map
 
-// GetChatName escolhe o nome do chat: o salvo, o da sincronização, o do grupo na rede ou o do contato.
+// GetChatName picks the chat name: the stored one, the one from history sync, the group name from the network, or the contact name.
 func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types.JID, chatJID string, conversation *waHistorySync.Conversation, sender string, logger waLog.Logger) string {
 	var existingName string
 	err := messageStore.db.QueryRow("SELECT name FROM chats WHERE jid = ?", chatJID).Scan(&existingName)
-	// Nomes de fallback (número ou "Group <id>") não são reaproveitados, para que o nome real entre quando aparecer.
+	// Fallback names (the number or "Group <id>") are not reused, so that the real name replaces them when it appears.
 	if err == nil && existingName != "" && existingName != jid.User && existingName != sender && existingName != "Group "+jid.User {
 		logger.Debugf("Using existing chat name for %s: %s", chatJID, existingName)
 		return existingName
@@ -180,8 +180,8 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
 			name = conversation.GetName()
 		}
 
-		// Uma consulta à rede por grupo e por execução: um grupo que ficou com o nome de
-		// reserva não refaz a consulta a cada mensagem, e o events.GroupInfo traz renomeações.
+		// One network lookup per group per run: a group that kept the fallback name does not repeat
+		// the lookup on every message, and events.GroupInfo delivers renames.
 		if _, tried := groupInfoTried.LoadOrStore(chatJID, true); name == "" && !tried {
 			groupInfo, err := client.GetGroupInfo(context.Background(), jid)
 			if err == nil && groupInfo.Name != "" {
@@ -232,8 +232,8 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
 
 		messages := conversation.Messages
 		if len(messages) > 0 {
-			// O horário do chat é o da mensagem mais recente que tem horário. A ordem da lista não é
-			// garantida, e uma mensagem sem horário não pode descartar a conversa inteira.
+			// The chat time is the time of the newest message that has one. The list order is not
+			// guaranteed, and a message without a timestamp must not drop the whole conversation.
 			var latest uint64
 			for _, msg := range messages {
 				if msg != nil && msg.Message != nil {
@@ -248,8 +248,8 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
 				continue
 			}
 
-			// Uma transação por conversa: um commit em vez de um fsync por mensagem. No SQLite um
-			// INSERT que falha não desfaz a transação, então as demais mensagens continuam valendo.
+			// One transaction per conversation: one commit instead of one fsync per message. In SQLite a
+			// failed INSERT does not roll back the transaction, so the other messages are still stored.
 			tx, err := messageStore.db.Begin()
 			if err != nil {
 				logger.Warnf("Failed to start history transaction for %s: %v", chatJID, err)

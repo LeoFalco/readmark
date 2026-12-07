@@ -16,7 +16,7 @@ import (
 func historyMsg(id string, ts uint64) *waHistorySync.HistorySyncMsg {
 	m := &waWeb.WebMessageInfo{
 		Key:     &waCommon.MessageKey{ID: proto.String(id), FromMe: proto.Bool(false)},
-		Message: &waE2E.Message{Conversation: proto.String("oi " + id)},
+		Message: &waE2E.Message{Conversation: proto.String("hi " + id)},
 	}
 	if ts != 0 {
 		m.MessageTimestamp = proto.Uint64(ts)
@@ -24,11 +24,11 @@ func historyMsg(id string, ts uint64) *waHistorySync.HistorySyncMsg {
 	return &waHistorySync.HistorySyncMsg{Message: m}
 }
 
-// Uma mensagem sem horário no começo da lista não pode descartar a conversa.
+// A message without a timestamp at the start of the list must not drop the conversation.
 func TestHistorySyncKeepsConversationWhenFirstMessageHasNoTimestamp(t *testing.T) {
 	store := newTestStore(t)
 	const chat = "5511999@s.whatsapp.net"
-	// Com o nome já salvo, GetChatName não precisa do cliente.
+	// With the name already stored, GetChatName does not need the client.
 	if err := store.StoreChat(chat, "Ana", time.Unix(1, 0)); err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestHistorySyncKeepsConversationWhenFirstMessageHasNoTimestamp(t *testing.T
 	sync := &events.HistorySync{Data: &waHistorySync.HistorySync{
 		Conversations: []*waHistorySync.Conversation{{
 			ID:       proto.String(chat),
-			Messages: []*waHistorySync.HistorySyncMsg{historyMsg("sem-horário", 0), historyMsg("b", newest), historyMsg("a", newest-60)},
+			Messages: []*waHistorySync.HistorySyncMsg{historyMsg("no-timestamp", 0), historyMsg("b", newest), historyMsg("a", newest-60)},
 		}},
 	}}
 

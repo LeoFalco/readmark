@@ -1,4 +1,4 @@
-"""Texto que as ferramentas devolvem para as mensagens: data, chat, remetente e conteúdo."""
+"""Text the tools return for messages: date, chat, sender and content."""
 from typing import List
 
 from contacts import get_sender_name

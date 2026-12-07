@@ -8,11 +8,11 @@ import (
 	waLog "go.mau.fi/whatsmeow/util/log"
 )
 
-// appLog é o log das partes da ponte fora do main. Começa só no stdout (testes) e o main troca
-// pelo que também grava em logs/bridge.log.
+// appLog is the log for the bridge code outside main. It starts with stdout only (for tests), and
+// main replaces it with the logger that also writes to logs/bridge.log.
 var appLog waLog.Logger = dateLogger{module: "Bridge", out: log.New(os.Stdout, "", log.LstdFlags)}
 
-// dateLogger implementa o waLog.Logger com data no log (o waLog.Stdout só mostra a hora).
+// dateLogger implements waLog.Logger with the full date in each line (waLog.Stdout shows only the time).
 type dateLogger struct {
 	module string
 	out    *log.Logger
@@ -28,7 +28,7 @@ func (l dateLogger) Errorf(msg string, args ...any) { l.logf("ERROR", msg, args.
 
 func (l dateLogger) Infof(msg string, args ...any) { l.logf("INFO", msg, args...) }
 
-func (l dateLogger) Debugf(msg string, args ...any) {} // o nível debug do whatsmeow lota o arquivo
+func (l dateLogger) Debugf(msg string, args ...any) {} // whatsmeow debug output would flood the log file
 
 func (l dateLogger) Sub(module string) waLog.Logger {
 	return dateLogger{module: l.module + "/" + module, out: l.out}

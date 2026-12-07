@@ -27,13 +27,13 @@ type SendMessageRequest struct {
 	Recipient string `json:"recipient"`
 	Message   string `json:"message"`
 	MediaPath string `json:"media_path,omitempty"`
-	// ID de uma mensagem já gravada em messages.db, para responder citando.
+	// ID of a message stored in messages.db, to reply with a quote.
 	ReplyTo string `json:"reply_to,omitempty"`
-	// Números ou JIDs a mencionar; o texto precisa trazer "@<número>" para a menção aparecer.
+	// Phone numbers or JIDs to mention. The text must contain "@<number>" for the mention to show.
 	Mentions []string `json:"mentions,omitempty"`
 }
 
-// parseJIDParam valida um JID vindo da requisição: de grupo quando group, senão de uma pessoa.
+// parseJIDParam validates a JID from a request: a group JID when group is true, otherwise a person's JID.
 func parseJIDParam(s string, group bool) (types.JID, error) {
 	jid, err := types.ParseJID(s)
 	switch {
@@ -47,7 +47,7 @@ func parseJIDParam(s string, group bool) (types.JID, error) {
 	return jid, nil
 }
 
-// contactName devolve o nome da agenda, ou o nome que a pessoa escolheu no WhatsApp.
+// contactName returns the address book name, or else the name the person chose on WhatsApp.
 func contactName(client *whatsmeow.Client, jid types.JID) string {
 	c, err := client.Store.Contacts.GetContact(context.Background(), jid)
 	if err != nil {
@@ -59,7 +59,7 @@ func contactName(client *whatsmeow.Client, jid types.JID) string {
 	return c.PushName
 }
 
-// writeResult responde no mesmo formato do /api/send.
+// writeResult answers in the same format as /api/send.
 func writeResult(w http.ResponseWriter, success bool, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	if !success {
@@ -68,8 +68,8 @@ func writeResult(w http.ResponseWriter, success bool, message string) {
 	json.NewEncoder(w).Encode(SendMessageResponse{Success: success, Message: message})
 }
 
-// requireToken recusa a chamada sem o token de store/api_token: sem ele, qualquer processo
-// local (ou página web, por DNS rebinding) mandaria mensagem em nome do dono.
+// requireToken refuses a call without the token from store/api_token. Without it, any local process
+// (or a web page, through DNS rebinding) could send messages on behalf of the owner.
 func requireToken(token string, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
@@ -80,7 +80,7 @@ func requireToken(token string, h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// loadAPIToken lê store/api_token ou cria um novo, legível só pelo dono.
+// loadAPIToken reads store/api_token, or creates a new one that only the owner can read.
 func loadAPIToken() (string, error) {
 	const path = "store/api_token"
 	if b, err := os.ReadFile(path); err == nil && len(strings.TrimSpace(string(b))) > 0 {
@@ -106,10 +106,10 @@ type DownloadMediaResponse struct {
 	Path     string `json:"path,omitempty"`
 }
 
-// startRESTServer só volta depois de ocupar a porta: se ela já estiver em uso, a ponte sai em vez de
-// ficar no ar sem API. Erros do Serve depois disso chegam por serveErr.
+// startRESTServer returns only after it binds the port. If the port is in use, the bridge exits
+// instead of running without an API. Later Serve errors arrive on serveErr.
 func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port int, serveErr chan<- error) (*http.Server, error) {
-	// Porta e token antes de registrar as rotas: falhar aqui não deixa nada pela metade.
+	// Bind the port and load the token before registering routes, so a failure here leaves nothing half done.
 	serverAddr := fmt.Sprintf("127.0.0.1:%d", port)
 	ln, err := net.Listen("tcp", serverAddr)
 	if err != nil {
@@ -146,7 +146,7 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		writeResult(w, success, message)
 	})
 
-	// Reage a uma mensagem gravada em messages.db; emoji vazio tira a reação.
+	// Reacts to a message stored in messages.db. An empty emoji removes the reaction.
 	mux.HandleFunc("POST /api/react", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			ChatJID   string `json:"chat_jid"`
@@ -178,7 +178,7 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		writeResult(w, true, "reaction sent")
 	})
 
-	// Marca como lidas as mensagens recebidas ainda não lidas do chat (os outros veem o tique azul).
+	// Marks the chat's unread incoming messages as read (the other people see the blue ticks).
 	mux.HandleFunc("POST /api/mark_read", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			ChatJID string `json:"chat_jid"`
@@ -201,10 +201,10 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 			return
 		}
 		defer rows.Close()
-		porRemetente := map[string][]types.MessageID{}
-		// O chat fica lido até a última mensagem marcada aqui, não até agora: o que chegar durante
-		// os recibos continua não lido.
-		var ultima time.Time
+		bySender := map[string][]types.MessageID{}
+		// The chat is read up to the newest message marked here, not up to now, so a message that
+		// arrives while the receipts are sent stays unread.
+		var newest time.Time
 		for rows.Next() {
 			var id, sender string
 			var ts time.Time
@@ -212,9 +212,9 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 				writeResult(w, false, fmt.Sprintf("database error: %v", err))
 				return
 			}
-			porRemetente[sender] = append(porRemetente[sender], id)
-			if ts.After(ultima) {
-				ultima = ts
+			bySender[sender] = append(bySender[sender], id)
+			if ts.After(newest) {
+				newest = ts
 			}
 		}
 		if err := rows.Err(); err != nil {
@@ -224,20 +224,20 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		rows.Close()
 
 		total := 0
-		for sender, ids := range porRemetente {
-			// Em grupo o recibo precisa do remetente; em conversa direta vai vazio.
-			remetente := types.EmptyJID
+		for sender, ids := range bySender {
+			// In a group the receipt needs the sender. In a direct chat it is empty.
+			receiptSender := types.EmptyJID
 			if chat.Server == types.GroupServer {
-				remetente = senderJID(client, sender, false)
+				receiptSender = senderJID(client, sender, false)
 			}
-			if err := client.MarkRead(context.Background(), ids, time.Now(), chat, remetente); err != nil {
+			if err := client.MarkRead(context.Background(), ids, time.Now(), chat, receiptSender); err != nil {
 				writeResult(w, false, fmt.Sprintf("error marking as read: %v", err))
 				return
 			}
 			total += len(ids)
 		}
 		if total > 0 {
-			if err := messageStore.MarkChatRead(req.ChatJID, ultima); err != nil {
+			if err := messageStore.MarkChatRead(req.ChatJID, newest); err != nil {
 				writeResult(w, false, fmt.Sprintf("marked %d message(s) on WhatsApp but failed to save read state: %v", total, err))
 				return
 			}
@@ -245,7 +245,7 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		writeResult(w, true, fmt.Sprintf("%d message(s) marked as read", total))
 	})
 
-	// Adiciona pessoas a um grupo; só funciona se o dono da sessão for admin do grupo.
+	// Adds people to a group. It works only if the session owner is a group admin.
 	mux.HandleFunc("POST /api/group_add", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			GroupJID     string   `json:"group_jid"`
@@ -274,21 +274,21 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 			writeResult(w, false, fmt.Sprintf("error adding participants: %v", err))
 			return
 		}
-		// Error != 0 por participante: 403 = privacidade não deixa adicionar (precisa de convite), 409 = já está no grupo.
-		var falhas []string
+		// Error != 0 per participant: 403 = privacy settings block the add (an invite is needed), 409 = already in the group.
+		var failures []string
 		for _, p := range result {
 			if p.Error != 0 {
-				falhas = append(falhas, fmt.Sprintf("%s (erro %d)", p.JID, p.Error))
+				failures = append(failures, fmt.Sprintf("%s (error %d)", p.JID, p.Error))
 			}
 		}
-		if len(falhas) > 0 {
-			writeResult(w, false, "not added: "+strings.Join(falhas, ", "))
+		if len(failures) > 0 {
+			writeResult(w, false, "not added: "+strings.Join(failures, ", "))
 			return
 		}
 		writeResult(w, true, fmt.Sprintf("%d participant(s) added", len(result)))
 	})
 
-	// Cria uma enquete nativa; selectable_count 0 libera várias respostas, 1 deixa uma só.
+	// Creates a native poll. selectable_count 0 allows several answers, 1 allows only one.
 	mux.HandleFunc("POST /api/poll", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			ChatJID         string   `json:"chat_jid"`
@@ -319,7 +319,7 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		writeResult(w, true, fmt.Sprintf("poll sent (id %s)", resp.ID))
 	})
 
-	// Votos de uma enquete enviada pela ponte (a última do chat se poll_id vier vazio) e, em grupo, quem ainda não votou.
+	// Votes of a poll sent by the bridge (the chat's latest poll if poll_id is empty) and, in a group, who has not voted yet.
 	mux.HandleFunc("POST /api/poll_votes", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			ChatJID string `json:"chat_jid"`
@@ -342,51 +342,51 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 			return
 		}
 		defer rows.Close()
-		votaram := map[string]bool{}
-		var linhas []string
+		votedBy := map[string]bool{}
+		var lines []string
 		for rows.Next() {
 			var voter, alt, opts string
 			rows.Scan(&voter, &alt, &opts)
-			votou := opts != "null"
-			votaram[voter], votaram[alt] = votou, votou
-			// Em grupo com endereçamento por LID o votante vem como LID; o nome da agenda está no número.
+			hasVote := opts != "null"
+			votedBy[voter], votedBy[alt] = hasVote, hasVote
+			// In a group with LID addressing the voter arrives as a LID, but the address book name is on the phone number.
 			if alt == "" {
 				if pn, err := client.Store.LIDs.GetPNForLID(context.Background(), types.JID{User: voter, Server: types.HiddenUserServer}); err == nil && !pn.IsEmpty() {
 					alt = pn.User
-					votaram[alt] = opts != "null"
+					votedBy[alt] = opts != "null"
 				}
 			}
-			numero := voter
+			number := voter
 			if alt != "" {
-				numero = alt
+				number = alt
 			}
-			nome := contactName(client, types.JID{User: numero, Server: types.DefaultUserServer})
+			name := contactName(client, types.JID{User: number, Server: types.DefaultUserServer})
 			if opts == "null" {
-				opts = "(tirou o voto)"
+				opts = "(vote withdrawn)"
 			}
-			linhas = append(linhas, fmt.Sprintf("%s (%s): %s", nome, numero, opts))
+			lines = append(lines, fmt.Sprintf("%s (%s): %s", name, number, opts))
 		}
-		saida := fmt.Sprintf("%s\npoll %s, %d vote(s)\n%s", question, pollID, len(linhas), strings.Join(linhas, "\n"))
+		output := fmt.Sprintf("%s\npoll %s, %d vote(s)\n%s", question, pollID, len(lines), strings.Join(lines, "\n"))
 		if group, err := types.ParseJID(chatJID); err == nil && group.Server == types.GroupServer {
 			if info, err := client.GetGroupInfo(context.Background(), group); err == nil {
-				var faltam []string
+				var notVoted []string
 				for _, p := range info.Participants {
-					if votaram[p.JID.User] || votaram[p.PhoneNumber.User] || p.JID.User == client.Store.GetLID().User || p.PhoneNumber.User == client.Store.GetJID().User {
+					if votedBy[p.JID.User] || votedBy[p.PhoneNumber.User] || p.JID.User == client.Store.GetLID().User || p.PhoneNumber.User == client.Store.GetJID().User {
 						continue
 					}
 					jid := p.JID
 					if !p.PhoneNumber.IsEmpty() {
 						jid = p.PhoneNumber
 					}
-					faltam = append(faltam, fmt.Sprintf("%s (%s)", contactName(client, jid), jid.User))
+					notVoted = append(notVoted, fmt.Sprintf("%s (%s)", contactName(client, jid), jid.User))
 				}
-				saida += fmt.Sprintf("\n\nnot voted yet: %d\n%s", len(faltam), strings.Join(faltam, "\n"))
+				output += fmt.Sprintf("\n\nnot voted yet: %d\n%s", len(notVoted), strings.Join(notVoted, "\n"))
 			}
 		}
-		writeResult(w, true, saida)
+		writeResult(w, true, output)
 	})
 
-	// Lista os membros de um grupo, um por linha, com o nome da agenda quando houver.
+	// Lists the members of a group, one per line, with the address book name when there is one.
 	mux.HandleFunc("POST /api/group_info", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			GroupJID string `json:"group_jid"`
@@ -405,18 +405,18 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 			writeResult(w, false, fmt.Sprintf("error getting group info: %v", err))
 			return
 		}
-		linhas := make([]string, 0, len(info.Participants))
+		lines := make([]string, 0, len(info.Participants))
 		for _, p := range info.Participants {
 			jid := p.JID
 			if !p.PhoneNumber.IsEmpty() {
 				jid = p.PhoneNumber
 			}
-			linhas = append(linhas, fmt.Sprintf("%s (%s)", contactName(client, jid), jid.User))
+			lines = append(lines, fmt.Sprintf("%s (%s)", contactName(client, jid), jid.User))
 		}
-		writeResult(w, true, fmt.Sprintf("%s: %d participant(s)\n%s", info.Name, len(linhas), strings.Join(linhas, "\n")))
+		writeResult(w, true, fmt.Sprintf("%s: %d participant(s)\n%s", info.Name, len(lines), strings.Join(lines, "\n")))
 	})
 
-	// Estado da conexão, para o MCP e o LaunchAgent saberem se a ponte está de pé e logada.
+	// Connection state, so the MCP server and the LaunchAgent know whether the bridge is up and logged in.
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]bool{
@@ -437,7 +437,7 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 			return
 		}
 
-		// Fica acima do timeout do cliente Python (180 s em bridge.py): depois dele ninguém lê a resposta.
+		// Longer than the Python client timeout (180 s in bridge.py), because after it nobody reads the response.
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 		defer cancel()
 		success, mediaType, filename, path, err := downloadMedia(ctx, client, messageStore, req.MessageID, req.ChatJID)
@@ -466,19 +466,19 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		})
 	})
 
-	// Tudo exige o token, menos o health (que não expõe nem envia nada).
-	protegido := requireToken(token, mux.ServeHTTP)
+	// Everything requires the token except health, which neither exposes nor sends anything.
+	protected := requireToken(token, mux.ServeHTTP)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Os pedidos são JSON pequenos (mídia vai por caminho de arquivo); 1 MiB sobra.
+		// Requests are small JSON (media goes by file path), so 1 MiB is more than enough.
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		if r.URL.Path == "/api/health" {
 			mux.ServeHTTP(w, r)
 			return
 		}
-		protegido(w, r)
+		protected(w, r)
 	})
 
-	// Sem WriteTimeout: envio e download de mídia podem levar minutos e já têm prazo próprio.
+	// No WriteTimeout: media sends and downloads can take minutes and have their own deadlines.
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,

@@ -28,11 +28,11 @@ func TestMarkChatReadKeepsLatestAcrossStoreChat(t *testing.T) {
 	if err := store.MarkChatRead(chat, t2); err != nil {
 		t.Fatal(err)
 	}
-	// Leitura mais antiga (outro aparelho atrasado) não volta o ponteiro.
+	// An older read (from a device that is behind) does not move the pointer back.
 	if err := store.MarkChatRead(chat, t1); err != nil {
 		t.Fatal(err)
 	}
-	// Mensagem nova regrava o chat; o upsert não pode zerar o last_read.
+	// A new message rewrites the chat, and the upsert must not clear last_read.
 	if err := store.StoreChat(chat, "Ana", t2.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
@@ -63,13 +63,13 @@ func TestUnreadSinceCountsOnlyAfterReadAndOwnReply(t *testing.T) {
 		min  int
 		mine bool
 	}{
-		{"lida", 0, false},       // antes da leitura
-		{"respondida", 2, false}, // antes da minha resposta
-		{"minha", 3, true},
-		{"nova", 4, false},
+		{"read", 0, false},     // before the read
+		{"answered", 2, false}, // before my reply
+		{"mine", 3, true},
+		{"new", 4, false},
 	}
 	for _, m := range msgs {
-		if err := store.StoreMessage(m.id, chat, "5511999", "oi", at(m.min), m.mine, "", "", "", nil, nil, nil, 0); err != nil {
+		if err := store.StoreMessage(m.id, chat, "5511999", "hi", at(m.min), m.mine, "", "", "", nil, nil, nil, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -90,7 +90,7 @@ func TestUnreadSinceCountsOnlyAfterReadAndOwnReply(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0] != "nova" {
-		t.Errorf("unread = %v, want [nova]", got)
+	if len(got) != 1 || got[0] != "new" {
+		t.Errorf("unread = %v, want [new]", got)
 	}
 }

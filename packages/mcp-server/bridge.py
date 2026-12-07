@@ -1,4 +1,4 @@
-"""Chamadas HTTP à ponte: tudo que precisa do WhatsApp conectado."""
+"""HTTP calls to the bridge: everything that needs WhatsApp connected."""
 import os.path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -9,7 +9,7 @@ from config import BRIDGE_DOWN, READ_ONLY, READ_ONLY_MSG, TOKEN_PATH, WHATSAPP_A
 
 
 def auth_headers() -> Dict[str, str]:
-    """Token que a ponte cria em store/api_token na primeira subida."""
+    """Token the bridge creates in store/api_token on its first start."""
     try:
         with open(TOKEN_PATH) as f:
             return {"Authorization": f"Bearer {f.read().strip()}"}
@@ -18,7 +18,7 @@ def auth_headers() -> Dict[str, str]:
 
 
 def bridge_post(path: str, payload: Dict[str, Any], timeout: float = 30) -> Tuple[bool, str]:
-    """POST na ponte já com o token, respondendo (sucesso, mensagem) como o send_message."""
+    """POST to the bridge with the token, returning (success, message) like send_message."""
     try:
         response = requests.post(f"{WHATSAPP_API_BASE_URL}/{path}", json=payload, headers=auth_headers(), timeout=timeout)
         if response.headers.get("Content-Type", "").startswith("application/json"):
@@ -64,15 +64,15 @@ def get_group_participants(group_jid: str) -> Tuple[bool, str]:
 
 
 def bridge_health() -> Tuple[bool, str]:
-    """(ok, motivo): a ponte responde e está conectada ao WhatsApp."""
+    """(ok, reason): the bridge responds and is connected to WhatsApp."""
     try:
         status = requests.get(f"{WHATSAPP_API_BASE_URL}/health", timeout=3).json()
     except requests.RequestException:
         return False, BRIDGE_DOWN
     if not status.get("logged_in"):
-        return False, "Ponte no ar, mas a sessão do WhatsApp foi desconectada: precisa ler o QR code de novo."
+        return False, "Bridge is up, but the WhatsApp session was logged out: the QR code must be scanned again."
     if not status.get("connected"):
-        return False, "Ponte no ar, mas sem conexão com o WhatsApp agora (reconectando)."
+        return False, "Bridge is up, but not connected to WhatsApp right now (reconnecting)."
     return True, "ok"
 
 
@@ -95,7 +95,7 @@ def send_message(recipient: str, message: str, reply_to: Optional[str] = None,
     return bridge_post("send", payload)
 
 
-# A ponte só responde depois de subir a mídia para o WhatsApp.
+# The bridge only responds after it has uploaded the media to WhatsApp.
 MEDIA_SEND_TIMEOUT = 120
 
 
@@ -153,7 +153,7 @@ def download_media(message_id: str, chat_jid: str) -> Optional[str]:
             "chat_jid": chat_jid
         }
 
-        # Cobre a primeira tentativa no CDN mais o reenvio pelo celular, que a ponte espera por até 60 s.
+        # Covers the first CDN attempt plus the resend from the phone, which the bridge waits up to 60 s for.
         response = requests.post(url, json=payload, headers=auth_headers(), timeout=180)
 
         if response.status_code == 200:

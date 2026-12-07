@@ -1,4 +1,4 @@
-"""Contatos e nomes: a tabela de chats e a agenda que a sessão do WhatsApp sincroniza."""
+"""Contacts and names: the chats table and the address book that the WhatsApp session syncs."""
 import sqlite3
 from typing import List, Optional
 
@@ -7,7 +7,7 @@ from models import Contact
 
 
 def get_sender_name(sender_jid: str) -> str:
-    # A ponte grava só a parte do usuário (número ou LID), sem o "@...".
+    # The bridge stores only the user part (number or LID), without the "@...".
     if '@' in sender_jid:
         jids = [sender_jid]
     else:
@@ -65,7 +65,7 @@ def search_contacts(query: str) -> List[Contact]:
             )
             result.append(contact)
 
-        # Conversa gravada pelo @lid não tem nome em `chats`: busca também na agenda sincronizada.
+        # A chat stored under its @lid has no name in `chats`: also search the synced address book.
         seen = {c.jid for c in result}
         for contact in search_address_book(query):
             if contact.jid not in seen:
@@ -83,7 +83,7 @@ def search_contacts(query: str) -> List[Contact]:
 
 
 def search_address_book(query: str) -> List[Contact]:
-    """Contatos da agenda que a sessão do WhatsApp sincroniza, com o @lid quando a conversa usa ele."""
+    """Address book contacts synced by the WhatsApp session, with the @lid when the chat uses it."""
     conn = None
     try:
         conn = sqlite3.connect(f"file:{SESSION_DB_PATH}?mode=ro", uri=True)
@@ -111,7 +111,7 @@ def search_address_book(query: str) -> List[Contact]:
 
 
 def contact_name(jid: str) -> Optional[str]:
-    """Nome na agenda sincronizada para um JID de pessoa, resolvendo o @lid pelo número."""
+    """Name in the synced address book for a person JID, resolving the @lid through the phone number."""
     user, _, server = jid.partition('@')
     if server not in ('lid', 's.whatsapp.net'):
         return None

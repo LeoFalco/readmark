@@ -22,7 +22,7 @@ func TestStartRESTServer(t *testing.T) {
 	defer busy.Close()
 	port := busy.Addr().(*net.TCPAddr).Port
 
-	// Porta ocupada: erro na hora, em vez de seguir no ar sem API.
+	// Port in use: fail at once instead of running without an API.
 	if _, err := startRESTServer(nil, nil, port, make(chan error, 1)); err == nil {
 		t.Fatal("expected an error with the port in use")
 	}
@@ -38,7 +38,7 @@ func TestStartRESTServer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Corpo acima de 1 MiB é recusado antes de virar JSON.
+	// A body over 1 MiB is refused before it is decoded as JSON.
 	big := `{"recipient":"` + strings.Repeat("x", 2<<20) + `"}`
 	req, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/api/send", port), strings.NewReader(big))
 	req.Header.Set("Authorization", "Bearer "+string(token))
@@ -48,12 +48,12 @@ func TestStartRESTServer(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	// Sem o limite o JSON é válido e o erro seria outro ("Message or media path is required").
+	// Without the limit the JSON is valid and the error is a different one ("Message or media path is required").
 	if !strings.Contains(string(body), "Invalid request format") {
 		t.Errorf("oversized body was decoded: %d %s", resp.StatusCode, body)
 	}
 
-	// O token vem antes do método: sem ele, qualquer rota protegida responde 401.
+	// The token check comes before the method check: without a token, any protected route answers 401.
 	status := func(method, path, tok string) int {
 		t.Helper()
 		req, _ := http.NewRequest(method, fmt.Sprintf("http://127.0.0.1:%d%s", port, path), nil)
@@ -74,7 +74,7 @@ func TestStartRESTServer(t *testing.T) {
 		{"POST", "/api/send", "", http.StatusUnauthorized},
 		{"GET", "/api/send", "", http.StatusUnauthorized},
 		{"GET", "/api/send", string(token), http.StatusMethodNotAllowed},
-		{"GET", "/api/nao-existe", string(token), http.StatusNotFound},
+		{"GET", "/api/does-not-exist", string(token), http.StatusNotFound},
 	} {
 		if got := status(c.method, c.path, c.tok); got != c.want {
 			t.Errorf("%s %s (token=%t): %d, want %d", c.method, c.path, c.tok != "", got, c.want)

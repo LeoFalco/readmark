@@ -27,15 +27,15 @@ from messages import (
     list_unread_chats as whatsapp_list_unread_chats,
 )
 
-mcp = FastMCP("whatsapp", instructions=f"""Ponte do WhatsApp (processo Go que conecta ao WhatsApp e serve REST em 127.0.0.1:8080).
-As leituras (list_messages, list_chats, search_contacts) vêm do SQLite e funcionam com a ponte parada; enviar, baixar mídia, reagir e marcar como lido precisam dela.
+mcp = FastMCP("whatsapp", instructions=f"""WhatsApp bridge (a Go process that connects to WhatsApp and serves REST on 127.0.0.1:8080).
+Reads (list_messages, list_chats, search_contacts) come from SQLite and work with the bridge stopped; sending, downloading media, reacting and marking as read need it.
 
-Ver se está de pé: `pgrep -fl whatsapp-bridge` (ou `lsof -i :8080`).
-Subir: `cd {BRIDGE_DIR} && ./whatsapp-bridge`, em segundo plano (run_in_background). Esperar "REST server is running" no log antes de chamar as ferramentas.
-Baixar: se foi subida nesta sessão, parar a tarefa em segundo plano (TaskStop); senão `pkill -f ./whatsapp-bridge`.
-Recompilar depois de mexer no main.go: `cd {BRIDGE_DIR} && go build -o whatsapp-bridge .`
+Check whether it is up: `pgrep -fl whatsapp-bridge` (or `lsof -i :8080`).
+Start: `cd {BRIDGE_DIR} && ./whatsapp-bridge`, in the background (run_in_background). Wait for "REST server is running" in the log before calling the tools.
+Stop: if it was started in this session, stop the background task (TaskStop); otherwise `pkill -f ./whatsapp-bridge`.
+Rebuild after changing the Go code: `cd {BRIDGE_DIR} && go build -o whatsapp-bridge .`
 
-"Failed to download media" com a ponte de pé costuma ser URL expirada: a ponte pede reenvio ao celular; tentar de novo após alguns segundos.""")
+"Failed to download media" with the bridge up is usually an expired URL: the bridge asks the phone to resend it; try again after a few seconds.""")
 
 @mcp.tool()
 def search_contacts(query: str) -> List[Contact]:
@@ -268,26 +268,26 @@ def download_media(message_id: str, chat_jid: str) -> Dict[str, Any]:
 
 @mcp.tool()
 def transcribe_audio(message_id: str, chat_jid: str) -> Dict[str, Any]:
-    """Baixa o áudio de uma mensagem e devolve a transcrição em português, feita na máquina com o faster-whisper.
+    """Download the audio of a message and return its transcription in Portuguese, done locally with faster-whisper.
 
     Args:
-        message_id: ID da mensagem de áudio
-        chat_jid: JID da conversa da mensagem
+        message_id: ID of the audio message
+        chat_jid: JID of the chat the message is in
 
     Returns:
-        Dicionário com success, o texto transcrito e o caminho do arquivo baixado
+        A dictionary with success, the transcribed text and the path of the downloaded file
     """
     file_path = whatsapp_download_media(message_id, chat_jid)
     if not file_path:
-        return {"success": False, "message": "Falha ao baixar o áudio"}
+        return {"success": False, "message": "Failed to download the audio"}
 
     try:
-        segmentos, _ = whisper_model().transcribe(file_path, language="pt")
-        texto = "".join(s.text for s in segmentos).strip()
+        segments, _ = whisper_model().transcribe(file_path, language="pt")
+        text = "".join(s.text for s in segments).strip()
     except Exception as e:
-        return {"success": False, "message": f"Falha na transcrição: {e}", "file_path": file_path}
+        return {"success": False, "message": f"Transcription failed: {e}", "file_path": file_path}
 
-    return {"success": True, "text": texto, "file_path": file_path}
+    return {"success": True, "text": text, "file_path": file_path}
 
 @mcp.tool()
 def list_unread_chats(limit: int = 20) -> List[Dict[str, Any]]:

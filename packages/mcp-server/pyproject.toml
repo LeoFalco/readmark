@@ -11,7 +11,7 @@ dependencies = [
     "requests>=2.33.0",
 ]
 
-# O VS Code (Pylance) e o `npm run preflight` leem esta mesma configuração.
+# VS Code (Pylance) and `npm run preflight` read this same configuration.
 [tool.pyright]
 venvPath = "."
 venv = ".venv"

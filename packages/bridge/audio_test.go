@@ -6,7 +6,7 @@ import (
 )
 
 func TestAnalyzeOggOpusTruncated(t *testing.T) {
-	// Cabeçalho de página com 1 segmento de 255 bytes, mas o arquivo acaba antes.
+	// A page header with 1 segment of 255 bytes, but the file ends before the segment.
 	page := make([]byte, 28)
 	copy(page, "OggS")
 	page[26] = 1
@@ -18,13 +18,13 @@ func TestAnalyzeOggOpusTruncated(t *testing.T) {
 }
 
 func TestPlaceholderWaveformStableForSameDuration(t *testing.T) {
-	// Mesma duração tem que gerar a mesma forma de onda em todo envio.
+	// The same duration must give the same waveform on every send.
 	if !bytes.Equal(placeholderWaveform(12), placeholderWaveform(12)) {
 		t.Fatal("waveform changed between calls with the same duration")
 	}
 }
 
-// O parser lê bytes que vêm de arquivo qualquer: não pode entrar em pânico nem travar.
+// The parser reads bytes from any file, so it must not panic or hang.
 func FuzzAnalyzeOggOpus(f *testing.F) {
 	page := make([]byte, 28)
 	copy(page, "OggS")

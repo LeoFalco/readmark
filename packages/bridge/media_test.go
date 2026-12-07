@@ -19,11 +19,11 @@ func TestMediaFileNameStaysInDir(t *testing.T) {
 func TestWriteFileAtomic(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "a.jpg")
-	if err := writeFileAtomic(path, []byte("conteúdo")); err != nil {
+	if err := writeFileAtomic(path, []byte("content")); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(path)
-	if err != nil || string(got) != "conteúdo" {
+	if err != nil || string(got) != "content" {
 		t.Fatalf("got %q, %v", got, err)
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
@@ -35,7 +35,7 @@ func TestExtractDirectPathFromURL(t *testing.T) {
 	cases := map[string]string{
 		"https://mmg.whatsapp.net/v/t62.7118-24/1_2_n.enc?ccb=11-4&oh=x": "/v/t62.7118-24/1_2_n.enc",
 		"https://mmg.whatsapp.net/v/t62/abc.enc":                         "/v/t62/abc.enc",
-		"sem-domínio":                                                    "sem-domínio",
+		"no-domain":                                                      "no-domain",
 	}
 	for in, want := range cases {
 		if got := extractDirectPathFromURL(in); got != want {
