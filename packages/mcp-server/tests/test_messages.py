@@ -118,8 +118,16 @@ class TestChats:
         assert messages.get_direct_chat_by_contact("120363000000000001") is None
 
     def test_contact_chats(self) -> None:
-        assert {c.jid for c in messages.get_contact_chats("5511999990001")} == {ALICE, FAMILY}
-        assert {c.jid for c in messages.get_contact_chats(BOB)} == set()
+        chats = messages.get_contact_chats("5511999990001")
+        assert [(c.jid, c.last_message, c.last_sender) for c in chats] == [
+            (FAMILY, "dinner at eight", "5511999990003"),
+            (ALICE, "look at this", "5511999990001"),
+        ]
+        assert messages.get_contact_chats(BOB) == []
+
+    def test_contact_chats_paginates_by_chat(self) -> None:
+        pages = [[c.jid for c in messages.get_contact_chats("5511999990001", limit=1, page=p)] for p in range(3)]
+        assert pages == [[FAMILY], [ALICE], []]
 
     def test_last_interaction(self) -> None:
         assert messages.get_last_interaction("5511999990001") == \
