@@ -59,6 +59,7 @@ def test_bridge_post_other_request_error(fake_bridge: FakeBridge) -> None:
     (lambda: bridge.get_poll_votes("c", "p"), "poll_votes", {"chat_jid": "c", "poll_id": "p"}),
     (lambda: bridge.get_group_participants("g"), "group_info", {"group_jid": "g"}),
     (lambda: bridge.check_whatsapp_numbers(["5511"]), "check_numbers", {"phones": ["5511"]}),
+    (lambda: bridge.request_chat_history("c", 10), "request_history", {"chat_jid": "c", "count": 10}),
 ])
 def test_simple_calls_post_payload(fake_bridge: FakeBridge, call: Callable[[], Tuple[bool, str]],
                                    path: str, payload: dict) -> None:

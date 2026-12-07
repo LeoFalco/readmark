@@ -67,6 +67,14 @@ def check_whatsapp_numbers(phones: List[str]) -> Tuple[bool, str]:
     return bridge_post("check_numbers", {"phones": phones})
 
 
+# The bridge waits up to 45 s for the phone's answer (historyAnswerTimeout in history.go).
+HISTORY_REQUEST_TIMEOUT = 60
+
+
+def request_chat_history(chat_jid: str, count: int = 50) -> Tuple[bool, str]:
+    return bridge_post("request_history", {"chat_jid": chat_jid, "count": count}, timeout=HISTORY_REQUEST_TIMEOUT)
+
+
 def bridge_health() -> Tuple[bool, str]:
     """(ok, reason): the bridge responds and is connected to WhatsApp."""
     try:

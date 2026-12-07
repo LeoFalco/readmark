@@ -16,6 +16,7 @@ def test_registers_every_tool() -> None:
         "send_audio_message", "download_media", "transcribe_audio", "list_unread_chats", "mark_chat_read",
         "send_reaction", "add_group_participants", "send_poll", "get_poll_votes", "get_group_participants",
         "check_whatsapp_numbers",
+        "request_chat_history",
     }
 
 
@@ -61,9 +62,12 @@ def test_bridge_tools(fake_bridge: FakeBridge) -> None:
     assert main.get_poll_votes(FAMILY) == ok
     assert main.get_group_participants(FAMILY) == ok
     assert main.check_whatsapp_numbers(["5511"]) == ok
+    assert main.request_chat_history(FAMILY) == ok
     assert [p["url"].rsplit("/", 1)[1] for p in fake_bridge.posts] == [
-        "mark_read", "react", "group_add", "poll", "poll_votes", "group_info", "check_numbers",
+        "mark_read", "react", "group_add", "poll", "poll_votes", "group_info", "check_numbers", "request_history",
     ]
+    assert fake_bridge.posts[-1]["json"] == {"chat_jid": FAMILY, "count": 50}
+    assert fake_bridge.posts[-1]["timeout"] == 60
 
 
 def test_download_media(fake_bridge: FakeBridge) -> None:

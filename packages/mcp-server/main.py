@@ -12,6 +12,7 @@ from bridge import (
     get_poll_votes as whatsapp_get_poll_votes,
     get_group_participants as whatsapp_get_group_participants,
     check_whatsapp_numbers as whatsapp_check_whatsapp_numbers,
+    request_chat_history as whatsapp_request_chat_history,
     send_audio_message as whatsapp_audio_voice_message,
 )
 from config import BRIDGE_DIR
@@ -382,6 +383,19 @@ def check_whatsapp_numbers(phones: List[str]) -> Dict[str, Any]:
         phones: Phone numbers with the country code, e.g. ["5511999990000"]
     """
     success, status_message = whatsapp_check_whatsapp_numbers(phones)
+    return {"success": success, "message": status_message}
+
+@mcp.tool()
+def request_chat_history(chat_jid: str, count: int = 50) -> Dict[str, Any]:
+    """Ask the phone for messages older than the oldest one stored for a chat, then read them with list_messages.
+    The phone must be online. Waits up to 45 s for the answer and reports how many older messages were stored.
+    Call again to go further back.
+
+    Args:
+        chat_jid: The JID of the chat (from list_chats); the chat needs at least one stored message
+        count: How many older messages to ask for (default 50)
+    """
+    success, status_message = whatsapp_request_chat_history(chat_jid, count)
     return {"success": success, "message": status_message}
 
 if __name__ == "__main__":
