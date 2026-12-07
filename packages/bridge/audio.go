@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
 	"math/rand"
@@ -13,7 +14,7 @@ func analyzeOggOpus(data []byte) (duration uint32, waveform []byte, err error) {
 	// Try to detect if this is a valid Ogg file by checking for the "OggS" signature
 	// at the beginning of the file
 	if len(data) < 4 || string(data[0:4]) != "OggS" {
-		return 0, nil, fmt.Errorf("not a valid Ogg file (missing OggS signature)")
+		return 0, nil, errors.New("not a valid Ogg file (missing OggS signature)")
 	}
 
 	// Parse Ogg pages to find the last page with a valid granule position
@@ -152,11 +153,7 @@ func placeholderWaveform(duration uint32) []byte {
 		val = val + 50
 
 		// Ensure values stay within WhatsApp's expected range (0-100)
-		if val < 0 {
-			val = 0
-		} else if val > 100 {
-			val = 100
-		}
+		val = min(max(val, 0), 100)
 
 		waveform[i] = byte(val)
 	}

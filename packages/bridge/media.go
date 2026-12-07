@@ -91,18 +91,18 @@ func downloadMedia(ctx context.Context, client *whatsmeow.Client, messageStore *
 		).Scan(&mediaType, &filename)
 
 		if err != nil {
-			return false, "", "", "", fmt.Errorf("failed to find message: %v", err)
+			return false, "", "", "", fmt.Errorf("failed to find message: %w", err)
 		}
 	}
 
 	// Check if this is a media message
 	if mediaType == "" {
-		return false, "", "", "", fmt.Errorf("not a media message")
+		return false, "", "", "", errors.New("not a media message")
 	}
 
 	// Create directory for the chat if it doesn't exist
 	if err := os.MkdirAll(chatDir, 0700); err != nil {
-		return false, "", "", "", fmt.Errorf("failed to create chat directory: %v", err)
+		return false, "", "", "", fmt.Errorf("failed to create chat directory: %w", err)
 	}
 
 	// O nome gravado tem resolução de segundo; o ID evita que mídias do mesmo segundo se sobrescrevam.
@@ -112,7 +112,7 @@ func downloadMedia(ctx context.Context, client *whatsmeow.Client, messageStore *
 	// Get absolute path
 	absPath, err := filepath.Abs(localPath)
 	if err != nil {
-		return false, "", "", "", fmt.Errorf("failed to get absolute path: %v", err)
+		return false, "", "", "", fmt.Errorf("failed to get absolute path: %w", err)
 	}
 
 	// Check if file already exists
@@ -123,7 +123,7 @@ func downloadMedia(ctx context.Context, client *whatsmeow.Client, messageStore *
 
 	// If we don't have all the media info we need, we can't download
 	if url == "" || len(mediaKey) == 0 || len(fileSHA256) == 0 || len(fileEncSHA256) == 0 || fileLength == 0 {
-		return false, "", "", "", fmt.Errorf("incomplete media information for download")
+		return false, "", "", "", errors.New("incomplete media information for download")
 	}
 
 	fmt.Printf("Attempting to download media for message %s in chat %s...\n", messageID, chatJID)
@@ -166,12 +166,12 @@ func downloadMedia(ctx context.Context, client *whatsmeow.Client, messageStore *
 		mediaData, err = retryMediaDownload(ctx, client, messageStore, downloader, messageID, chatJID)
 	}
 	if err != nil {
-		return false, "", "", "", fmt.Errorf("failed to download media: %v", err)
+		return false, "", "", "", fmt.Errorf("failed to download media: %w", err)
 	}
 
 	// Grava num temporário e renomeia: um arquivo pela metade (queda, disco cheio) nunca vira o "já baixado" acima.
 	if err := writeFileAtomic(localPath, mediaData); err != nil {
-		return false, "", "", "", fmt.Errorf("failed to save media file: %v", err)
+		return false, "", "", "", fmt.Errorf("failed to save media file: %w", err)
 	}
 
 	fmt.Printf("Successfully downloaded %s media to %s (%d bytes)\n", mediaType, absPath, len(mediaData))
@@ -208,11 +208,11 @@ func retryMediaDownload(ctx context.Context, client *whatsmeow.Client, messageSt
 	if err := messageStore.db.QueryRow(
 		"SELECT sender, is_from_me FROM messages WHERE id = ? AND chat_jid = ?", messageID, chatJID,
 	).Scan(&sender, &isFromMe); err != nil {
-		return nil, fmt.Errorf("failed to load message for media retry: %v", err)
+		return nil, fmt.Errorf("failed to load message for media retry: %w", err)
 	}
 	chat, err := types.ParseJID(chatJID)
 	if err != nil {
-		return nil, fmt.Errorf("invalid chat JID: %v", err)
+		return nil, fmt.Errorf("invalid chat JID: %w", err)
 	}
 	info := &types.MessageInfo{
 		ID: messageID,
@@ -232,7 +232,7 @@ func retryMediaDownload(ctx context.Context, client *whatsmeow.Client, messageSt
 	waitCtx, cancel := context.WithTimeout(ctx, mediaRetryTimeout)
 	defer cancel()
 	if err := client.SendMediaRetryReceipt(waitCtx, info, downloader.MediaKey); err != nil {
-		return nil, fmt.Errorf("failed to send media retry receipt: %v", err)
+		return nil, fmt.Errorf("failed to send media retry receipt: %w", err)
 	}
 
 	var evt *events.MediaRetry
@@ -243,7 +243,7 @@ func retryMediaDownload(ctx context.Context, client *whatsmeow.Client, messageSt
 	}
 	retryData, err := whatsmeow.DecryptMediaRetryNotification(evt, downloader.MediaKey)
 	if err != nil {
-		return nil, fmt.Errorf("media retry failed: %v", err)
+		return nil, fmt.Errorf("media retry failed: %w", err)
 	}
 	if retryData.GetResult() != waMmsRetry.MediaRetryNotification_SUCCESS || retryData.GetDirectPath() == "" {
 		return nil, fmt.Errorf("media retry failed: phone answered %s", retryData.GetResult())
@@ -264,17 +264,10 @@ func extractDirectPathFromURL(url string) string {
 	// The direct path is typically in the URL, we need to extract it
 	// Example URL: https://mmg.whatsapp.net/v/t62.7118-24/13812002_698058036224062_3424455886509161511_n.enc?ccb=11-4&oh=...
 
-	// Find the path part after the domain
-	parts := strings.SplitN(url, ".net/", 2)
-	if len(parts) < 2 {
+	_, pathPart, ok := strings.Cut(url, ".net/")
+	if !ok {
 		return url // Return original URL if parsing fails
 	}
-
-	pathPart := parts[1]
-
-	// Remove query parameters
-	pathPart = strings.SplitN(pathPart, "?", 2)[0]
-
-	// Create proper direct path format
+	pathPart, _, _ = strings.Cut(pathPart, "?") // sem os parâmetros
 	return "/" + pathPart
 }

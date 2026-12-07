@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -41,7 +42,7 @@ func buildContextInfo(client *whatsmeow.Client, messageStore *MessageStore, repl
 	for _, m := range mentions {
 		jid, err := toJID(m)
 		if err != nil {
-			return nil, fmt.Errorf("invalid mention %q: %v", m, err)
+			return nil, fmt.Errorf("invalid mention %q: %w", m, err)
 		}
 		info.MentionedJID = append(info.MentionedJID, jid.String())
 	}
@@ -54,8 +55,11 @@ func buildContextInfo(client *whatsmeow.Client, messageStore *MessageStore, repl
 	err := messageStore.db.QueryRow(
 		"SELECT sender, content, is_from_me FROM messages WHERE id = ? LIMIT 1", replyTo,
 	).Scan(&sender, &content, &isFromMe)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("message to reply not found: %s", replyTo)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to load message to reply %s: %w", replyTo, err)
 	}
 
 	participant := senderJID(client, sender, isFromMe)
@@ -131,7 +135,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 		}
 
 		// Determine media type and mime type based on file extension
-		fileExt := strings.ToLower(mediaPath[strings.LastIndex(mediaPath, ".")+1:])
+		fileExt := strings.ToLower(strings.TrimPrefix(filepath.Ext(mediaPath), "."))
 		var mediaType whatsmeow.MediaType
 		var mimeType string
 
@@ -235,7 +239,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 			}
 		case whatsmeow.MediaDocument:
 			msg.DocumentMessage = &waE2E.DocumentMessage{
-				Title:         proto.String(mediaPath[strings.LastIndex(mediaPath, "/")+1:]),
+				Title:         proto.String(filepath.Base(mediaPath)),
 				Caption:       proto.String(message),
 				Mimetype:      proto.String(mimeType),
 				URL:           &resp.URL,

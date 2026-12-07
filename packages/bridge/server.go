@@ -168,7 +168,7 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		}
 		chat, err := types.ParseJID(req.ChatJID)
 		if err == nil && chat.User == "" {
-			err = fmt.Errorf("missing user")
+			err = errors.New("missing user")
 		}
 		if err != nil {
 			writeResult(w, false, fmt.Sprintf("invalid chat_jid: %v", err))
@@ -193,7 +193,7 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		}
 		chat, err := types.ParseJID(req.ChatJID)
 		if err == nil && chat.User == "" {
-			err = fmt.Errorf("missing user")
+			err = errors.New("missing user")
 		}
 		if err != nil {
 			writeResult(w, false, fmt.Sprintf("invalid chat_jid: %v", err))
@@ -245,7 +245,7 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		}
 		group, err := types.ParseJID(req.GroupJID)
 		if err == nil && group.Server != types.GroupServer {
-			err = fmt.Errorf("not a group JID")
+			err = errors.New("not a group JID")
 		}
 		if err != nil {
 			writeResult(w, false, fmt.Sprintf("invalid group_jid: %v", err))
@@ -397,7 +397,7 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		}
 		group, err := types.ParseJID(req.GroupJID)
 		if err == nil && group.Server != types.GroupServer {
-			err = fmt.Errorf("not a group JID")
+			err = errors.New("not a group JID")
 		}
 		if err != nil {
 			writeResult(w, false, fmt.Sprintf("invalid group_jid: %v", err))

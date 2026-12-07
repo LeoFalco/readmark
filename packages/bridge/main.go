@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -58,7 +59,7 @@ func main() {
 	// Get device store - This contains session information
 	deviceStore, err := container.GetFirstDevice(context.Background())
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			// No device exists, create one
 			deviceStore = container.NewDevice()
 			logger.Infof("Created new device")
@@ -84,7 +85,7 @@ func main() {
 	defer messageStore.Close()
 
 	// Setup event handling for messages and history sync
-	client.AddEventHandler(func(evt interface{}) {
+	client.AddEventHandler(func(evt any) {
 		switch v := evt.(type) {
 		case *events.Message:
 			// Process regular messages

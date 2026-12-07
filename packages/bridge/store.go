@@ -18,14 +18,14 @@ type MessageStore struct {
 func NewMessageStore() (*MessageStore, error) {
 	// Create directory for database if it doesn't exist
 	if err := os.MkdirAll("store", 0700); err != nil {
-		return nil, fmt.Errorf("failed to create store directory: %v", err)
+		return nil, fmt.Errorf("failed to create store directory: %w", err)
 	}
 
 	// WAL deixa o servidor MCP ler enquanto a ponte grava; sem ele uma leitura longa travava a escrita
 	// além do busy_timeout e a mensagem recebida se perdia.
 	db, err := sql.Open("sqlite3", "file:store/messages.db?_foreign_keys=on&_journal_mode=WAL&_busy_timeout=10000")
 	if err != nil {
-		return nil, fmt.Errorf("failed to open message database: %v", err)
+		return nil, fmt.Errorf("failed to open message database: %w", err)
 	}
 
 	// Create tables if they don't exist
@@ -56,7 +56,7 @@ func NewMessageStore() (*MessageStore, error) {
 	`)
 	if err != nil {
 		db.Close()
-		return nil, fmt.Errorf("failed to create tables: %v", err)
+		return nil, fmt.Errorf("failed to create tables: %w", err)
 	}
 
 	// Momento em que o dono leu o chat em outro aparelho. Na primeira subida com a coluna, o histórico
@@ -71,13 +71,13 @@ func NewMessageStore() (*MessageStore, error) {
 		CREATE TABLE IF NOT EXISTS poll_votes (poll_id TEXT, voter TEXT, voter_alt TEXT, options TEXT, voted_at TIMESTAMP, PRIMARY KEY (poll_id, voter));
 	`); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("failed to create poll tables: %v", err)
+		return nil, fmt.Errorf("failed to create poll tables: %w", err)
 	}
 
 	// Sem ele, as leituras por chat (mark_read, list_messages do MCP) varrem a tabela inteira.
 	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_messages_chat_ts ON messages(chat_jid, timestamp)"); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("failed to create messages index: %v", err)
+		return nil, fmt.Errorf("failed to create messages index: %w", err)
 	}
 
 	return &MessageStore{db: db}, nil
