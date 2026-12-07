@@ -106,6 +106,9 @@ type DownloadMediaResponse struct {
 	Path     string `json:"path,omitempty"`
 }
 
+// phoneFormatting strips what people type around the digits of a phone number.
+var phoneFormatting = strings.NewReplacer("+", "", " ", "", "-", "", "(", "", ")", "")
+
 // newRESTHandler builds the API routes behind the token check and the body size limit.
 func newRESTHandler(client *bridgeClient, messageStore *MessageStore, token string) http.Handler {
 	mux := http.NewServeMux()
@@ -403,6 +406,55 @@ func newRESTHandler(client *bridgeClient, messageStore *MessageStore, token stri
 			lines = append(lines, fmt.Sprintf("%s (%s)", contactName(client, jid), jid.User))
 		}
 		writeResult(w, true, fmt.Sprintf("%s: %d participant(s)\n%s", info.Name, len(lines), strings.Join(lines, "\n")))
+	})
+
+	// Reports, one line per number, whether it is on WhatsApp and the JID WhatsApp resolved for it,
+	// which can differ from the number typed (for example a Brazilian mobile with or without the ninth digit).
+	mux.HandleFunc("POST /api/check_numbers", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Phones []string `json:"phones"`
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil || len(req.Phones) == 0 {
+			http.Error(w, "POST with phones is required", http.StatusBadRequest)
+			return
+		}
+		queries := make([]string, len(req.Phones))
+		for i, phone := range req.Phones {
+			digits := phoneFormatting.Replace(phone)
+			if digits == "" || strings.Trim(digits, "0123456789") != "" {
+				writeResult(w, false, fmt.Sprintf("invalid phone number %q: use digits with the country code", phone))
+				return
+			}
+			queries[i] = "+" + digits
+		}
+		resp, err := client.IsOnWhatsApp(context.Background(), queries)
+		if err != nil {
+			writeResult(w, false, fmt.Sprintf("error checking numbers: %v", err))
+			return
+		}
+		byQuery := make(map[string]types.IsOnWhatsAppResponse, len(resp))
+		for _, info := range resp {
+			byQuery[strings.TrimPrefix(info.Query, "+")] = info
+		}
+		lines := make([]string, len(queries))
+		for i, q := range queries {
+			number := q[1:]
+			info, ok := byQuery[number]
+			if !ok || !info.IsIn {
+				lines[i] = number + ": not on WhatsApp"
+				continue
+			}
+			// With LID addressing the JID is the LID, and the phone number JID comes separately.
+			jid := info.PhoneNumber
+			if jid.IsEmpty() {
+				jid = info.JID
+			}
+			lines[i] = fmt.Sprintf("%s: on WhatsApp as %s", number, jid)
+			if v := info.VerifiedName; v != nil && v.Details.GetVerifiedName() != "" {
+				lines[i] += fmt.Sprintf(", business %q (verified level: %s)", v.Details.GetVerifiedName(), v.VerifiedLevel)
+			}
+		}
+		writeResult(w, true, strings.Join(lines, "\n"))
 	})
 
 	// Connection state, so the MCP server and the LaunchAgent know whether the bridge is up and logged in.

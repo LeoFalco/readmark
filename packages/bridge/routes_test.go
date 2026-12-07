@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waVnameCert"
 	"go.mau.fi/whatsmeow/types"
+	"google.golang.org/protobuf/proto"
 )
 
 const testToken = "secret"
@@ -275,6 +277,39 @@ func TestGroupInfoRoute(t *testing.T) {
 	rt.expect("/api/group_info", `{"group_jid":"120-info@g.us"}`, true, "Team: 2 participant(s)\nAna Silva (5511001)\n (905)")
 	rt.api.groupInfo, rt.api.groupErr = nil, errors.New("forbidden")
 	rt.expect("/api/group_info", `{"group_jid":"120-info@g.us"}`, false, "error getting group info: forbidden")
+}
+
+func TestCheckNumbersRoute(t *testing.T) {
+	rt := newRouteTester(t)
+	pn := func(u string) types.JID { return types.JID{User: u, Server: types.DefaultUserServer} }
+	rt.api.onWhatsApp = []types.IsOnWhatsAppResponse{
+		// WhatsApp resolves the number without the ninth digit to the one with it, and answers with the LID.
+		{Query: "+551199990000", IsIn: true, JID: types.JID{User: "901", Server: types.HiddenUserServer}, PhoneNumber: pn("5511999990000")},
+		{Query: "+5511888880000", IsIn: true, JID: pn("5511888880000"), VerifiedName: &types.VerifiedName{
+			Details:       &waVnameCert.VerifiedNameCertificate_Details{VerifiedName: proto.String("Acme")},
+			VerifiedLevel: "high",
+		}},
+		{Query: "+5511777770000", IsIn: false},
+	}
+
+	rt.expectBadRequest("/api/check_numbers", `{`, `{}`, `{"phones":[]}`)
+	rt.expect("/api/check_numbers", `{"phones":["55 11 abc"]}`, false, `invalid phone number "55 11 abc"`)
+	rt.expect("/api/check_numbers", `{"phones":["+"]}`, false, "invalid phone number")
+	if len(rt.api.queried) != 0 {
+		t.Errorf("invalid input reached WhatsApp: %v", rt.api.queried)
+	}
+
+	rt.expect("/api/check_numbers", `{"phones":["+55 (11) 9999-0000","5511888880000","5511777770000","5511666660000"]}`, true,
+		"551199990000: on WhatsApp as 5511999990000@s.whatsapp.net\n"+
+			`5511888880000: on WhatsApp as 5511888880000@s.whatsapp.net, business "Acme" (verified level: high)`+"\n"+
+			"5511777770000: not on WhatsApp\n"+
+			"5511666660000: not on WhatsApp")
+	if want := "+551199990000,+5511888880000,+5511777770000,+5511666660000"; strings.Join(rt.api.queried, ",") != want {
+		t.Errorf("queried %v, want %s", rt.api.queried, want)
+	}
+
+	rt.api.onWhatsApp, rt.api.onWhatsAppErr = nil, errors.New("timed out")
+	rt.expect("/api/check_numbers", `{"phones":["5511"]}`, false, "error checking numbers: timed out")
 }
 
 func TestDownloadRoute(t *testing.T) {

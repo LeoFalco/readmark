@@ -52,6 +52,10 @@ type fakeAPI struct {
 	vote    *waE2E.PollVoteMessage
 	voteErr error
 
+	onWhatsApp    []types.IsOnWhatsAppResponse
+	onWhatsAppErr error
+	queried       []string
+
 	groupInfo  *types.GroupInfo
 	groupErr   error
 	groupCalls int
@@ -107,6 +111,11 @@ func (f *fakeAPI) GetQRChannel(ctx context.Context) (<-chan whatsmeow.QRChannelI
 }
 
 func (f *fakeAPI) IsConnected() bool { return f.connected }
+
+func (f *fakeAPI) IsOnWhatsApp(ctx context.Context, phones []string) ([]types.IsOnWhatsAppResponse, error) {
+	f.queried = append(f.queried, phones...)
+	return f.onWhatsApp, f.onWhatsAppErr
+}
 
 func (f *fakeAPI) IsLoggedIn() bool { return f.loggedIn }
 
