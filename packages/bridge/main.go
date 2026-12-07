@@ -112,6 +112,9 @@ func eventHandler(client *bridgeClient, messageStore *MessageStore, logger waLog
 				}
 			}
 
+		case *events.Presence:
+			recordPresence(v)
+
 		case *events.HistorySync:
 			handleHistorySync(client, messageStore, v, logger)
 

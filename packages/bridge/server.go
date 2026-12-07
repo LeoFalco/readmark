@@ -331,6 +331,74 @@ func newRESTHandler(client *bridgeClient, messageStore *MessageStore, token stri
 		writeResult(w, true, fmt.Sprintf("%d message(s) marked as read", total))
 	})
 
+	// Shows "typing…" or "recording audio…" in a chat, or stops it with state "paused".
+	mux.HandleFunc("POST /api/typing", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ChatJID string `json:"chat_jid"`
+			State   string `json:"state"`
+		}
+		media := map[string]types.ChatPresenceMedia{"typing": types.ChatPresenceMediaText, "recording": types.ChatPresenceMediaAudio, "paused": ""}
+		err := json.NewDecoder(r.Body).Decode(&req)
+		if _, known := media[req.State]; err != nil || req.ChatJID == "" || !known {
+			http.Error(w, "POST with chat_jid and state (typing, recording or paused) is required", http.StatusBadRequest)
+			return
+		}
+		chat, err := toJID(req.ChatJID)
+		if err != nil {
+			writeResult(w, false, fmt.Sprintf("invalid chat_jid: %v", err))
+			return
+		}
+		ctx := context.Background()
+		if req.State == "paused" {
+			if err := client.SendChatPresence(ctx, chat, types.ChatPresencePaused, ""); err != nil {
+				writeResult(w, false, fmt.Sprintf("error stopping typing: %v", err))
+				return
+			}
+			// The account went online for the indicator. Offline again, the phone gets notifications back.
+			if err := client.SendPresence(ctx, types.PresenceUnavailable); err != nil {
+				writeResult(w, false, fmt.Sprintf("typing stopped but failed to go offline: %v", err))
+				return
+			}
+			writeResult(w, true, "typing stopped")
+			return
+		}
+		// WhatsApp shows a chat state only from an account that is online.
+		if err := client.SendPresence(ctx, types.PresenceAvailable); err != nil {
+			writeResult(w, false, fmt.Sprintf("error going online: %v", err))
+			return
+		}
+		if err := client.SendChatPresence(ctx, chat, types.ChatPresenceComposing, media[req.State]); err != nil {
+			writeResult(w, false, fmt.Sprintf("error showing %s: %v", req.State, err))
+			return
+		}
+		writeResult(w, true, req.State+" shown")
+	})
+
+	// Online state and last seen of a contact, as far as the contact's privacy settings allow.
+	mux.HandleFunc("POST /api/last_seen", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Recipient string `json:"recipient"`
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.Recipient == "" {
+			http.Error(w, "POST with recipient is required", http.StatusBadRequest)
+			return
+		}
+		jid, err := toJID(req.Recipient)
+		if err == nil && (jid.User == "" || jid.Server == types.GroupServer) {
+			err = errors.New("not a contact")
+		}
+		if err != nil {
+			writeResult(w, false, fmt.Sprintf("invalid recipient: %v", err))
+			return
+		}
+		status, err := lookupPresence(r.Context(), client, jid.ToNonAD())
+		if err != nil {
+			writeResult(w, false, err.Error())
+			return
+		}
+		writeResult(w, true, status)
+	})
+
 	// Adds people to a group. It works only if the session owner is a group admin.
 	mux.HandleFunc("POST /api/group_add", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

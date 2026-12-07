@@ -103,7 +103,7 @@ Without it you get `Binary was compiled with 'CGO_ENABLED=0', go-sqlite3 require
 
 ### Read-only mode
 
-Set `WHATSAPP_MCP_READ_ONLY=1` in the MCP server's environment to block sending, reactions, edits, deletes, read marks and group changes. Reading and downloading media still work.
+Set `WHATSAPP_MCP_READ_ONLY=1` in the MCP server's environment to block sending, reactions, edits, deletes, typing indicators, read marks and group changes. Reading and downloading media still work.
 
 ```json
 "whatsapp": {

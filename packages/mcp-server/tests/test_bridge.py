@@ -62,6 +62,8 @@ def test_bridge_post_other_request_error(fake_bridge: FakeBridge) -> None:
     (lambda: bridge.get_group_participants("g"), "group_info", {"group_jid": "g"}),
     (lambda: bridge.check_whatsapp_numbers(["5511"]), "check_numbers", {"phones": ["5511"]}),
     (lambda: bridge.request_chat_history("c", 10), "request_history", {"chat_jid": "c", "count": 10}),
+    (lambda: bridge.set_typing("c", "recording"), "typing", {"chat_jid": "c", "state": "recording"}),
+    (lambda: bridge.get_last_seen("1"), "last_seen", {"recipient": "1"}),
 ])
 def test_simple_calls_post_payload(fake_bridge: FakeBridge, call: Callable[[], Tuple[bool, str]],
                                    path: str, payload: dict) -> None:
@@ -77,6 +79,7 @@ def test_simple_calls_post_payload(fake_bridge: FakeBridge, call: Callable[[], T
     lambda: bridge.delete_message("c", "m"),
     lambda: bridge.add_group_participants("g", ["1"]),
     lambda: bridge.send_poll("c", "Q?", ["a", "b"]),
+    lambda: bridge.set_typing("c", "typing"),
     lambda: bridge.send_message("c", "hi"),
     lambda: bridge.send_file("c", "/tmp/x"),
     lambda: bridge.send_audio_message("c", "/tmp/x"),
@@ -91,6 +94,7 @@ def test_read_only_refuses_writes(monkeypatch: pytest.MonkeyPatch, fake_bridge: 
 def test_read_only_still_allows_reads(monkeypatch: pytest.MonkeyPatch, fake_bridge: FakeBridge) -> None:
     monkeypatch.setattr(bridge, "READ_ONLY", True)
     assert bridge.get_group_participants("g") == (True, "done")
+    assert bridge.get_last_seen("1") == (True, "done")
 
 
 @pytest.mark.parametrize("health, reason", [

@@ -174,6 +174,11 @@ func TestEventHandler(t *testing.T) {
 		t.Errorf("waiter got %q", got.MessageID)
 	}
 
+	handle(&events.Presence{From: types.JID{User: "5511990", Server: types.DefaultUserServer, Device: 3}})
+	if _, ok := lastPresence.Load("5511990@s.whatsapp.net"); !ok {
+		t.Error("presence was not kept under the JID without device")
+	}
+
 	ms.db.Exec("DROP TABLE chats")
 	handle(&events.GroupInfo{JID: groupJID, Name: &types.GroupName{Name: "X"}})
 	handle(&events.Receipt{MessageSource: types.MessageSource{Chat: groupJID, IsFromMe: true}, Type: types.ReceiptTypeReadSelf, Timestamp: readAt})

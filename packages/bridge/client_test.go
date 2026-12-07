@@ -71,8 +71,15 @@ type fakeAPI struct {
 	retryInfo   *types.MessageInfo
 	onRetryDone func()
 
-	peerSent   []*waE2E.Message
-	onPeerSend func()
+	peerSent     []*waE2E.Message
+	onPeerSend   func()
+	presences    []types.Presence
+	presenceErr  error
+	chatStates   []string
+	chatStateErr error
+	subscribed   []types.JID
+	subscribeErr error
+	onSubscribe  func(jid types.JID)
 }
 
 // BuildHistorySyncRequest uses the real builder, which reads no client state.
@@ -89,6 +96,24 @@ func (f *fakeAPI) SendPeerMessage(ctx context.Context, msg *waE2E.Message) (what
 		f.onPeerSend()
 	}
 	return f.sendResp, nil
+}
+
+func (f *fakeAPI) SendChatPresence(ctx context.Context, jid types.JID, state types.ChatPresence, media types.ChatPresenceMedia) error {
+	f.chatStates = append(f.chatStates, jid.String()+" "+string(state)+" "+string(media))
+	return f.chatStateErr
+}
+
+func (f *fakeAPI) SendPresence(ctx context.Context, state types.Presence) error {
+	f.presences = append(f.presences, state)
+	return f.presenceErr
+}
+
+func (f *fakeAPI) SubscribePresence(ctx context.Context, jid types.JID) error {
+	f.subscribed = append(f.subscribed, jid)
+	if f.subscribeErr == nil && f.onSubscribe != nil {
+		f.onSubscribe(jid)
+	}
+	return f.subscribeErr
 }
 
 func (f *fakeAPI) BuildPollCreation(name string, options []string, selectable int) *waE2E.Message {

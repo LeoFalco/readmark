@@ -55,6 +55,16 @@ def delete_message(chat_jid: str, message_id: str) -> Tuple[bool, str]:
     return bridge_post("delete", {"chat_jid": chat_jid, "message_id": message_id})
 
 
+def set_typing(chat_jid: str, state: str) -> Tuple[bool, str]:
+    if READ_ONLY:
+        return False, READ_ONLY_MSG
+    return bridge_post("typing", {"chat_jid": chat_jid, "state": state})
+
+
+def get_last_seen(recipient: str) -> Tuple[bool, str]:
+    return bridge_post("last_seen", {"recipient": recipient})
+
+
 def add_group_participants(group_jid: str, participants: List[str]) -> Tuple[bool, str]:
     if READ_ONLY:
         return False, READ_ONLY_MSG

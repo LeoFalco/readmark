@@ -1,4 +1,4 @@
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Literal, Optional
 from mcp.server.fastmcp import FastMCP
 from audio import whisper_model
 from bridge import (
@@ -9,6 +9,8 @@ from bridge import (
     send_reaction as whatsapp_send_reaction,
     edit_message as whatsapp_edit_message,
     delete_message as whatsapp_delete_message,
+    set_typing as whatsapp_set_typing,
+    get_last_seen as whatsapp_get_last_seen,
     add_group_participants as whatsapp_add_group_participants,
     send_poll as whatsapp_send_poll,
     get_poll_votes as whatsapp_get_poll_votes,
@@ -348,6 +350,31 @@ def delete_message(chat_jid: str, message_id: str) -> Dict[str, Any]:
         message_id: The message ID (returned by send_message)
     """
     success, status_message = whatsapp_delete_message(chat_jid, message_id)
+    return {"success": success, "message": status_message}
+
+@mcp.tool()
+def set_typing(chat_jid: str, state: Literal["typing", "recording", "paused"] = "typing") -> Dict[str, Any]:
+    """Show "typing…" or "recording audio…" in a chat while working out a reply, or stop it.
+    WhatsApp hides the indicator by itself after a while, or when a message is sent; call again to keep it.
+    Always finish with state "paused": until then the account shows as online and the phone gets no notifications.
+
+    Args:
+        chat_jid: The chat JID (group ends with @g.us) or a phone number with country code
+        state: "typing", "recording" (audio) or "paused" to stop
+    """
+    success, status_message = whatsapp_set_typing(chat_jid, state)
+    return {"success": success, "message": status_message}
+
+@mcp.tool()
+def get_last_seen(recipient: str) -> Dict[str, Any]:
+    """Tell whether a contact is online now and, if not, when they were last seen.
+    The contact's privacy settings (or yours) may hide the last seen; then the answer says so.
+    Takes a few seconds, and shows your account as online for that time.
+
+    Args:
+        recipient: Phone number with country code (no + or symbols) or the contact JID
+    """
+    success, status_message = whatsapp_get_last_seen(recipient)
     return {"success": success, "message": status_message}
 
 @mcp.tool()
