@@ -53,6 +53,8 @@ def test_bridge_post_other_request_error(fake_bridge: FakeBridge) -> None:
 @pytest.mark.parametrize("call, path, payload", [
     (lambda: bridge.mark_chat_read("c"), "mark_read", {"chat_jid": "c"}),
     (lambda: bridge.send_reaction("c", "m", "👍"), "react", {"chat_jid": "c", "message_id": "m", "emoji": "👍"}),
+    (lambda: bridge.edit_message("c", "m", "new"), "edit", {"chat_jid": "c", "message_id": "m", "message": "new"}),
+    (lambda: bridge.delete_message("c", "m"), "delete", {"chat_jid": "c", "message_id": "m"}),
     (lambda: bridge.add_group_participants("g", ["1"]), "group_add", {"group_jid": "g", "participants": ["1"]}),
     (lambda: bridge.send_poll("c", "Q?", ["a", "b"], 0), "poll",
      {"chat_jid": "c", "question": "Q?", "options": ["a", "b"], "selectable_count": 0}),
@@ -71,6 +73,8 @@ def test_simple_calls_post_payload(fake_bridge: FakeBridge, call: Callable[[], T
 @pytest.mark.parametrize("call", [
     lambda: bridge.mark_chat_read("c"),
     lambda: bridge.send_reaction("c", "m", "x"),
+    lambda: bridge.edit_message("c", "m", "new"),
+    lambda: bridge.delete_message("c", "m"),
     lambda: bridge.add_group_participants("g", ["1"]),
     lambda: bridge.send_poll("c", "Q?", ["a", "b"]),
     lambda: bridge.send_message("c", "hi"),

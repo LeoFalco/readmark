@@ -25,7 +25,8 @@ def format_message(message: Message, show_chat_info: bool = True) -> str:
         except Exception as e:
             print(f"Error looking up sender name: {e}")
             sender_name = message.sender
-    output += f"From: {sender_name}: {content_prefix}{message.content}\n"
+    status = "[deleted] " if message.deleted else "[edited] " if message.edited else ""
+    output += f"From: {sender_name}: {status}{content_prefix}{message.content}\n"
     return output
 
 

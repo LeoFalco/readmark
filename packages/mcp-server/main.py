@@ -7,6 +7,8 @@ from bridge import (
     download_media as whatsapp_download_media,
     mark_chat_read as whatsapp_mark_chat_read,
     send_reaction as whatsapp_send_reaction,
+    edit_message as whatsapp_edit_message,
+    delete_message as whatsapp_delete_message,
     add_group_participants as whatsapp_add_group_participants,
     send_poll as whatsapp_send_poll,
     get_poll_votes as whatsapp_get_poll_votes,
@@ -323,6 +325,29 @@ def send_reaction(chat_jid: str, message_id: str, emoji: str) -> Dict[str, Any]:
         emoji: A single emoji, e.g. "👍", or "" to remove
     """
     success, status_message = whatsapp_send_reaction(chat_jid, message_id, emoji)
+    return {"success": success, "message": status_message}
+
+@mcp.tool()
+def edit_message(chat_jid: str, message_id: str, message: str) -> Dict[str, Any]:
+    """Replace the text of a text message you sent, up to 15 minutes after sending it.
+
+    Args:
+        chat_jid: The JID of the chat the message is in
+        message_id: The message ID (returned by send_message)
+        message: The new text
+    """
+    success, status_message = whatsapp_edit_message(chat_jid, message_id, message)
+    return {"success": success, "message": status_message}
+
+@mcp.tool()
+def delete_message(chat_jid: str, message_id: str) -> Dict[str, Any]:
+    """Delete a message you sent for everyone in the chat, up to 60 hours after sending it. It cannot be undone.
+
+    Args:
+        chat_jid: The JID of the chat the message is in
+        message_id: The message ID (returned by send_message)
+    """
+    success, status_message = whatsapp_delete_message(chat_jid, message_id)
     return {"success": success, "message": status_message}
 
 @mcp.tool()

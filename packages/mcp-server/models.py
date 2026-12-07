@@ -14,10 +14,14 @@ class Message:
     id: str
     chat_name: Optional[str] = None
     media_type: Optional[str] = None
+    edited: bool = False
+    deleted: bool = False
 
     def __post_init__(self):
         # SQLite returns 0/1; the MCP client should receive true/false.
         self.is_from_me = bool(self.is_from_me)
+        self.edited = bool(self.edited)
+        self.deleted = bool(self.deleted)
 
 
 @dataclass

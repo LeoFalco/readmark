@@ -43,6 +43,18 @@ def send_reaction(chat_jid: str, message_id: str, emoji: str) -> Tuple[bool, str
     return bridge_post("react", {"chat_jid": chat_jid, "message_id": message_id, "emoji": emoji})
 
 
+def edit_message(chat_jid: str, message_id: str, message: str) -> Tuple[bool, str]:
+    if READ_ONLY:
+        return False, READ_ONLY_MSG
+    return bridge_post("edit", {"chat_jid": chat_jid, "message_id": message_id, "message": message})
+
+
+def delete_message(chat_jid: str, message_id: str) -> Tuple[bool, str]:
+    if READ_ONLY:
+        return False, READ_ONLY_MSG
+    return bridge_post("delete", {"chat_jid": chat_jid, "message_id": message_id})
+
+
 def add_group_participants(group_jid: str, participants: List[str]) -> Tuple[bool, str]:
     if READ_ONLY:
         return False, READ_ONLY_MSG

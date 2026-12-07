@@ -53,6 +53,18 @@ class TestListMessages:
         with pytest.raises(ValueError, match="Invalid date format for 'before'"):
             messages.list_messages(before="yesterday")
 
+    def test_marks_edited_and_deleted(self, messages_db: str) -> None:
+        conn = sqlite3.connect(messages_db)
+        conn.execute("UPDATE messages SET content = 'hi Alice!', edited_at = ? WHERE id = 'm2'", (ts(11),))
+        conn.execute("UPDATE messages SET content = '', deleted_at = ? WHERE id = 'm1'", (ts(10),))
+        conn.commit()
+        conn.close()
+        assert lines(messages.list_messages(chat_jid=ALICE, limit=1, page=1)) == [
+            "[2024-05-01 10:00:00] Chat: Alice From: Alice: [deleted] ",
+            "[2024-05-01 11:00:00] Chat: Alice From: Me: [edited] hi Alice!",
+            f"[2024-05-01 12:00:00] Chat: Alice From: Alice: [image - Message ID: m3 - Chat JID: {ALICE}] look at this",
+        ]
+
 
 @pytest.mark.usefixtures("messages_db")
 class TestMessageContext:

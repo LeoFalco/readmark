@@ -4,7 +4,7 @@
 >
 > The original repository has had no updates since July 2025. This fork, maintained by [Leonardo Falco](https://github.com/LeoFalco), keeps the bridge working with current WhatsApp versions and adds features on top. See [everything that changed since the original](https://github.com/lharries/whatsapp-mcp/compare/main...LeoFalco:whatsapp-mcp:main) or the [merged pull requests](https://github.com/LeoFalco/whatsapp-mcp/pulls?q=is%3Apr+is%3Amerged). Issues and pull requests are welcome.
 
-An MCP server that connects Claude (or any MCP client) to your **personal WhatsApp account**: read and search messages, send messages, media and polls, react, manage groups and transcribe voice notes locally.
+An MCP server that connects Claude (or any MCP client) to your **personal WhatsApp account**: read and search messages, send messages, media and polls, react, edit and delete your messages, manage groups and transcribe voice notes locally.
 
 It talks to WhatsApp through the multi-device web API using [whatsmeow](https://github.com/tulir/whatsmeow). Messages are stored in a local SQLite database and only reach the LLM when the agent calls a tool.
 
@@ -103,7 +103,7 @@ Without it you get `Binary was compiled with 'CGO_ENABLED=0', go-sqlite3 require
 
 ### Read-only mode
 
-Set `WHATSAPP_MCP_READ_ONLY=1` in the MCP server's environment to block sending, reactions, read marks and group changes. Reading and downloading media still work.
+Set `WHATSAPP_MCP_READ_ONLY=1` in the MCP server's environment to block sending, reactions, edits, deletes, read marks and group changes. Reading and downloading media still work.
 
 ```json
 "whatsapp": {

@@ -22,7 +22,7 @@ def ts(hour: int) -> str:
     return datetime(2024, 5, 1, hour, 0, 0).astimezone().isoformat(sep=" ")
 
 
-# Copied from packages/bridge/store.go, including the last_read column added by ALTER TABLE.
+# Copied from packages/bridge/store.go, including the columns added by ALTER TABLE.
 MESSAGES_SCHEMA = """
 CREATE TABLE chats (
     jid TEXT PRIMARY KEY,
@@ -44,6 +44,8 @@ CREATE TABLE messages (
     file_sha256 BLOB,
     file_enc_sha256 BLOB,
     file_length INTEGER,
+    edited_at TIMESTAMP,
+    deleted_at TIMESTAMP,
     PRIMARY KEY (id, chat_jid),
     FOREIGN KEY (chat_jid) REFERENCES chats(jid)
 );
