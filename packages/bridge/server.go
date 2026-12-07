@@ -200,19 +200,33 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 			return
 		}
 		rows, err := messageStore.db.Query(
-			"SELECT m.id, m.sender FROM messages m WHERE m.chat_jid = ? AND m.is_from_me = 0 AND m.timestamp > "+unreadSince,
+			"SELECT m.id, m.sender, m.timestamp FROM messages m WHERE m.chat_jid = ? AND m.is_from_me = 0 AND m.timestamp > "+unreadSince,
 			req.ChatJID,
 		)
 		if err != nil {
 			writeResult(w, false, fmt.Sprintf("database error: %v", err))
 			return
 		}
+		defer rows.Close()
 		porRemetente := map[string][]types.MessageID{}
+		// O chat fica lido até a última mensagem marcada aqui, não até agora: o que chegar durante
+		// os recibos continua não lido.
+		var ultima time.Time
 		for rows.Next() {
 			var id, sender string
-			if rows.Scan(&id, &sender) == nil {
-				porRemetente[sender] = append(porRemetente[sender], id)
+			var ts time.Time
+			if err := rows.Scan(&id, &sender, &ts); err != nil {
+				writeResult(w, false, fmt.Sprintf("database error: %v", err))
+				return
 			}
+			porRemetente[sender] = append(porRemetente[sender], id)
+			if ts.After(ultima) {
+				ultima = ts
+			}
+		}
+		if err := rows.Err(); err != nil {
+			writeResult(w, false, fmt.Sprintf("database error: %v", err))
+			return
 		}
 		rows.Close()
 
@@ -229,7 +243,12 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 			}
 			total += len(ids)
 		}
-		messageStore.MarkChatRead(req.ChatJID, time.Now())
+		if total > 0 {
+			if err := messageStore.MarkChatRead(req.ChatJID, ultima); err != nil {
+				writeResult(w, false, fmt.Sprintf("marked %d message(s) on WhatsApp but failed to save read state: %v", total, err))
+				return
+			}
+		}
 		writeResult(w, true, fmt.Sprintf("%d message(s) marked as read", total))
 	})
 

@@ -132,38 +132,38 @@ func main() {
 		}
 	})
 
-	// Create channel to track connection success
-	connected := make(chan bool, 1)
-
 	// Connect to WhatsApp
 	if client.Store.ID == nil {
 		// No ID stored, this is a new client, need to pair with phone
-		qrChan, _ := client.GetQRChannel(context.Background())
-		err = client.Connect()
+		qrChan, err := client.GetQRChannel(context.Background())
 		if err != nil {
+			// Sem este retorno o range num canal nil travava a ponte para sempre, sem QR nem erro.
+			logger.Errorf("Failed to start QR pairing: %v", err)
+			return
+		}
+		if err := client.Connect(); err != nil {
 			logger.Errorf("Failed to connect: %v", err)
 			return
 		}
 
-		// Print QR code for pairing with phone
+		// O canal fecha sozinho quando o pareamento acaba (sucesso, QR expirado ou erro).
+		paired := false
 		for evt := range qrChan {
-			if evt.Event == "code" {
+			switch evt.Event {
+			case "code":
 				fmt.Println("\nScan this QR code with your WhatsApp app:")
 				qrterminal.GenerateHalfBlock(evt.Code, qrterminal.L, os.Stdout)
-			} else if evt.Event == "success" {
-				connected <- true
-				break
+			case "success":
+				paired = true
+			default:
+				logger.Warnf("QR pairing: %s", evt.Event)
 			}
 		}
-
-		// Wait for connection
-		select {
-		case <-connected:
-			fmt.Println("\nSuccessfully connected and authenticated!")
-		case <-time.After(3 * time.Minute):
-			logger.Errorf("Timeout waiting for QR code scan")
+		if !paired {
+			logger.Errorf("QR pairing ended without success")
 			return
 		}
+		fmt.Println("\nSuccessfully connected and authenticated!")
 	} else {
 		// Already logged in, just connect
 		err = client.Connect()
@@ -171,7 +171,6 @@ func main() {
 			logger.Errorf("Failed to connect: %v", err)
 			return
 		}
-		connected <- true
 	}
 
 	// Wait a moment for connection to stabilize

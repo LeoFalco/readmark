@@ -27,7 +27,11 @@ func toJID(recipient string) (types.JID, error) {
 // o servidor (@lid ou número) sai do mapa da sessão.
 func senderJID(client *whatsmeow.Client, sender string, isFromMe bool) types.JID {
 	if isFromMe {
-		return client.Store.ID.ToNonAD()
+		// Depois de um logout o ID some; o envio que vem depois falha com erro em vez de pânico aqui.
+		if id := client.Store.ID; id != nil {
+			return id.ToNonAD()
+		}
+		return types.EmptyJID
 	}
 	lid := types.JID{User: sender, Server: types.HiddenUserServer}
 	if pn, err := client.Store.LIDs.GetPNForLID(context.Background(), lid); err == nil && !pn.IsEmpty() {

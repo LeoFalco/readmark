@@ -4,6 +4,10 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/store"
+	"go.mau.fi/whatsmeow/types"
 )
 
 func TestReadMediaFileRefusesSecrets(t *testing.T) {
@@ -36,5 +40,13 @@ func TestReadMediaFileRefusesSecrets(t *testing.T) {
 		if _, err := readMediaFile(p); err == nil {
 			t.Errorf("%s was accepted", p)
 		}
+	}
+}
+
+// Depois de um logout o Store.ID fica nil; reagir ou responder a uma mensagem minha dava pânico.
+func TestSenderJIDAfterLogout(t *testing.T) {
+	client := &whatsmeow.Client{Store: &store.Device{}}
+	if got := senderJID(client, "5511999", true); got != types.EmptyJID {
+		t.Errorf("senderJID = %v, want empty", got)
 	}
 }

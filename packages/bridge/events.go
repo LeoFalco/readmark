@@ -258,21 +258,30 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
 		// Process messages
 		messages := conversation.Messages
 		if len(messages) > 0 {
-			// Update chat with latest message timestamp
-			latestMsg := messages[0]
-			if latestMsg == nil || latestMsg.Message == nil {
+			// Horário do chat é o da mensagem mais recente com horário; antes valia só a primeira da
+			// lista, e uma primeira sem horário descartava a conversa inteira.
+			var latest uint64
+			for _, msg := range messages {
+				if msg != nil && msg.Message != nil {
+					latest = max(latest, msg.Message.GetMessageTimestamp())
+				}
+			}
+			if latest == 0 {
+				continue
+			}
+			if err := messageStore.StoreChat(chatJID, name, time.Unix(int64(latest), 0)); err != nil {
+				logger.Warnf("Failed to store history chat %s: %v", chatJID, err)
 				continue
 			}
 
-			// Get timestamp from message info
-			timestamp := time.Time{}
-			if ts := latestMsg.Message.GetMessageTimestamp(); ts != 0 {
-				timestamp = time.Unix(int64(ts), 0)
-			} else {
+			// Uma transação por conversa: um commit em vez de um fsync por mensagem. No SQLite um
+			// INSERT que falha não desfaz a transação, então as demais mensagens continuam valendo.
+			tx, err := messageStore.db.Begin()
+			if err != nil {
+				logger.Warnf("Failed to start history transaction for %s: %v", chatJID, err)
 				continue
 			}
-
-			messageStore.StoreChat(chatJID, name, timestamp)
+			stored := 0
 
 			// Store messages
 			for _, msg := range messages {
@@ -305,9 +314,9 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
 					}
 					if !isFromMe && msg.Message.Key.Participant != nil && *msg.Message.Key.Participant != "" {
 						sender = *msg.Message.Key.Participant
-					} else if isFromMe {
+					} else if isFromMe && client.Store.ID != nil {
 						sender = client.Store.ID.User
-					} else {
+					} else if !isFromMe {
 						sender = jid.User
 					}
 				} else {
@@ -328,7 +337,8 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
 					continue
 				}
 
-				err = messageStore.StoreMessage(
+				err = storeMessage(
+					tx,
 					msgID,
 					chatJID,
 					sender,
@@ -346,9 +356,14 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
 				if err != nil {
 					logger.Warnf("Failed to store history message: %v", err)
 				} else {
-					syncedCount++
+					stored++
 				}
 			}
+			if err := tx.Commit(); err != nil {
+				logger.Warnf("Failed to commit history for %s: %v", chatJID, err)
+				continue
+			}
+			syncedCount += stored
 		}
 	}
 
