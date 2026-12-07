@@ -13,5 +13,12 @@
         ]
       }
     ]
+  },
+  "permissions": {
+    "allow": [
+      "Bash(npm run preflight)",
+      "Bash(npm run -s preflight)",
+      "Bash(go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 *)"
+    ]
   }
 }

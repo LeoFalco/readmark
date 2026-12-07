@@ -1,0 +1,3 @@
+{
+  "python.defaultInterpreterPath": "${workspaceFolder}/packages/mcp-server/.venv/bin/python"
+}

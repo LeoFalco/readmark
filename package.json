@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "spell": "cspell lint --dot --no-progress \"**\" \"!.git/**\"",
-    "preflight": "npm run spell && (cd packages/bridge && go vet ./... && go test ./...) && python3 -m compileall -q -l packages/mcp-server && (cd packages/mcp-server && uv sync -q && uvx -q pyright@1.1.414)"
+    "preflight": "scripts/preflight.sh"
   },
   "devDependencies": {
     "@cspell/dict-pt-br": "^2.4.4",
