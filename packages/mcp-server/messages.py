@@ -21,19 +21,16 @@ def list_messages(
     context_before: int = 1,
     context_after: int = 1
 ) -> str:
-    """Get messages matching the specified criteria with optional context."""
     conn = None
     try:
         conn = sqlite3.connect(MESSAGES_DB_PATH)
         cursor = conn.cursor()
 
-        # Build base query
         query_parts = ["SELECT messages.timestamp, messages.sender, chats.name, messages.content, messages.is_from_me, chats.jid, messages.id, messages.media_type FROM messages"]
         query_parts.append("JOIN chats ON messages.chat_jid = chats.jid")
         where_clauses = []
         params = []
 
-        # Add filters
         if after:
             try:
                 # Mesmo formato gravado pela ponte (hora local com offset), senão a comparação de texto erra.
@@ -68,7 +65,6 @@ def list_messages(
         if where_clauses:
             query_parts.append("WHERE " + " AND ".join(where_clauses))
 
-        # Add pagination
         offset = page * limit
         query_parts.append("ORDER BY messages.timestamp DESC")
         query_parts.append("LIMIT ? OFFSET ?")
@@ -92,7 +88,6 @@ def list_messages(
             result.append(message)
 
         if include_context and result:
-            # Add context for each message
             messages_with_context = []
             for msg in result:
                 context = get_message_context(msg.id, context_before, context_after)
@@ -102,7 +97,6 @@ def list_messages(
 
             return format_messages_list(messages_with_context, show_chat_info=True)
 
-        # Format and display messages without context
         return format_messages_list(result, show_chat_info=True)
 
     except sqlite3.Error as e:
@@ -118,13 +112,11 @@ def get_message_context(
     before: int = 5,
     after: int = 5
 ) -> MessageContext:
-    """Get context around a specific message."""
     conn = None
     try:
         conn = sqlite3.connect(MESSAGES_DB_PATH)
         cursor = conn.cursor()
 
-        # Get the target message first
         cursor.execute("""
             SELECT messages.timestamp, messages.sender, chats.name, messages.content, messages.is_from_me, chats.jid, messages.id, messages.chat_jid, messages.media_type
             FROM messages
@@ -147,7 +139,6 @@ def get_message_context(
             media_type=msg_data[8]
         )
 
-        # Get messages before
         cursor.execute("""
             SELECT messages.timestamp, messages.sender, chats.name, messages.content, messages.is_from_me, chats.jid, messages.id, messages.media_type
             FROM messages
@@ -170,7 +161,6 @@ def get_message_context(
                 media_type=msg[7]
             ))
 
-        # Get messages after
         cursor.execute("""
             SELECT messages.timestamp, messages.sender, chats.name, messages.content, messages.is_from_me, chats.jid, messages.id, messages.media_type
             FROM messages
@@ -214,13 +204,11 @@ def list_chats(
     include_last_message: bool = True,
     sort_by: str = "last_active"
 ) -> List[Chat]:
-    """Get chats matching the specified criteria."""
     conn = None
     try:
         conn = sqlite3.connect(MESSAGES_DB_PATH)
         cursor = conn.cursor()
 
-        # Build base query
         query_parts = ["""
             SELECT
                 chats.jid,
@@ -248,11 +236,9 @@ def list_chats(
         if where_clauses:
             query_parts.append("WHERE " + " AND ".join(where_clauses))
 
-        # Add sorting
         order_by = "chats.last_message_time DESC" if sort_by == "last_active" else "chats.name"
         query_parts.append(f"ORDER BY {order_by}")
 
-        # Add pagination
         offset = (page ) * limit
         query_parts.append("LIMIT ? OFFSET ?")
         params.extend([limit, offset])
@@ -283,13 +269,6 @@ def list_chats(
 
 
 def get_contact_chats(jid: str, limit: int = 20, page: int = 0) -> List[Chat]:
-    """Get all chats involving the contact.
-
-    Args:
-        jid: The contact's JID to search for
-        limit: Maximum number of chats to return (default 20)
-        page: Page number for pagination (default 0)
-    """
     conn = None
     try:
         conn = sqlite3.connect(MESSAGES_DB_PATH)
@@ -335,7 +314,6 @@ def get_contact_chats(jid: str, limit: int = 20, page: int = 0) -> List[Chat]:
 
 
 def get_last_interaction(jid: str) -> Optional[str]:
-    """Get most recent message involving the contact."""
     conn = None
     try:
         conn = sqlite3.connect(MESSAGES_DB_PATH)
@@ -385,7 +363,6 @@ def get_last_interaction(jid: str) -> Optional[str]:
 
 
 def get_chat(chat_jid: str, include_last_message: bool = True) -> Optional[Chat]:
-    """Get chat metadata by JID."""
     conn = None
     try:
         conn = sqlite3.connect(MESSAGES_DB_PATH)
@@ -434,7 +411,6 @@ def get_chat(chat_jid: str, include_last_message: bool = True) -> Optional[Chat]
 
 
 def get_direct_chat_by_contact(sender_phone_number: str) -> Optional[Chat]:
-    """Get chat metadata by sender phone number."""
     conn = None
     try:
         conn = sqlite3.connect(MESSAGES_DB_PATH)

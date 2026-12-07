@@ -30,7 +30,7 @@ func main() {
 		fmt.Printf("Failed to open log file: %v\n", err)
 		return
 	}
-	// O modo do OpenFile só vale na criação; corrige logs antigos criados com 0644.
+	// O modo do OpenFile só vale quando o arquivo é criado, então um log que já existe recebe o modo aqui.
 	os.Chmod("logs/bridge.log", 0600)
 	defer logFile.Close()
 	out := log.New(io.MultiWriter(os.Stdout, logFile), "", log.LstdFlags)
@@ -38,15 +38,13 @@ func main() {
 	appLog = dateLogger{module: "Bridge", out: out}
 	logger.Infof("Starting WhatsApp client...")
 
-	// Create database connection for storing session data
 	dbLog := dateLogger{module: "Database", out: out}
 
-	// Create directory for database if it doesn't exist
 	if err := os.MkdirAll("store", 0700); err != nil {
 		logger.Errorf("Failed to create store directory: %v", err)
 		return
 	}
-	// O modo do MkdirAll só vale na criação; fecha instalações antigas (0755), que expunham chaves e mídias.
+	// O MkdirAll não muda o modo de uma pasta que já existe, e store/ guarda as chaves da sessão e as mídias.
 	if err := os.Chmod("store", 0700); err != nil {
 		logger.Warnf("Failed to restrict store directory: %v", err)
 	}
@@ -57,11 +55,9 @@ func main() {
 		return
 	}
 
-	// Get device store - This contains session information
 	deviceStore, err := container.GetFirstDevice(context.Background())
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			// No device exists, create one
 			deviceStore = container.NewDevice()
 			logger.Infof("Created new device")
 		} else {
@@ -70,14 +66,12 @@ func main() {
 		}
 	}
 
-	// Create client instance
 	client := whatsmeow.NewClient(deviceStore, logger)
 	if client == nil {
 		logger.Errorf("Failed to create WhatsApp client")
 		return
 	}
 
-	// Initialize message store
 	messageStore, err := NewMessageStore()
 	if err != nil {
 		logger.Errorf("Failed to initialize message store: %v", err)
@@ -85,11 +79,9 @@ func main() {
 	}
 	defer messageStore.Close()
 
-	// Setup event handling for messages and history sync
 	client.AddEventHandler(func(evt any) {
 		switch v := evt.(type) {
 		case *events.Message:
-			// Process regular messages
 			handleMessage(client, messageStore, v, logger)
 
 		case *events.MediaRetry:
@@ -101,7 +93,6 @@ func main() {
 			}
 
 		case *events.HistorySync:
-			// Process history sync events
 			handleHistorySync(client, messageStore, v, logger)
 
 		case *events.GroupInfo:
@@ -133,9 +124,7 @@ func main() {
 		}
 	})
 
-	// Connect to WhatsApp
 	if client.Store.ID == nil {
-		// No ID stored, this is a new client, need to pair with phone
 		qrChan, err := client.GetQRChannel(context.Background())
 		if err != nil {
 			// Com erro o canal é nil, e um range num canal nil bloqueia para sempre.
@@ -166,7 +155,6 @@ func main() {
 		}
 		logger.Infof("Paired with the phone")
 	} else {
-		// Already logged in, just connect
 		err = client.Connect()
 		if err != nil {
 			logger.Errorf("Failed to connect: %v", err)
@@ -174,7 +162,7 @@ func main() {
 		}
 	}
 
-	// Wait a moment for connection to stabilize
+	// Espera a conexão assentar antes de conferir IsConnected.
 	time.Sleep(2 * time.Second)
 
 	if !client.IsConnected() {

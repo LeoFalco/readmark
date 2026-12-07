@@ -27,37 +27,30 @@ type MediaDownloader struct {
 	MediaType     whatsmeow.MediaType
 }
 
-// GetDirectPath implements the DownloadableMessage interface
 func (d *MediaDownloader) GetDirectPath() string {
 	return d.DirectPath
 }
 
-// GetURL implements the DownloadableMessage interface
 func (d *MediaDownloader) GetURL() string {
 	return d.URL
 }
 
-// GetMediaKey implements the DownloadableMessage interface
 func (d *MediaDownloader) GetMediaKey() []byte {
 	return d.MediaKey
 }
 
-// GetFileLength implements the DownloadableMessage interface
 func (d *MediaDownloader) GetFileLength() uint64 {
 	return d.FileLength
 }
 
-// GetFileSHA256 implements the DownloadableMessage interface
 func (d *MediaDownloader) GetFileSHA256() []byte {
 	return d.FileSHA256
 }
 
-// GetFileEncSHA256 implements the DownloadableMessage interface
 func (d *MediaDownloader) GetFileEncSHA256() []byte {
 	return d.FileEncSHA256
 }
 
-// GetMediaType implements the DownloadableMessage interface
 func (d *MediaDownloader) GetMediaType() whatsmeow.MediaType {
 	return d.MediaType
 }
@@ -68,19 +61,15 @@ func mediaFileName(messageID, filename string) string {
 	return filepath.Base(messageID + "_" + filename)
 }
 
-// Function to download media from a message
 func downloadMedia(ctx context.Context, client *whatsmeow.Client, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
-	// Query the database for the message
 	var mediaType, filename, url string
 	var mediaKey, fileSHA256, fileEncSHA256 []byte
 	var fileLength uint64
 	var err error
 
-	// First, check if we already have this file
 	chatDir := fmt.Sprintf("store/%s", strings.ReplaceAll(chatJID, ":", "_"))
 	localPath := ""
 
-	// Get media info from the database
 	mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength, err = messageStore.GetMediaInfo(messageID, chatJID)
 
 	if err != nil {
@@ -95,12 +84,10 @@ func downloadMedia(ctx context.Context, client *whatsmeow.Client, messageStore *
 		}
 	}
 
-	// Check if this is a media message
 	if mediaType == "" {
 		return false, "", "", "", errors.New("not a media message")
 	}
 
-	// Create directory for the chat if it doesn't exist
 	if err := os.MkdirAll(chatDir, 0700); err != nil {
 		return false, "", "", "", fmt.Errorf("failed to create chat directory: %w", err)
 	}
@@ -109,15 +96,12 @@ func downloadMedia(ctx context.Context, client *whatsmeow.Client, messageStore *
 	filename = mediaFileName(messageID, filename)
 	localPath = fmt.Sprintf("%s/%s", chatDir, filename)
 
-	// Get absolute path
 	absPath, err := filepath.Abs(localPath)
 	if err != nil {
 		return false, "", "", "", fmt.Errorf("failed to get absolute path: %w", err)
 	}
 
-	// Check if file already exists
 	if _, err := os.Stat(localPath); err == nil {
-		// File exists, return it
 		return true, mediaType, filename, absPath, nil
 	}
 
@@ -128,10 +112,8 @@ func downloadMedia(ctx context.Context, client *whatsmeow.Client, messageStore *
 
 	appLog.Infof("Downloading media for message %s in chat %s", messageID, chatJID)
 
-	// Extract direct path from URL
 	directPath := extractDirectPathFromURL(url)
 
-	// Create a downloader that implements DownloadableMessage
 	var waMediaType whatsmeow.MediaType
 	switch mediaType {
 	case "image":
@@ -156,7 +138,6 @@ func downloadMedia(ctx context.Context, client *whatsmeow.Client, messageStore *
 		MediaType:     waMediaType,
 	}
 
-	// Download the media using whatsmeow client
 	mediaData, err := client.Download(ctx, downloader)
 	if errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith403) ||
 		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith404) ||
@@ -259,14 +240,12 @@ func retryMediaDownload(ctx context.Context, client *whatsmeow.Client, messageSt
 	return client.Download(ctx, downloader)
 }
 
-// Extract direct path from a WhatsApp media URL
 func extractDirectPathFromURL(url string) string {
-	// The direct path is typically in the URL, we need to extract it
 	// Example URL: https://mmg.whatsapp.net/v/t62.7118-24/13812002_698058036224062_3424455886509161511_n.enc?ccb=11-4&oh=...
 
 	_, pathPart, ok := strings.Cut(url, ".net/")
 	if !ok {
-		return url // Return original URL if parsing fails
+		return url
 	}
 	pathPart, _, _ = strings.Cut(pathPart, "?") // sem os parâmetros
 	return "/" + pathPart

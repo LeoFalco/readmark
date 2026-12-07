@@ -43,7 +43,6 @@ def convert_to_opus_ogg_temp(input_file, bitrate="32k", sample_rate=24000):
         subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
         return temp_file.name
     except Exception as e:
-        # Clean up the temporary file if conversion fails
         if os.path.exists(temp_file.name):
             os.unlink(temp_file.name)
         if isinstance(e, subprocess.CalledProcessError):

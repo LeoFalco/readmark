@@ -27,7 +27,7 @@ func toJID(recipient string) (types.JID, error) {
 // o servidor (@lid ou número) sai do mapa da sessão.
 func senderJID(client *whatsmeow.Client, sender string, isFromMe bool) types.JID {
 	if isFromMe {
-		// Depois de um logout o ID some; o envio que vem depois falha com erro em vez de pânico aqui.
+		// Depois de um logout o ID fica nil. O envio seguinte falha com erro, sem pânico aqui.
 		if id := client.Store.ID; id != nil {
 			return id.ToNonAD()
 		}
@@ -118,7 +118,6 @@ func resolvePath(path string) (string, error) {
 	return filepath.EvalSymlinks(abs)
 }
 
-// Function to send a WhatsApp message
 func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, recipient string, message string, mediaPath string, replyTo string, mentions []string) (bool, string) {
 	if !client.IsConnected() {
 		return false, "Not connected to WhatsApp"
@@ -131,21 +130,18 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 
 	msg := &waE2E.Message{}
 
-	// Check if we have media to send
 	if mediaPath != "" {
 		mediaData, err := readMediaFile(mediaPath)
 		if err != nil {
 			return false, fmt.Sprintf("Error reading media file: %v", err)
 		}
 
-		// Determine media type and mime type based on file extension
 		fileExt := strings.ToLower(strings.TrimPrefix(filepath.Ext(mediaPath), "."))
 		var mediaType whatsmeow.MediaType
 		var mimeType string
 
-		// Handle different media types
 		switch fileExt {
-		// Image types
+		// Imagens
 		case "jpg", "jpeg":
 			mediaType = whatsmeow.MediaImage
 			mimeType = "image/jpeg"
@@ -159,12 +155,12 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 			mediaType = whatsmeow.MediaImage
 			mimeType = "image/webp"
 
-		// Audio types
+		// Áudio
 		case "ogg":
 			mediaType = whatsmeow.MediaAudio
 			mimeType = "audio/ogg; codecs=opus"
 
-		// Video types
+		// Vídeo
 		case "mp4":
 			mediaType = whatsmeow.MediaVideo
 			mimeType = "video/mp4"
@@ -175,19 +171,17 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 			mediaType = whatsmeow.MediaVideo
 			mimeType = "video/quicktime"
 
-		// Document types (for any other file type)
+		// Qualquer outra extensão vai como documento.
 		default:
 			mediaType = whatsmeow.MediaDocument
 			mimeType = "application/octet-stream"
 		}
 
-		// Upload media to WhatsApp servers
 		resp, err := client.Upload(context.Background(), mediaData, mediaType)
 		if err != nil {
 			return false, fmt.Sprintf("Error uploading media: %v", err)
 		}
 
-		// Create the appropriate message type based on media type
 		switch mediaType {
 		case whatsmeow.MediaImage:
 			msg.ImageMessage = &waE2E.ImageMessage{
@@ -201,11 +195,9 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 				FileLength:    &resp.FileLength,
 			}
 		case whatsmeow.MediaAudio:
-			// Handle ogg audio files
-			var seconds uint32 = 30 // Default fallback
+			var seconds uint32 = 30 // usado quando a análise do OGG falha
 			var waveform []byte = nil
 
-			// Try to analyze the ogg file
 			if strings.Contains(mimeType, "ogg") {
 				analyzedSeconds, analyzedWaveform, err := analyzeOggOpus(mediaData)
 				if err == nil {
@@ -265,7 +257,6 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 		msg.Conversation = proto.String(message)
 	}
 
-	// Send message
 	_, err = client.SendMessage(context.Background(), recipientJID, msg)
 
 	if err != nil {

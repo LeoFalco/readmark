@@ -1,13 +1,14 @@
-## O que muda
+## What changes
 
-<!-- Uma ou duas frases: o que este PR faz e por quê. -->
+<!-- One or two sentences: what this PR does and why. -->
 
-## Como testar
+## How to test
 
-<!-- Passos para conferir a mudança na mão, se houver. -->
+<!-- Steps to check the change by hand, if any. -->
 
 ## Checklist
 
-- [ ] `npm run preflight` passou (ortografia, `go vet`, `go test` e compilação do Python)
-- [ ] Testei a mudança na ponte ou no servidor MCP rodando de verdade, quando se aplica
-- [ ] README atualizado, se a mudança altera uso ou configuração
+- [ ] `npm run preflight` passed (spelling, markdown, `go vet`, `go test`, staticcheck, pyright)
+- [ ] I tested the change with the bridge or the MCP server actually running, when it applies
+- [ ] README updated, if the change affects usage or configuration
+- [ ] Code, comments, commit messages and this PR are in English

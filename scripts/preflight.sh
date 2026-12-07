@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
-# Verificações antes de abrir um PR (npm run preflight). Para no primeiro erro.
+# Checks to run before opening a PR (npm run preflight). Stops at the first error.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-echo "== ortografia"
+echo "== spelling (English only)"
 npm run -s spell
 
 echo "== markdown"
 npm run -s lint:md
 
-echo "== ponte (Go)"
+echo "== bridge (Go)"
 (
   cd packages/bridge
   go vet ./...
   go test ./...
-  # Versão fixa: uma versão nova do linter não quebra o preflight sem aviso.
+  # Pinned version, so a new linter release cannot break the preflight without notice.
   go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 )
 
-echo "== servidor MCP (Python)"
+echo "== MCP server (Python)"
 python3 -m compileall -q -l packages/mcp-server
 (
   cd packages/mcp-server

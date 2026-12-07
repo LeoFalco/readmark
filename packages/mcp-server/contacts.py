@@ -35,13 +35,11 @@ def get_sender_name(sender_jid: str) -> str:
 
 
 def search_contacts(query: str) -> List[Contact]:
-    """Search contacts by name or phone number."""
     conn = None
     try:
         conn = sqlite3.connect(MESSAGES_DB_PATH)
         cursor = conn.cursor()
 
-        # Split query into characters to support partial matching
         search_pattern = '%' +query + '%'
 
         cursor.execute("""

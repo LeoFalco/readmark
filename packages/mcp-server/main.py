@@ -27,7 +27,6 @@ from messages import (
     list_unread_chats as whatsapp_list_unread_chats,
 )
 
-# Initialize FastMCP server
 mcp = FastMCP("whatsapp", instructions=f"""Ponte do WhatsApp (processo Go que conecta ao WhatsApp e serve REST em 127.0.0.1:8080).
 As leituras (list_messages, list_chats, search_contacts) vêm do SQLite e funcionam com a ponte parada; enviar, baixar mídia, reagir e marcar como lido precisam dela.
 
@@ -193,14 +192,12 @@ def send_message(
     Returns:
         A dictionary containing success status and a status message
     """
-    # Validate input
     if not recipient:
         return {
             "success": False,
             "message": "Recipient must be provided"
         }
 
-    # Call the whatsapp_send_message function with the unified recipient parameter
     success, status_message = whatsapp_send_message(recipient, message, reply_to, mentions)
     return {
         "success": success,
@@ -220,7 +217,6 @@ def send_file(recipient: str, media_path: str) -> Dict[str, Any]:
         A dictionary containing success status and a status message
     """
 
-    # Call the whatsapp_send_file function
     success, status_message = whatsapp_send_file(recipient, media_path)
     return {
         "success": success,
@@ -374,5 +370,4 @@ def get_group_participants(group_jid: str) -> Dict[str, Any]:
     return {"success": success, "message": status_message}
 
 if __name__ == "__main__":
-    # Initialize and run the server
     mcp.run(transport='stdio')

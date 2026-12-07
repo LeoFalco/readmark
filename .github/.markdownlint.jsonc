@@ -1,3 +1,3 @@
-// Substitui a configuração da raiz nesta pasta, por isso repete o MD013.
-// O template de PR vira o corpo do PR, que não tem título próprio: começa em "##".
+// Replaces the root config in this directory, so it repeats MD013.
+// The PR template becomes the PR body, which has no title of its own: it starts at "##".
 { "MD013": false, "MD041": false }

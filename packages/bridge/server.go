@@ -18,13 +18,11 @@ import (
 	"go.mau.fi/whatsmeow/types"
 )
 
-// SendMessageResponse represents the response for the send message API
 type SendMessageResponse struct {
 	Success bool   `json:"success"`
 	Message string `json:"message"`
 }
 
-// SendMessageRequest represents the request body for the send message API
 type SendMessageRequest struct {
 	Recipient string `json:"recipient"`
 	Message   string `json:"message"`
@@ -96,13 +94,11 @@ func loadAPIToken() (string, error) {
 	return token, os.WriteFile(path, []byte(token), 0600)
 }
 
-// DownloadMediaRequest represents the request body for the download media API
 type DownloadMediaRequest struct {
 	MessageID string `json:"message_id"`
 	ChatJID   string `json:"chat_jid"`
 }
 
-// DownloadMediaResponse represents the response for the download media API
 type DownloadMediaResponse struct {
 	Success  bool   `json:"success"`
 	Message  string `json:"message"`
@@ -110,7 +106,6 @@ type DownloadMediaResponse struct {
 	Path     string `json:"path,omitempty"`
 }
 
-// Start a REST API server to expose the WhatsApp client functionality
 // startRESTServer só volta depois de ocupar a porta: se ela já estiver em uso, a ponte sai em vez de
 // ficar no ar sem API. Erros do Serve depois disso chegam por serveErr.
 func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port int, serveErr chan<- error) (*http.Server, error) {
@@ -129,16 +124,13 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 
 	mux := http.NewServeMux()
 
-	// Handler for sending messages
 	mux.HandleFunc("POST /api/send", func(w http.ResponseWriter, r *http.Request) {
-		// Parse the request body
 		var req SendMessageRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Invalid request format", http.StatusBadRequest)
 			return
 		}
 
-		// Validate request
 		if req.Recipient == "" {
 			http.Error(w, "Recipient is required", http.StatusBadRequest)
 			return
@@ -433,31 +425,25 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		})
 	})
 
-	// Handler for downloading media
 	mux.HandleFunc("POST /api/download", func(w http.ResponseWriter, r *http.Request) {
-		// Parse the request body
 		var req DownloadMediaRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Invalid request format", http.StatusBadRequest)
 			return
 		}
 
-		// Validate request
 		if req.MessageID == "" || req.ChatJID == "" {
 			http.Error(w, "Message ID and Chat JID are required", http.StatusBadRequest)
 			return
 		}
 
-		// Download the media
-		// O cliente Python espera até 180 s; depois disso não adianta continuar baixando.
+		// Fica acima do timeout do cliente Python (180 s em bridge.py): depois dele ninguém lê a resposta.
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 		defer cancel()
 		success, mediaType, filename, path, err := downloadMedia(ctx, client, messageStore, req.MessageID, req.ChatJID)
 
-		// Set response headers
 		w.Header().Set("Content-Type", "application/json")
 
-		// Handle download result
 		if !success || err != nil {
 			errMsg := "Unknown error"
 			if err != nil {
@@ -472,7 +458,6 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 			return
 		}
 
-		// Send successful response
 		json.NewEncoder(w).Encode(DownloadMediaResponse{
 			Success:  true,
 			Message:  fmt.Sprintf("Successfully downloaded %s media", mediaType),

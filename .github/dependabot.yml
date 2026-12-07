@@ -1,12 +1,12 @@
-# Só as atualizações de segurança, agrupadas num PR por ecossistema: cada PR do
-# Dependabot reescreve o mesmo lockfile, e PRs separados se desatualizam a cada merge.
+# Security updates only, grouped into one PR per ecosystem: each Dependabot PR rewrites
+# the same lockfile, so separate PRs go stale after every merge.
 version: 2
 updates:
   - package-ecosystem: uv
     directory: /packages/mcp-server
     schedule:
       interval: weekly
-    # 0 desliga as atualizações de versão de rotina; as de segurança continuam.
+    # 0 turns off routine version updates. Security updates still run.
     open-pull-requests-limit: 0
     groups:
       python:
