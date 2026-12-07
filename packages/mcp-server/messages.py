@@ -225,6 +225,9 @@ def list_chats(
                 LEFT JOIN messages ON chats.jid = messages.chat_jid
                 AND chats.last_message_time = messages.timestamp
             """)
+        else:
+            # The SELECT still names the messages columns: a join that matches nothing leaves them NULL.
+            query_parts.append("LEFT JOIN messages ON 0")
 
         where_clauses = []
         params = []
@@ -384,6 +387,9 @@ def get_chat(chat_jid: str, include_last_message: bool = True) -> Optional[Chat]
                 LEFT JOIN messages m ON c.jid = m.chat_jid
                 AND c.last_message_time = m.timestamp
             """
+        else:
+            # The SELECT still names the m columns: a join that matches nothing leaves them NULL.
+            query += " LEFT JOIN messages m ON 0"
 
         query += " WHERE c.jid = ?"
 
