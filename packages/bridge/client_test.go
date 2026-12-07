@@ -1,0 +1,186 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waAdv"
+	"go.mau.fi/whatsmeow/proto/waCommon"
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/store"
+	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+	waLog "go.mau.fi/whatsmeow/util/log"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	ownNumber = "5511000"
+	ownLID    = "900"
+)
+
+type sentMessage struct {
+	to  types.JID
+	msg *waE2E.Message
+}
+
+type markReadCall struct {
+	ids          []types.MessageID
+	chat, sender types.JID
+}
+
+// fakeAPI records the calls the bridge makes and answers with the configured results.
+type fakeAPI struct {
+	connected, loggedIn bool
+	connectErr          error
+	qr                  chan whatsmeow.QRChannelItem
+	qrErr               error
+	disconnects         int
+
+	uploaded  []whatsmeow.MediaType
+	uploadErr error
+
+	sent     []sentMessage
+	sendErr  error
+	sendResp whatsmeow.SendResponse
+
+	vote    *waE2E.PollVoteMessage
+	voteErr error
+
+	groupInfo  *types.GroupInfo
+	groupErr   error
+	groupCalls int
+
+	markRead    []markReadCall
+	markReadErr error
+
+	added       []types.JID
+	addResult   []types.GroupParticipant
+	addErr      error
+	download    func(msg whatsmeow.DownloadableMessage) ([]byte, error)
+	retryErr    error
+	retryInfo   *types.MessageInfo
+	onRetryDone func()
+}
+
+func (f *fakeAPI) BuildPollCreation(name string, options []string, selectable int) *waE2E.Message {
+	return &waE2E.Message{PollCreationMessage: &waE2E.PollCreationMessage{Name: proto.String(name), SelectableOptionsCount: proto.Uint32(uint32(selectable))}}
+}
+
+func (f *fakeAPI) BuildReaction(chat, sender types.JID, id types.MessageID, reaction string) *waE2E.Message {
+	return &waE2E.Message{ReactionMessage: &waE2E.ReactionMessage{
+		Key:  &waCommon.MessageKey{RemoteJID: proto.String(chat.String()), Participant: proto.String(sender.String()), ID: proto.String(id)},
+		Text: proto.String(reaction),
+	}}
+}
+
+func (f *fakeAPI) Connect() error { return f.connectErr }
+
+func (f *fakeAPI) DecryptPollVote(ctx context.Context, vote *events.Message) (*waE2E.PollVoteMessage, error) {
+	return f.vote, f.voteErr
+}
+
+func (f *fakeAPI) Disconnect() { f.disconnects++ }
+
+func (f *fakeAPI) Download(ctx context.Context, msg whatsmeow.DownloadableMessage) ([]byte, error) {
+	return f.download(msg)
+}
+
+func (f *fakeAPI) GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error) {
+	f.groupCalls++
+	if f.groupInfo == nil && f.groupErr == nil {
+		return nil, errors.New("group not found")
+	}
+	return f.groupInfo, f.groupErr
+}
+
+func (f *fakeAPI) GetQRChannel(ctx context.Context) (<-chan whatsmeow.QRChannelItem, error) {
+	if f.qrErr != nil {
+		return nil, f.qrErr
+	}
+	return f.qr, nil
+}
+
+func (f *fakeAPI) IsConnected() bool { return f.connected }
+
+func (f *fakeAPI) IsLoggedIn() bool { return f.loggedIn }
+
+func (f *fakeAPI) MarkRead(ctx context.Context, ids []types.MessageID, ts time.Time, chat, sender types.JID, extra ...types.ReceiptType) error {
+	f.markRead = append(f.markRead, markReadCall{ids, chat, sender})
+	return f.markReadErr
+}
+
+func (f *fakeAPI) SendMediaRetryReceipt(ctx context.Context, info *types.MessageInfo, mediaKey []byte) error {
+	f.retryInfo = info
+	if f.retryErr == nil && f.onRetryDone != nil {
+		f.onRetryDone()
+	}
+	return f.retryErr
+}
+
+func (f *fakeAPI) SendMessage(ctx context.Context, to types.JID, msg *waE2E.Message, extra ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error) {
+	if f.sendErr != nil {
+		return whatsmeow.SendResponse{}, f.sendErr
+	}
+	f.sent = append(f.sent, sentMessage{to, msg})
+	return f.sendResp, nil
+}
+
+func (f *fakeAPI) UpdateGroupParticipants(ctx context.Context, jid types.JID, changes []types.JID, action whatsmeow.ParticipantChange) ([]types.GroupParticipant, error) {
+	f.added = append(f.added, changes...)
+	return f.addResult, f.addErr
+}
+
+func (f *fakeAPI) Upload(ctx context.Context, data []byte, mediaType whatsmeow.MediaType) (whatsmeow.UploadResponse, error) {
+	if f.uploadErr != nil {
+		return whatsmeow.UploadResponse{}, f.uploadErr
+	}
+	f.uploaded = append(f.uploaded, mediaType)
+	return whatsmeow.UploadResponse{URL: "https://mmg.whatsapp.net/u", DirectPath: "/u", MediaKey: []byte("k"), FileLength: uint64(len(data))}, nil
+}
+
+// testAccount has the signature sizes the session database requires to save a paired device.
+func testAccount() *waAdv.ADVSignedDeviceIdentity {
+	return &waAdv.ADVSignedDeviceIdentity{
+		Details: []byte{}, AccountSignature: make([]byte, 64), AccountSignatureKey: make([]byte, 32), DeviceSignature: make([]byte, 64),
+	}
+}
+
+// newTestDevice returns a paired session store in a temporary SQLite file, with working contact and LID stores.
+func newTestDevice(t *testing.T) *store.Device {
+	t.Helper()
+	ctx := context.Background()
+	container, err := sqlstore.New(ctx, "sqlite3", "file:"+filepath.Join(t.TempDir(), "wa.db")+"?_foreign_keys=on", waLog.Noop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { container.Close() })
+	dev := container.NewDevice()
+	dev.ID = &types.JID{User: ownNumber, Server: types.DefaultUserServer, Device: 1}
+	dev.LID = types.JID{User: ownLID, Server: types.HiddenUserServer, Device: 1}
+	dev.Account = testAccount()
+	if err := dev.Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return dev
+}
+
+func newTestClient(t *testing.T) (*bridgeClient, *fakeAPI) {
+	t.Helper()
+	api := &fakeAPI{connected: true, loggedIn: true}
+	return &bridgeClient{whatsAppAPI: api, Store: newTestDevice(t)}, api
+}
+
+func TestNewBridgeClientUsesClientStore(t *testing.T) {
+	dev := newTestDevice(t)
+	wm := whatsmeow.NewClient(dev, waLog.Noop)
+	c := newBridgeClient(wm)
+	if c.Store != dev || c.whatsAppAPI != whatsAppAPI(wm) {
+		t.Error("bridge client does not wrap the whatsmeow client and its store")
+	}
+}

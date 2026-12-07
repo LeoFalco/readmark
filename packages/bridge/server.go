@@ -48,7 +48,7 @@ func parseJIDParam(s string, group bool) (types.JID, error) {
 }
 
 // contactName returns the address book name, or else the name the person chose on WhatsApp.
-func contactName(client *whatsmeow.Client, jid types.JID) string {
+func contactName(client *bridgeClient, jid types.JID) string {
 	c, err := client.Store.Contacts.GetContact(context.Background(), jid)
 	if err != nil {
 		return ""
@@ -106,22 +106,8 @@ type DownloadMediaResponse struct {
 	Path     string `json:"path,omitempty"`
 }
 
-// startRESTServer returns only after it binds the port. If the port is in use, the bridge exits
-// instead of running without an API. Later Serve errors arrive on serveErr.
-func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port int, serveErr chan<- error) (*http.Server, error) {
-	// Bind the port and load the token before registering routes, so a failure here leaves nothing half done.
-	serverAddr := fmt.Sprintf("127.0.0.1:%d", port)
-	ln, err := net.Listen("tcp", serverAddr)
-	if err != nil {
-		return nil, fmt.Errorf("failed to listen on %s: %w", serverAddr, err)
-	}
-	token, err := loadAPIToken()
-	if err != nil {
-		ln.Close()
-		return nil, fmt.Errorf("failed to load API token: %w", err)
-	}
-	appLog.Infof("REST API server listening on %s", serverAddr)
-
+// newRESTHandler builds the API routes behind the token check and the body size limit.
+func newRESTHandler(client *bridgeClient, messageStore *MessageStore, token string) http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("POST /api/send", func(w http.ResponseWriter, r *http.Request) {
@@ -468,7 +454,7 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 
 	// Everything requires the token except health, which neither exposes nor sends anything.
 	protected := requireToken(token, mux.ServeHTTP)
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Requests are small JSON (media goes by file path), so 1 MiB is more than enough.
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		if r.URL.Path == "/api/health" {
@@ -477,10 +463,27 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		}
 		protected(w, r)
 	})
+}
+
+// startRESTServer returns only after it binds the port. If the port is in use, the bridge exits
+// instead of running without an API. Later Serve errors arrive on serveErr.
+func startRESTServer(client *bridgeClient, messageStore *MessageStore, port int, serveErr chan<- error) (*http.Server, error) {
+	// Bind the port and load the token before building the handler, so a failure here leaves nothing half done.
+	serverAddr := fmt.Sprintf("127.0.0.1:%d", port)
+	ln, err := net.Listen("tcp", serverAddr)
+	if err != nil {
+		return nil, fmt.Errorf("failed to listen on %s: %w", serverAddr, err)
+	}
+	token, err := loadAPIToken()
+	if err != nil {
+		ln.Close()
+		return nil, fmt.Errorf("failed to load API token: %w", err)
+	}
+	appLog.Infof("REST API server listening on %s", serverAddr)
 
 	// No WriteTimeout: media sends and downloads can take minutes and have their own deadlines.
 	srv := &http.Server{
-		Handler:           handler,
+		Handler:           newRESTHandler(client, messageStore, token),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       60 * time.Second,

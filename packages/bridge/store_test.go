@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"testing"
 	"time"
 )
@@ -92,5 +93,27 @@ func TestUnreadSinceCountsOnlyAfterReadAndOwnReply(t *testing.T) {
 	}
 	if len(got) != 1 || got[0] != "new" {
 		t.Errorf("unread = %v, want [new]", got)
+	}
+}
+
+func TestStoreMessageSkipsEmpty(t *testing.T) {
+	store := newTestStore(t)
+	if err := store.StoreMessage("e", "5511999@s.whatsapp.net", "5511999", "", time.Now(), false, "", "", "", nil, nil, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	store.db.QueryRow("SELECT COUNT(*) FROM messages").Scan(&n)
+	if n != 0 {
+		t.Errorf("stored %d messages, want 0", n)
+	}
+}
+
+func TestNewMessageStoreFailsWithoutStoreDir(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("store", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewMessageStore(); err == nil {
+		t.Error("expected an error when store/ is a file")
 	}
 }

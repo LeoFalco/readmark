@@ -61,7 +61,7 @@ func mediaFileName(messageID, filename string) string {
 	return filepath.Base(messageID + "_" + filename)
 }
 
-func downloadMedia(ctx context.Context, client *whatsmeow.Client, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
+func downloadMedia(ctx context.Context, client *bridgeClient, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
 	var mediaType, filename, url string
 	var mediaKey, fileSHA256, fileEncSHA256 []byte
 	var fileLength uint64
@@ -183,7 +183,7 @@ const mediaRetryTimeout = 60 * time.Second
 
 // retryMediaDownload follows the whatsmeow SendMediaRetryReceipt flow: it asks the phone to upload the
 // media again, waits for the notification, replaces the stored direct path and downloads again.
-func retryMediaDownload(ctx context.Context, client *whatsmeow.Client, messageStore *MessageStore, downloader *MediaDownloader, messageID, chatJID string) ([]byte, error) {
+func retryMediaDownload(ctx context.Context, client *bridgeClient, messageStore *MessageStore, downloader *MediaDownloader, messageID, chatJID string) ([]byte, error) {
 	var sender string
 	var isFromMe bool
 	if err := messageStore.db.QueryRow(

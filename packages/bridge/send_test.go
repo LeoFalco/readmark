@@ -1,14 +1,224 @@
 package main
 
 import (
+	"context"
+	"encoding/binary"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/types"
 )
+
+// oggPage builds one Ogg page with a single segment.
+func oggPage(seq uint32, granule uint64, payload []byte) []byte {
+	page := make([]byte, 28, 28+len(payload))
+	copy(page, "OggS")
+	binary.LittleEndian.PutUint64(page[6:], granule)
+	binary.LittleEndian.PutUint32(page[18:], seq)
+	page[26] = 1
+	page[27] = byte(len(payload))
+	return append(page, payload...)
+}
+
+// validOgg is a 5 second Ogg Opus stream with a pre-skip of 312 samples.
+func validOgg() []byte {
+	head := []byte("OpusHead\x01\x01")
+	head = binary.LittleEndian.AppendUint16(head, 312)
+	head = append(head, 0x80, 0xbb, 0, 0, 0, 0, 0)
+	return append(oggPage(0, 0, head), oggPage(2, 5*48000+312, []byte("audio"))...)
+}
+
+func TestAnalyzeOggOpusDuration(t *testing.T) {
+	seconds, waveform, err := analyzeOggOpus(validOgg())
+	if err != nil || seconds != 5 || len(waveform) != 64 {
+		t.Errorf("analyzeOggOpus = %d s, %d bytes, %v; want 5 s, 64 bytes", seconds, len(waveform), err)
+	}
+	if _, _, err := analyzeOggOpus([]byte("RIFF....")); err == nil {
+		t.Error("a non-Ogg file was accepted")
+	}
+}
+
+func TestToJID(t *testing.T) {
+	for in, want := range map[string]string{
+		"5511999":                "5511999@s.whatsapp.net",
+		"5511999@s.whatsapp.net": "5511999@s.whatsapp.net",
+		"123-456@g.us":           "123-456@g.us",
+	} {
+		if got, err := toJID(in); err != nil || got.String() != want {
+			t.Errorf("toJID(%q) = %v, %v; want %s", in, got, err, want)
+		}
+	}
+	if _, err := toJID("1:x@s.whatsapp.net"); err == nil {
+		t.Error("invalid JID accepted")
+	}
+}
+
+func TestSenderJID(t *testing.T) {
+	client, _ := newTestClient(t)
+	lid := types.JID{User: "777", Server: types.HiddenUserServer}
+	if err := client.Store.LIDs.PutLIDMapping(context.Background(), lid, types.JID{User: "5511777", Server: types.DefaultUserServer}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		sender string
+		mine   bool
+		want   string
+	}{
+		{"x", true, ownNumber + "@s.whatsapp.net"},
+		{"777", false, "777@lid"},
+		{"5511888", false, "5511888@s.whatsapp.net"},
+	} {
+		if got := senderJID(client, c.sender, c.mine); got.String() != c.want {
+			t.Errorf("senderJID(%q, %t) = %s, want %s", c.sender, c.mine, got, c.want)
+		}
+	}
+}
+
+func TestSendTextMessage(t *testing.T) {
+	ms := newTestStore(t)
+	client, api := newTestClient(t)
+
+	ok, msg := sendWhatsAppMessage(client, ms, "5511999", "hi", "", "", nil)
+	if !ok || msg != "Message sent to 5511999" || len(api.sent) != 1 {
+		t.Fatalf("send = %t %q, sent %d", ok, msg, len(api.sent))
+	}
+	if s := api.sent[0]; s.to.String() != "5511999@s.whatsapp.net" || s.msg.GetConversation() != "hi" {
+		t.Errorf("sent %v to %v", s.msg, s.to)
+	}
+
+	for _, c := range []struct {
+		name      string
+		setup     func()
+		recipient string
+		want      string
+	}{
+		{"offline", func() { api.connected = false }, "5511999", "Not connected"},
+		{"bad recipient", func() {}, "1:x@s.whatsapp.net", "Error parsing JID"},
+		{"send error", func() { api.sendErr = errors.New("timeout") }, "5511999", "Error sending message: timeout"},
+	} {
+		api.connected, api.sendErr = true, nil
+		c.setup()
+		if ok, msg := sendWhatsAppMessage(client, ms, c.recipient, "hi", "", "", nil); ok || !strings.Contains(msg, c.want) {
+			t.Errorf("%s: send = %t %q, want failure with %q", c.name, ok, msg, c.want)
+		}
+	}
+}
+
+func TestSendReplyAndMentions(t *testing.T) {
+	ms := newTestStore(t)
+	client, api := newTestClient(t)
+	const chat = "5511999@s.whatsapp.net"
+	ms.StoreChat(chat, "Ana", time.Now())
+	if err := ms.StoreMessage("q1", chat, "5511999", "original", time.Now(), false, "", "", "", nil, nil, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	ok, msg := sendWhatsAppMessage(client, ms, chat, "@5511888 yes", "", "q1", []string{"5511888", "123@lid"})
+	if !ok {
+		t.Fatal(msg)
+	}
+	ctx := api.sent[0].msg.GetExtendedTextMessage().GetContextInfo()
+	if api.sent[0].msg.GetExtendedTextMessage().GetText() != "@5511888 yes" ||
+		ctx.GetStanzaID() != "q1" || ctx.GetParticipant() != chat || ctx.GetQuotedMessage().GetConversation() != "original" ||
+		strings.Join(ctx.GetMentionedJID(), ",") != "5511888@s.whatsapp.net,123@lid" {
+		t.Errorf("context info = %v", ctx)
+	}
+
+	// Mentions without a reply carry no quote.
+	if ok, msg := sendWhatsAppMessage(client, ms, chat, "hey", "", "", []string{"5511888"}); !ok {
+		t.Fatal(msg)
+	}
+	if ctx := api.sent[1].msg.GetExtendedTextMessage().GetContextInfo(); ctx.StanzaID != nil || len(ctx.GetMentionedJID()) != 1 {
+		t.Errorf("context info = %v", ctx)
+	}
+
+	for _, c := range []struct {
+		replyTo  string
+		mentions []string
+		want     string
+	}{
+		{"missing", nil, "message to reply not found: missing"},
+		{"", []string{"1:x@s.whatsapp.net"}, "invalid mention"},
+	} {
+		if ok, msg := sendWhatsAppMessage(client, ms, chat, "x", "", c.replyTo, c.mentions); ok || !strings.Contains(msg, c.want) {
+			t.Errorf("send = %t %q, want %q", ok, msg, c.want)
+		}
+	}
+	ms.db.Exec("DROP TABLE messages")
+	if ok, msg := sendWhatsAppMessage(client, ms, chat, "x", "", "q1", nil); ok || !strings.Contains(msg, "failed to load message to reply") {
+		t.Errorf("send = %t %q, want a database error", ok, msg)
+	}
+}
+
+func TestSendMedia(t *testing.T) {
+	ms := newTestStore(t)
+	client, api := newTestClient(t)
+	dir := t.TempDir()
+	file := func(name string, data []byte) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	for _, c := range []struct {
+		name     string
+		data     []byte
+		kind     whatsmeow.MediaType
+		mimeType func(*waE2E.Message) string
+		want     string
+	}{
+		{"a.JPG", []byte("x"), whatsmeow.MediaImage, func(m *waE2E.Message) string { return m.GetImageMessage().GetMimetype() }, "image/jpeg"},
+		{"a.png", []byte("x"), whatsmeow.MediaImage, func(m *waE2E.Message) string { return m.GetImageMessage().GetMimetype() }, "image/png"},
+		{"a.gif", []byte("x"), whatsmeow.MediaImage, func(m *waE2E.Message) string { return m.GetImageMessage().GetMimetype() }, "image/gif"},
+		{"a.webp", []byte("x"), whatsmeow.MediaImage, func(m *waE2E.Message) string { return m.GetImageMessage().GetMimetype() }, "image/webp"},
+		{"a.mp4", []byte("x"), whatsmeow.MediaVideo, func(m *waE2E.Message) string { return m.GetVideoMessage().GetMimetype() }, "video/mp4"},
+		{"a.avi", []byte("x"), whatsmeow.MediaVideo, func(m *waE2E.Message) string { return m.GetVideoMessage().GetMimetype() }, "video/avi"},
+		{"a.mov", []byte("x"), whatsmeow.MediaVideo, func(m *waE2E.Message) string { return m.GetVideoMessage().GetMimetype() }, "video/quicktime"},
+		{"report.pdf", []byte("x"), whatsmeow.MediaDocument, func(m *waE2E.Message) string {
+			return m.GetDocumentMessage().GetTitle() + " " + m.GetDocumentMessage().GetMimetype()
+		}, "report.pdf application/octet-stream"},
+		{"voice.ogg", validOgg(), whatsmeow.MediaAudio, func(m *waE2E.Message) string {
+			a := m.GetAudioMessage()
+			if a.GetSeconds() != 5 || !a.GetPTT() || len(a.GetWaveform()) != 64 {
+				return "bad audio fields"
+			}
+			return a.GetMimetype()
+		}, "audio/ogg; codecs=opus"},
+	} {
+		api.sent, api.uploaded = nil, nil
+		ok, msg := sendWhatsAppMessage(client, ms, "5511999", "caption", file(c.name, c.data), "", nil)
+		if !ok {
+			t.Errorf("%s: %s", c.name, msg)
+			continue
+		}
+		if len(api.uploaded) != 1 || api.uploaded[0] != c.kind {
+			t.Errorf("%s: uploaded as %v, want %v", c.name, api.uploaded, c.kind)
+		}
+		if got := c.mimeType(api.sent[0].msg); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+
+	if ok, msg := sendWhatsAppMessage(client, ms, "5511999", "", file("bad.ogg", []byte("not ogg")), "", nil); ok || !strings.Contains(msg, "Failed to analyze Ogg Opus") {
+		t.Errorf("invalid ogg: %t %q", ok, msg)
+	}
+	if ok, msg := sendWhatsAppMessage(client, ms, "5511999", "", filepath.Join(dir, "missing.jpg"), "", nil); ok || !strings.Contains(msg, "Error reading media file") {
+		t.Errorf("missing file: %t %q", ok, msg)
+	}
+	api.uploadErr = errors.New("quota")
+	if ok, msg := sendWhatsAppMessage(client, ms, "5511999", "", file("b.jpg", []byte("x")), "", nil); ok || !strings.Contains(msg, "Error uploading media: quota") {
+		t.Errorf("upload error: %t %q", ok, msg)
+	}
+}
 
 func TestReadMediaFileRefusesSecrets(t *testing.T) {
 	dir := t.TempDir()
@@ -45,7 +255,7 @@ func TestReadMediaFileRefusesSecrets(t *testing.T) {
 
 // After a logout Store.ID is nil, and reacting or replying to one of my own messages must not panic.
 func TestSenderJIDAfterLogout(t *testing.T) {
-	client := &whatsmeow.Client{Store: &store.Device{}}
+	client := &bridgeClient{Store: &store.Device{}}
 	if got := senderJID(client, "5511999", true); got != types.EmptyJID {
 		t.Errorf("senderJID = %v, want empty", got)
 	}

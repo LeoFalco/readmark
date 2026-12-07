@@ -82,6 +82,44 @@ func TestStartRESTServer(t *testing.T) {
 	}
 }
 
+func TestLoadAPITokenKeepsExistingToken(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("store", 0700); err != nil {
+		t.Fatal(err)
+	}
+	first, err := loadAPIToken()
+	if err != nil || len(first) != 64 {
+		t.Fatalf("token = %q, %v", first, err)
+	}
+	if again, err := loadAPIToken(); again != first || err != nil {
+		t.Errorf("second load = %q, %v; want the same token", again, err)
+	}
+}
+
+func TestStartRESTServerFailsWithoutToken(t *testing.T) {
+	t.Chdir(t.TempDir())
+	// A directory where the token file goes can be neither read nor written.
+	if err := os.MkdirAll("store/api_token", 0700); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+	if _, err := startRESTServer(nil, nil, port, make(chan error, 1)); err == nil || !strings.Contains(err.Error(), "API token") {
+		t.Fatalf("err = %v, want a token error", err)
+	}
+	// The port is released, so a later start can bind it.
+	ln, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		t.Errorf("port still bound: %v", err)
+	} else {
+		ln.Close()
+	}
+}
+
 func TestParseJIDParam(t *testing.T) {
 	for _, c := range []struct {
 		in    string

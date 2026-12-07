@@ -25,7 +25,7 @@ func toJID(recipient string) (types.JID, error) {
 
 // senderJID returns the full JID of a sender from messages.db, which stores only the user part.
 // The server (@lid or phone number) comes from the session's LID map.
-func senderJID(client *whatsmeow.Client, sender string, isFromMe bool) types.JID {
+func senderJID(client *bridgeClient, sender string, isFromMe bool) types.JID {
 	if isFromMe {
 		// After a logout the ID is nil. The send that follows fails with an error instead of a panic here.
 		if id := client.Store.ID; id != nil {
@@ -41,7 +41,7 @@ func senderJID(client *whatsmeow.Client, sender string, isFromMe bool) types.JID
 }
 
 // buildContextInfo builds the quote (replyTo) and the mentions of a text message.
-func buildContextInfo(client *whatsmeow.Client, messageStore *MessageStore, replyTo string, mentions []string) (*waE2E.ContextInfo, error) {
+func buildContextInfo(client *bridgeClient, messageStore *MessageStore, replyTo string, mentions []string) (*waE2E.ContextInfo, error) {
 	info := &waE2E.ContextInfo{}
 	for _, m := range mentions {
 		jid, err := toJID(m)
@@ -118,7 +118,7 @@ func resolvePath(path string) (string, error) {
 	return filepath.EvalSymlinks(abs)
 }
 
-func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, recipient string, message string, mediaPath string, replyTo string, mentions []string) (bool, string) {
+func sendWhatsAppMessage(client *bridgeClient, messageStore *MessageStore, recipient string, message string, mediaPath string, replyTo string, mentions []string) (bool, string) {
 	if !client.IsConnected() {
 		return false, "Not connected to WhatsApp"
 	}

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -14,63 +13,32 @@ import (
 
 	"github.com/mdp/qrterminal"
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
+	waLog "go.mau.fi/whatsmeow/util/log"
 )
 
 func main() {
-	// Log with the full date to stdout and logs/bridge.log, so that disconnections can be measured later.
-	if err := os.MkdirAll("logs", 0700); err != nil {
-		fmt.Printf("Failed to create logs directory: %v\n", err)
-		return
-	}
-	logFile, err := os.OpenFile("logs/bridge.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	logFile, out, err := openLog()
 	if err != nil {
-		fmt.Printf("Failed to open log file: %v\n", err)
+		fmt.Println(err)
 		return
 	}
-	// OpenFile applies the mode only when it creates the file, so an existing log gets the mode here.
-	os.Chmod("logs/bridge.log", 0600)
 	defer logFile.Close()
-	out := log.New(io.MultiWriter(os.Stdout, logFile), "", log.LstdFlags)
 	logger := dateLogger{module: "Client", out: out}
 	appLog = dateLogger{module: "Bridge", out: out}
 	logger.Infof("Starting WhatsApp client...")
 
-	dbLog := dateLogger{module: "Database", out: out}
-
-	if err := os.MkdirAll("store", 0700); err != nil {
-		logger.Errorf("Failed to create store directory: %v", err)
-		return
-	}
-	// MkdirAll does not change the mode of an existing directory, and store/ holds the session keys and the media.
-	if err := os.Chmod("store", 0700); err != nil {
-		logger.Warnf("Failed to restrict store directory: %v", err)
-	}
-
-	container, err := sqlstore.New(context.Background(), "sqlite3", "file:store/whatsapp.db?_foreign_keys=on", dbLog)
+	deviceStore, err := openDevice(logger, dateLogger{module: "Database", out: out})
 	if err != nil {
-		logger.Errorf("Failed to connect to database: %v", err)
+		logger.Errorf("%v", err)
 		return
 	}
 
-	deviceStore, err := container.GetFirstDevice(context.Background())
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			deviceStore = container.NewDevice()
-			logger.Infof("Created new device")
-		} else {
-			logger.Errorf("Failed to get device: %v", err)
-			return
-		}
-	}
-
-	client := whatsmeow.NewClient(deviceStore, logger)
-	if client == nil {
-		logger.Errorf("Failed to create WhatsApp client")
-		return
-	}
+	wmClient := whatsmeow.NewClient(deviceStore, logger)
+	client := newBridgeClient(wmClient)
 
 	messageStore, err := NewMessageStore()
 	if err != nil {
@@ -79,7 +47,59 @@ func main() {
 	}
 	defer messageStore.Close()
 
-	client.AddEventHandler(func(evt any) {
+	wmClient.AddEventHandler(eventHandler(client, messageStore, logger))
+
+	if err := login(client, logger, os.Stdout); err != nil {
+		logger.Errorf("%v", err)
+		return
+	}
+
+	exitChan := make(chan os.Signal, 1)
+	signal.Notify(exitChan, syscall.SIGINT, syscall.SIGTERM)
+	if err := serve(client, messageStore, 8080, exitChan, logger); err != nil {
+		logger.Errorf("%v", err)
+	}
+}
+
+// openLog logs with the full date to stdout and logs/bridge.log, so that disconnections can be measured later.
+func openLog() (*os.File, *log.Logger, error) {
+	if err := os.MkdirAll("logs", 0700); err != nil {
+		return nil, nil, fmt.Errorf("failed to create logs directory: %w", err)
+	}
+	logFile, err := os.OpenFile("logs/bridge.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to open log file: %w", err)
+	}
+	// OpenFile applies the mode only when it creates the file, so an existing log gets the mode here.
+	os.Chmod("logs/bridge.log", 0600)
+	return logFile, log.New(io.MultiWriter(os.Stdout, logFile), "", log.LstdFlags), nil
+}
+
+// openDevice opens the session database in store/ and returns the paired device, or a new one.
+func openDevice(logger, dbLog waLog.Logger) (*store.Device, error) {
+	if err := os.MkdirAll("store", 0700); err != nil {
+		return nil, fmt.Errorf("failed to create store directory: %w", err)
+	}
+	// MkdirAll does not change the mode of an existing directory, and store/ holds the session keys and the media.
+	if err := os.Chmod("store", 0700); err != nil {
+		logger.Warnf("Failed to restrict store directory: %v", err)
+	}
+
+	container, err := sqlstore.New(context.Background(), "sqlite3", "file:store/whatsapp.db?_foreign_keys=on", dbLog)
+	if err != nil {
+		return nil, fmt.Errorf("failed to connect to database: %w", err)
+	}
+
+	// Without a saved device this returns a new, unpaired one.
+	deviceStore, err := container.GetFirstDevice(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("failed to get device: %w", err)
+	}
+	return deviceStore, nil
+}
+
+func eventHandler(client *bridgeClient, messageStore *MessageStore, logger waLog.Logger) func(any) {
+	return func(evt any) {
 		switch v := evt.(type) {
 		case *events.Message:
 			handleMessage(client, messageStore, v, logger)
@@ -122,18 +142,22 @@ func main() {
 				}
 			}
 		}
-	})
+	}
+}
 
+// connectSettleDelay gives the connection time to settle before checking IsConnected.
+var connectSettleDelay = 2 * time.Second
+
+// login connects, pairing with a QR code printed to qrOut when the device has no session yet.
+func login(client *bridgeClient, logger waLog.Logger, qrOut io.Writer) error {
 	if client.Store.ID == nil {
 		qrChan, err := client.GetQRChannel(context.Background())
 		if err != nil {
 			// On error the channel is nil, and a range over a nil channel blocks forever.
-			logger.Errorf("Failed to start QR pairing: %v", err)
-			return
+			return fmt.Errorf("failed to start QR pairing: %w", err)
 		}
 		if err := client.Connect(); err != nil {
-			logger.Errorf("Failed to connect: %v", err)
-			return
+			return fmt.Errorf("failed to connect: %w", err)
 		}
 
 		// The channel closes when pairing ends (success, QR timeout or error).
@@ -141,8 +165,8 @@ func main() {
 		for evt := range qrChan {
 			switch evt.Event {
 			case "code":
-				fmt.Println("\nScan this QR code with your WhatsApp app:")
-				qrterminal.GenerateHalfBlock(evt.Code, qrterminal.L, os.Stdout)
+				fmt.Fprintln(qrOut, "\nScan this QR code with your WhatsApp app:")
+				qrterminal.GenerateHalfBlock(evt.Code, qrterminal.L, qrOut)
 			case "success":
 				paired = true
 			default:
@@ -150,48 +174,40 @@ func main() {
 			}
 		}
 		if !paired {
-			logger.Errorf("QR pairing ended without success")
-			return
+			return errors.New("QR pairing ended without success")
 		}
 		logger.Infof("Paired with the phone")
-	} else {
-		err = client.Connect()
-		if err != nil {
-			logger.Errorf("Failed to connect: %v", err)
-			return
-		}
+	} else if err := client.Connect(); err != nil {
+		return fmt.Errorf("failed to connect: %w", err)
 	}
 
-	// Give the connection time to settle before checking IsConnected.
-	time.Sleep(2 * time.Second)
+	time.Sleep(connectSettleDelay)
 
 	if !client.IsConnected() {
-		logger.Errorf("Failed to establish stable connection")
-		return
+		return errors.New("failed to establish stable connection")
 	}
-
 	logger.Infof("Connected and ready")
+	return nil
+}
 
+// serve runs the REST API until stop receives a signal or the server fails, then disconnects.
+func serve(client *bridgeClient, messageStore *MessageStore, port int, stop <-chan os.Signal, logger waLog.Logger) error {
 	serveErr := make(chan error, 1)
-	srv, err := startRESTServer(client, messageStore, 8080, serveErr)
+	srv, err := startRESTServer(client, messageStore, port, serveErr)
 	if err != nil {
-		logger.Errorf("REST API server: %v", err)
 		client.Disconnect()
-		return
+		return fmt.Errorf("REST API server: %w", err)
 	}
-
-	exitChan := make(chan os.Signal, 1)
-	signal.Notify(exitChan, syscall.SIGINT, syscall.SIGTERM)
 
 	logger.Infof("REST server is running. Press Ctrl+C to disconnect and exit.")
 
 	select {
-	case <-exitChan:
+	case <-stop:
 	case err := <-serveErr:
 		logger.Errorf("REST API server stopped: %v", err)
 	}
 
-	// Finish in-flight requests before disconnecting and closing the database (the defer above).
+	// Finish in-flight requests before disconnecting and closing the database (the caller's defer).
 	logger.Infof("Disconnecting")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -199,4 +215,5 @@ func main() {
 		logger.Warnf("REST API server shutdown: %v", err)
 	}
 	client.Disconnect()
+	return nil
 }

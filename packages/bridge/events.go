@@ -69,7 +69,7 @@ func extractMediaInfo(msg *waE2E.Message) (mediaType string, filename string, ur
 }
 
 // storePollVote stores the decrypted vote. Each new vote carries the full selection and replaces the previous one.
-func storePollVote(client *whatsmeow.Client, messageStore *MessageStore, msg *events.Message, logger waLog.Logger) {
+func storePollVote(client *bridgeClient, messageStore *MessageStore, msg *events.Message, logger waLog.Logger) {
 	vote, err := client.DecryptPollVote(context.Background(), msg)
 	if err != nil {
 		logger.Warnf("Failed to decrypt poll vote %s: %v", msg.Info.ID, err)
@@ -101,7 +101,7 @@ func storePollVote(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
 	appLog.Infof("[%s] poll vote %s by %s: %s", msg.Info.Timestamp.Format("2006-01-02 15:04:05"), pollID, msg.Info.Sender.User, chosen)
 }
 
-func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *events.Message, logger waLog.Logger) {
+func handleMessage(client *bridgeClient, messageStore *MessageStore, msg *events.Message, logger waLog.Logger) {
 	chatJID := msg.Info.Chat.String()
 	sender := msg.Info.Sender.User
 
@@ -162,7 +162,7 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
 var groupInfoTried sync.Map
 
 // GetChatName picks the chat name: the stored one, the one from history sync, the group name from the network, or the contact name.
-func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types.JID, chatJID string, conversation *waHistorySync.Conversation, sender string, logger waLog.Logger) string {
+func GetChatName(client *bridgeClient, messageStore *MessageStore, jid types.JID, chatJID string, conversation *waHistorySync.Conversation, sender string, logger waLog.Logger) string {
 	var existingName string
 	err := messageStore.db.QueryRow("SELECT name FROM chats WHERE jid = ?", chatJID).Scan(&existingName)
 	// Fallback names (the number or "Group <id>") are not reused, so that the real name replaces them when it appears.
@@ -211,7 +211,7 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
 	return name
 }
 
-func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, historySync *events.HistorySync, logger waLog.Logger) {
+func handleHistorySync(client *bridgeClient, messageStore *MessageStore, historySync *events.HistorySync, logger waLog.Logger) {
 	logger.Infof("Received history sync event with %d conversations", len(historySync.Data.Conversations))
 
 	syncedCount := 0
