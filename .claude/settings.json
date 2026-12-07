@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=$(jq -r '.tool_response.filePath // .tool_input.file_path // empty'); case \"$f\" in \"$CLAUDE_PROJECT_DIR\"/*) ;; *) exit 0;; esac; cd \"$CLAUDE_PROJECT_DIR\" && [ -x node_modules/.bin/cspell ] || exit 0; out=$(node_modules/.bin/cspell lint --no-progress --no-summary --no-must-find-files --gitignore \"$f\" 2>&1) || { printf 'cspell achou palavras desconhecidas: corrija o erro de digitação ou, se for termo do projeto, adicione em cspell.json.\\n%s\\n' \"$out\" >&2; exit 2; }",
+            "timeout": 30,
+            "statusMessage": "cspell"
+          }
+        ]
+      }
+    ]
+  }
+}
