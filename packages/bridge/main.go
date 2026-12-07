@@ -120,6 +120,12 @@ func NewMessageStore() (*MessageStore, error) {
 		return nil, fmt.Errorf("failed to create poll tables: %v", err)
 	}
 
+	// Sem ele, as leituras por chat (mark_read, list_messages do MCP) varrem a tabela inteira.
+	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_messages_chat_ts ON messages(chat_jid, timestamp)"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("failed to create messages index: %v", err)
+	}
+
 	return &MessageStore{db: db}, nil
 }
 
