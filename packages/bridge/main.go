@@ -14,6 +14,7 @@ import (
 	"log"
 	"math"
 	"math/rand"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -68,8 +69,9 @@ func NewMessageStore() (*MessageStore, error) {
 		return nil, fmt.Errorf("failed to create store directory: %v", err)
 	}
 
-	// Open SQLite database for messages
-	db, err := sql.Open("sqlite3", "file:store/messages.db?_foreign_keys=on")
+	// WAL deixa o servidor MCP ler enquanto a ponte grava; sem ele uma leitura longa travava a escrita
+	// além do busy_timeout e a mensagem recebida se perdia.
+	db, err := sql.Open("sqlite3", "file:store/messages.db?_foreign_keys=on&_journal_mode=WAL&_busy_timeout=10000")
 	if err != nil {
 		return nil, fmt.Errorf("failed to open message database: %v", err)
 	}
@@ -723,7 +725,7 @@ func mediaFileName(messageID, filename string) string {
 }
 
 // Function to download media from a message
-func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
+func downloadMedia(ctx context.Context, client *whatsmeow.Client, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
 	// Query the database for the message
 	var mediaType, filename, url string
 	var mediaKey, fileSHA256, fileEncSHA256 []byte
@@ -811,25 +813,42 @@ func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, message
 	}
 
 	// Download the media using whatsmeow client
-	mediaData, err := client.Download(context.Background(), downloader)
+	mediaData, err := client.Download(ctx, downloader)
 	if errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith403) ||
 		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith404) ||
 		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith410) {
 		// URL do CDN expirou: pede ao celular que reenvie a mídia e baixa pelo novo caminho.
 		fmt.Printf("Media URL expired for %s (%v), requesting media retry from phone...\n", messageID, err)
-		mediaData, err = retryMediaDownload(client, messageStore, downloader, messageID, chatJID)
+		mediaData, err = retryMediaDownload(ctx, client, messageStore, downloader, messageID, chatJID)
 	}
 	if err != nil {
 		return false, "", "", "", fmt.Errorf("failed to download media: %v", err)
 	}
 
-	// Save the downloaded media to file
-	if err := os.WriteFile(localPath, mediaData, 0600); err != nil {
+	// Grava num temporário e renomeia: um arquivo pela metade (queda, disco cheio) nunca vira o "já baixado" acima.
+	if err := writeFileAtomic(localPath, mediaData); err != nil {
 		return false, "", "", "", fmt.Errorf("failed to save media file: %v", err)
 	}
 
 	fmt.Printf("Successfully downloaded %s media to %s (%d bytes)\n", mediaType, absPath, len(mediaData))
 	return true, mediaType, filename, absPath, nil
+}
+
+// writeFileAtomic grava em path só depois que o conteúdo inteiro está no disco.
+func writeFileAtomic(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".download-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name()) // falha depois do rename quando deu certo, sem efeito
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // mediaRetryWaiters liga o ID da mensagem ao canal que espera o *events.MediaRetry do celular.
@@ -839,7 +858,7 @@ const mediaRetryTimeout = 60 * time.Second
 
 // retryMediaDownload segue o fluxo do SendMediaRetryReceipt do whatsmeow: pede o reenvio ao celular,
 // espera a notificação, troca o direct path salvo da mensagem e baixa de novo.
-func retryMediaDownload(client *whatsmeow.Client, messageStore *MessageStore, downloader *MediaDownloader, messageID, chatJID string) ([]byte, error) {
+func retryMediaDownload(ctx context.Context, client *whatsmeow.Client, messageStore *MessageStore, downloader *MediaDownloader, messageID, chatJID string) ([]byte, error) {
 	var sender string
 	var isFromMe bool
 	if err := messageStore.db.QueryRow(
@@ -865,16 +884,17 @@ func retryMediaDownload(client *whatsmeow.Client, messageStore *MessageStore, do
 	mediaRetryWaiters.Store(messageID, ch)
 	defer mediaRetryWaiters.Delete(messageID)
 
-	ctx, cancel := context.WithTimeout(context.Background(), mediaRetryTimeout)
+	// O prazo vale só para a resposta do celular; o download que vem depois usa o ctx da requisição inteiro.
+	waitCtx, cancel := context.WithTimeout(ctx, mediaRetryTimeout)
 	defer cancel()
-	if err := client.SendMediaRetryReceipt(ctx, info, downloader.MediaKey); err != nil {
+	if err := client.SendMediaRetryReceipt(waitCtx, info, downloader.MediaKey); err != nil {
 		return nil, fmt.Errorf("failed to send media retry receipt: %v", err)
 	}
 
 	var evt *events.MediaRetry
 	select {
 	case evt = <-ch:
-	case <-ctx.Done():
+	case <-waitCtx.Done():
 		return nil, fmt.Errorf("phone did not answer media retry within %s (is it online?)", mediaRetryTimeout)
 	}
 	retryData, err := whatsmeow.DecryptMediaRetryNotification(evt, downloader.MediaKey)
@@ -916,7 +936,22 @@ func extractDirectPathFromURL(url string) string {
 }
 
 // Start a REST API server to expose the WhatsApp client functionality
-func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port int) {
+// startRESTServer só volta depois de ocupar a porta: se ela já estiver em uso, a ponte sai em vez de
+// ficar no ar sem API. Erros do Serve depois disso chegam por serveErr.
+func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port int, serveErr chan<- error) (*http.Server, error) {
+	// Porta e token antes de registrar as rotas: falhar aqui não deixa nada pela metade.
+	serverAddr := fmt.Sprintf("127.0.0.1:%d", port)
+	ln, err := net.Listen("tcp", serverAddr)
+	if err != nil {
+		return nil, fmt.Errorf("failed to listen on %s: %w", serverAddr, err)
+	}
+	token, err := loadAPIToken()
+	if err != nil {
+		ln.Close()
+		return nil, fmt.Errorf("failed to load API token: %w", err)
+	}
+	fmt.Printf("REST API server listening on %s\n", serverAddr)
+
 	// Handler for sending messages
 	http.HandleFunc("/api/send", func(w http.ResponseWriter, r *http.Request) {
 		// Only allow POST requests
@@ -1273,7 +1308,10 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		}
 
 		// Download the media
-		success, mediaType, filename, path, err := downloadMedia(client, messageStore, req.MessageID, req.ChatJID)
+		// O cliente Python espera até 180 s; depois disso não adianta continuar baixando.
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+		defer cancel()
+		success, mediaType, filename, path, err := downloadMedia(ctx, client, messageStore, req.MessageID, req.ChatJID)
 
 		// Set response headers
 		w.Header().Set("Content-Type", "application/json")
@@ -1303,13 +1341,10 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 	})
 
 	// Tudo exige o token, menos o health (que não expõe nem envia nada).
-	token, err := loadAPIToken()
-	if err != nil {
-		fmt.Printf("Failed to load API token: %v\n", err)
-		return
-	}
 	protegido := requireToken(token, http.DefaultServeMux.ServeHTTP)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Os pedidos são JSON pequenos (mídia vai por caminho de arquivo); 1 MiB sobra.
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		if r.URL.Path == "/api/health" {
 			http.DefaultServeMux.ServeHTTP(w, r)
 			return
@@ -1317,16 +1352,19 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		protegido(w, r)
 	})
 
-	// Start the server
-	serverAddr := fmt.Sprintf("127.0.0.1:%d", port)
-	fmt.Printf("Starting REST API server on %s...\n", serverAddr)
-
-	// Run server in a goroutine so it doesn't block
+	// Sem WriteTimeout: envio e download de mídia podem levar minutos e já têm prazo próprio.
+	srv := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
 	go func() {
-		if err := http.ListenAndServe(serverAddr, handler); err != nil {
-			fmt.Printf("REST API server error: %v\n", err)
+		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+			serveErr <- err
 		}
 	}()
+	return srv, nil
 }
 
 func main() {
@@ -1494,20 +1532,32 @@ func main() {
 
 	fmt.Println("\n✓ Connected to WhatsApp!")
 
-	// Start REST API server
-	startRESTServer(client, messageStore, 8080)
+	serveErr := make(chan error, 1)
+	srv, err := startRESTServer(client, messageStore, 8080, serveErr)
+	if err != nil {
+		logger.Errorf("REST API server: %v", err)
+		client.Disconnect()
+		return
+	}
 
-	// Create a channel to keep the main goroutine alive
 	exitChan := make(chan os.Signal, 1)
 	signal.Notify(exitChan, syscall.SIGINT, syscall.SIGTERM)
 
 	fmt.Println("REST server is running. Press Ctrl+C to disconnect and exit.")
 
-	// Wait for termination signal
-	<-exitChan
+	select {
+	case <-exitChan:
+	case err := <-serveErr:
+		logger.Errorf("REST API server stopped: %v", err)
+	}
 
+	// Termina as requisições em andamento antes de desconectar e fechar o banco (o defer acima).
 	fmt.Println("Disconnecting...")
-	// Disconnect client
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		logger.Warnf("REST API server shutdown: %v", err)
+	}
 	client.Disconnect()
 }
 

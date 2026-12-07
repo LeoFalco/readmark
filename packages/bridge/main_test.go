@@ -2,6 +2,10 @@ package main
 
 import (
 	"bytes"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -66,5 +70,64 @@ func TestReadMediaFileRefusesSecrets(t *testing.T) {
 		if _, err := readMediaFile(p); err == nil {
 			t.Errorf("%s was accepted", p)
 		}
+	}
+}
+
+func TestStartRESTServer(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("store", 0700); err != nil {
+		t.Fatal(err)
+	}
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	port := busy.Addr().(*net.TCPAddr).Port
+
+	// Porta ocupada: erro na hora, em vez de seguir no ar sem API.
+	if _, err := startRESTServer(nil, nil, port, make(chan error, 1)); err == nil {
+		t.Fatal("expected an error with the port in use")
+	}
+
+	busy.Close()
+	srv, err := startRESTServer(nil, nil, port, make(chan error, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	token, err := os.ReadFile("store/api_token")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Corpo acima de 1 MiB é recusado antes de virar JSON.
+	big := `{"recipient":"` + strings.Repeat("x", 2<<20) + `"}`
+	req, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/api/send", port), strings.NewReader(big))
+	req.Header.Set("Authorization", "Bearer "+string(token))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	// Sem o limite o JSON é válido e o erro seria outro ("Message or media path is required").
+	if !strings.Contains(string(body), "Invalid request format") {
+		t.Errorf("oversized body was decoded: %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestWriteFileAtomic(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.jpg")
+	if err := writeFileAtomic(path, []byte("conteudo")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != "conteudo" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("temporary file left behind: %d entries", len(entries))
 	}
 }
