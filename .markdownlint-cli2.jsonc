@@ -1,0 +1,9 @@
+// Lido pelo `npm run lint:md` (preflight) e pela extensão markdownlint do VS Code.
+{
+  "config": {
+    // Um parágrafo por linha: quebrar texto em 80 colunas atrapalha a edição e o diff.
+    "MD013": false
+  },
+  "globs": ["**/*.md"],
+  "ignores": ["**/node_modules/**", "**/.venv/**", "**/store/**", "**/logs/**"]
+}

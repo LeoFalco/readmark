@@ -3,10 +3,12 @@
   "private": true,
   "scripts": {
     "spell": "cspell lint --dot --no-progress \"**\" \"!.git/**\"",
+    "lint:md": "markdownlint-cli2",
     "preflight": "scripts/preflight.sh"
   },
   "devDependencies": {
-    "@cspell/dict-pt-br": "^2.4.4",
-    "cspell": "^10.7.0"
+    "@cspell/dict-pt-br": "2.4.4",
+    "cspell": "10.7.0",
+    "markdownlint-cli2": "0.24.2"
   }
 }

@@ -6,6 +6,9 @@ cd "$(dirname "$0")/.."
 echo "== ortografia"
 npm run -s spell
 
+echo "== markdown"
+npm run -s lint:md
+
 echo "== ponte (Go)"
 (
   cd packages/bridge
