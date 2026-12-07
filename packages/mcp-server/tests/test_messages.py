@@ -1,0 +1,161 @@
+import sqlite3
+
+import pytest
+
+import messages
+from conftest import ALICE, BOB, FAMILY, LID_CHAT, ts
+
+
+def lines(text: str) -> list:
+    return text.splitlines()
+
+
+def contents(text: str) -> list:
+    return [line.rsplit("] ", 1)[-1].rsplit(": ", 1)[-1] for line in lines(text)]
+
+
+@pytest.mark.usefixtures("messages_db")
+class TestListMessages:
+    def test_chat_without_context(self) -> None:
+        assert lines(messages.list_messages(chat_jid=ALICE, include_context=False)) == [
+            f"[2024-05-01 12:00:00] Chat: Alice From: Alice: [image - Message ID: m3 - Chat JID: {ALICE}] look at this",
+            "[2024-05-01 11:00:00] Chat: Alice From: Me: hi Alice",
+            "[2024-05-01 10:00:00] Chat: Alice From: Alice: hello there",
+        ]
+
+    @pytest.mark.usefixtures("session_db")
+    def test_query_with_context(self) -> None:
+        assert lines(messages.list_messages(query="DINNER")) == [
+            "[2024-05-01 13:00:00] Chat: Family From: Alice: group hello",
+            "[2024-05-01 14:00:00] Chat: Family From: Carol Smith: dinner at eight",
+        ]
+
+    def test_date_range(self) -> None:
+        out = messages.list_messages(after="2024-05-01T11:30:00", before="2024-05-01T14:30:00", include_context=False)
+        assert [line.split("] ")[0] for line in lines(out)] == [
+            "[2024-05-01 14:00:00", "[2024-05-01 13:00:00", "[2024-05-01 12:00:00",
+        ]
+
+    def test_sender_filter(self) -> None:
+        out = messages.list_messages(sender_phone_number="5511999990001", include_context=False)
+        assert contents(out) == ["group hello", "look at this", "hello there"]
+
+    def test_pagination(self) -> None:
+        out = messages.list_messages(limit=2, page=1, include_context=False)
+        assert contents(out) == ["group hello", "look at this"]
+
+    def test_no_match(self) -> None:
+        assert messages.list_messages(query="nothing like this") == "No messages to display."
+
+    def test_invalid_date(self) -> None:
+        with pytest.raises(ValueError, match="Invalid date format for 'after'"):
+            messages.list_messages(after="yesterday")
+        with pytest.raises(ValueError, match="Invalid date format for 'before'"):
+            messages.list_messages(before="yesterday")
+
+
+@pytest.mark.usefixtures("messages_db")
+class TestMessageContext:
+    def test_neighbors_in_same_chat(self) -> None:
+        context = messages.get_message_context("m2", before=1, after=1)
+        assert context.message.id == "m2" and context.message.is_from_me is True
+        assert [m.id for m in context.before] == ["m1"]
+        assert [m.id for m in context.after] == ["m3"]
+        assert context.after[0].media_type == "image"
+
+    def test_limits(self) -> None:
+        context = messages.get_message_context("m3", before=5, after=5)
+        assert [m.id for m in context.before] == ["m2", "m1"]
+        assert context.after == []
+
+    def test_unknown_message(self) -> None:
+        with pytest.raises(ValueError, match="not found"):
+            messages.get_message_context("nope")
+
+
+@pytest.mark.usefixtures("messages_db")
+class TestChats:
+    def test_list_chats_by_activity(self) -> None:
+        chats = messages.list_chats()
+        assert [c.jid for c in chats] == [LID_CHAT, FAMILY, ALICE, BOB]
+        alice = chats[2]
+        assert alice.last_message == "look at this" and alice.last_is_from_me is False
+        assert chats[3].last_message_time is None and chats[3].last_message is None
+        assert chats[1].is_group
+
+    def test_list_chats_by_name_and_page(self) -> None:
+        assert [c.name for c in messages.list_chats(sort_by="name")] == [None, "Alice", "Bob", "Family"]
+        assert [c.name for c in messages.list_chats(sort_by="name", limit=2, page=1)] == ["Bob", "Family"]
+
+    @pytest.mark.parametrize("query, expected", [("FAM", [FAMILY]), ("@lid", [LID_CHAT])])
+    def test_list_chats_query(self, query: str, expected: list) -> None:
+        assert [c.jid for c in messages.list_chats(query=query)] == expected
+
+    def test_list_chats_without_last_message(self) -> None:
+        chats = messages.list_chats(include_last_message=False)
+        assert [c.jid for c in chats] == [LID_CHAT, FAMILY, ALICE, BOB]
+        assert all(c.last_message is None and c.last_is_from_me is None for c in chats)
+
+    def test_get_chat(self) -> None:
+        chat = messages.get_chat(ALICE)
+        assert chat is not None
+        assert (chat.name, chat.last_message, chat.last_sender) == ("Alice", "look at this", "5511999990001")
+        assert chat.last_message_time is not None and chat.last_message_time.hour == 12
+
+    def test_get_chat_without_last_message(self) -> None:
+        chat = messages.get_chat(ALICE, include_last_message=False)
+        assert chat is not None
+        assert chat.name == "Alice" and chat.last_message is None
+
+    def test_get_chat_unknown(self) -> None:
+        assert messages.get_chat("nobody@s.whatsapp.net") is None
+
+    def test_direct_chat_by_contact(self) -> None:
+        chat = messages.get_direct_chat_by_contact("5511999990002")
+        assert chat is not None and chat.jid == BOB and chat.last_message_time is None
+
+    def test_direct_chat_excludes_groups(self) -> None:
+        assert messages.get_direct_chat_by_contact("120363000000000001") is None
+
+    def test_contact_chats(self) -> None:
+        assert {c.jid for c in messages.get_contact_chats("5511999990001")} == {ALICE, FAMILY}
+        assert {c.jid for c in messages.get_contact_chats(BOB)} == set()
+
+    def test_last_interaction(self) -> None:
+        assert messages.get_last_interaction("5511999990001") == \
+            "[2024-05-01 13:00:00] Chat: Family From: Alice: group hello\n"
+        assert messages.get_last_interaction("nobody") is None
+
+    def test_unread_chats(self) -> None:
+        assert messages.list_unread_chats() == [
+            {"jid": LID_CHAT, "name": None, "unread_count": 1, "last_message_time": ts(15)},
+            {"jid": FAMILY, "name": "Family", "unread_count": 2, "last_message_time": ts(14)},
+            {"jid": ALICE, "name": "Alice", "unread_count": 1, "last_message_time": ts(12)},
+        ]
+
+    @pytest.mark.usefixtures("session_db")
+    def test_unread_chats_use_address_book_name_and_limit(self) -> None:
+        assert messages.list_unread_chats(limit=1) == [
+            {"jid": LID_CHAT, "name": "Eve Shop", "unread_count": 1, "last_message_time": ts(15)},
+        ]
+
+    def test_reply_marks_chat_read(self, messages_db: str) -> None:
+        conn = sqlite3.connect(messages_db)
+        conn.execute("INSERT INTO messages (id, chat_jid, sender, content, timestamp, is_from_me) VALUES (?, ?, ?, ?, ?, 1)",
+                     ("g3", FAMILY, "5511000000000", "see you", ts(16)))
+        conn.commit()
+        conn.close()
+        assert FAMILY not in [c["jid"] for c in messages.list_unread_chats()]
+
+
+@pytest.mark.usefixtures("broken_db")
+def test_database_errors() -> None:
+    assert messages.list_messages() == ""
+    assert messages.list_chats() == []
+    assert messages.get_contact_chats(ALICE) == []
+    assert messages.get_last_interaction(ALICE) is None
+    assert messages.get_chat(ALICE) is None
+    assert messages.get_direct_chat_by_contact("5511") is None
+    assert messages.list_unread_chats() == []
+    with pytest.raises(sqlite3.Error):
+        messages.get_message_context("m1")
