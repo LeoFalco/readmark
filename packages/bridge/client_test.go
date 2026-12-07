@@ -70,6 +70,25 @@ type fakeAPI struct {
 	retryErr    error
 	retryInfo   *types.MessageInfo
 	onRetryDone func()
+
+	peerSent   []*waE2E.Message
+	onPeerSend func()
+}
+
+// BuildHistorySyncRequest uses the real builder, which reads no client state.
+func (f *fakeAPI) BuildHistorySyncRequest(info *types.MessageInfo, count int) *waE2E.Message {
+	return (&whatsmeow.Client{}).BuildHistorySyncRequest(info, count)
+}
+
+func (f *fakeAPI) SendPeerMessage(ctx context.Context, msg *waE2E.Message) (whatsmeow.SendResponse, error) {
+	if f.sendErr != nil {
+		return whatsmeow.SendResponse{}, f.sendErr
+	}
+	f.peerSent = append(f.peerSent, msg)
+	if f.onPeerSend != nil {
+		f.onPeerSend()
+	}
+	return f.sendResp, nil
 }
 
 func (f *fakeAPI) BuildPollCreation(name string, options []string, selectable int) *waE2E.Message {

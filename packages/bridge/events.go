@@ -221,12 +221,20 @@ func handleHistorySync(client *bridgeClient, messageStore *MessageStore, history
 	logger.Infof("Received history sync event with %d conversations", len(historySync.Data.Conversations))
 
 	syncedCount := 0
+	var answered []*historyWaiter
 	for _, conversation := range historySync.Data.Conversations {
 		if conversation.ID == nil {
 			continue
 		}
 
 		chatJID := *conversation.ID
+		if historySync.Data.GetSyncType() == waHistorySync.HistorySync_ON_DEMAND {
+			if w, ok := historyWaiters.Load(chatJID); ok {
+				waiter := w.(*historyWaiter)
+				chatJID = waiter.chatJID
+				answered = append(answered, waiter)
+			}
+		}
 
 		jid, err := types.ParseJID(chatJID)
 		if err != nil {
@@ -341,5 +349,12 @@ func handleHistorySync(client *bridgeClient, messageStore *MessageStore, history
 		}
 	}
 
+	// Only after the commits, so the waiting request counts the stored messages.
+	for _, waiter := range answered {
+		select {
+		case waiter.done <- struct{}{}:
+		default:
+		}
+	}
 	logger.Infof("History sync complete. Stored %d messages.", syncedCount)
 }

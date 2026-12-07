@@ -378,6 +378,29 @@ func newRESTHandler(client *bridgeClient, messageStore *MessageStore, token stri
 		writeResult(w, true, output)
 	})
 
+	// Asks the phone for messages older than the oldest one stored in the chat.
+	mux.HandleFunc("POST /api/request_history", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ChatJID string `json:"chat_jid"`
+			Count   int    `json:"count"`
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.ChatJID == "" {
+			http.Error(w, "POST with chat_jid is required", http.StatusBadRequest)
+			return
+		}
+		chat, err := parseJIDParam(req.ChatJID, false)
+		if err != nil {
+			writeResult(w, false, fmt.Sprintf("invalid chat_jid: %v", err))
+			return
+		}
+		// The count whatsmeow recommends per request.
+		if req.Count <= 0 {
+			req.Count = 50
+		}
+		success, message := requestChatHistory(r.Context(), client, messageStore, chat, req.Count)
+		writeResult(w, success, message)
+	})
+
 	// Lists the members of a group, one per line, with the address book name when there is one.
 	mux.HandleFunc("POST /api/group_info", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
