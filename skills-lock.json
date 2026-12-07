@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "resolve-merge-conflicts": {
+      "commit": "9b5c6382de5459fcb7aeb9a8de4aa9bb9a821e9d",
+      "computedHash": "3802a21716b85d4d457cde34f093e2bbb413ffc28a7c0a23403077acf6bd5764",
+      "skillPath": ".agents/skills/resolve-merge-conflicts/SKILL.md",
+      "source": "warpdotdev/common-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
