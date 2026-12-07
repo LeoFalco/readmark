@@ -13,7 +13,9 @@ echo "== bridge (Go)"
 (
   cd packages/bridge
   go vet ./...
-  go test ./...
+  go test -coverprofile=coverage.out ./...
+  go tool cover -func=coverage.out | awk '/^total:/ { sub("%", "", $3); print "coverage " $3 "%"; if ($3 + 0 < 90) { print "bridge coverage below 90%"; exit 1 } }'
+  rm coverage.out
   # Pinned version, so a new linter release cannot break the preflight without notice.
   go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 )
@@ -24,6 +26,7 @@ python3 -m compileall -q -l packages/mcp-server
   cd packages/mcp-server
   uv sync -q
   uvx -q pyright@1.1.414
+  uv run -q pytest -q --cov
 )
 
 echo "== preflight ok"

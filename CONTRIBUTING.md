@@ -13,7 +13,7 @@ The spell check in `npm run preflight` uses an English dictionary only, so Portu
 
 ## Before opening a pull request
 
-1. Run `npm install` once, then `npm run preflight`. It checks spelling, Markdown, the Go bridge (`go vet`, `go test`, staticcheck) and the Python MCP server (pyright).
+1. Run `npm install` once, then `npm run preflight`. It checks spelling, Markdown, the Go bridge (`go vet`, `go test`, staticcheck) and the Python MCP server (pyright, pytest). It fails if the test coverage of either package drops below 90%.
 2. Fill in the pull request template.
 3. Merge with rebase: the repository does not allow merge commits or squash merges.
 

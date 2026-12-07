@@ -11,12 +11,14 @@
     "**/.pytest_cache/**",
     "**/node_modules/**",
     "**/.claude/skills/**",
-    "skills-lock.json"
+    "skills-lock.json",
+    "**/.claude/worktrees/**"
   ],
   "words": [
     "bitrate",
     "claude",
     "compileall",
+    "coverprofile",
     "crand",
     "Debugf",
     "docstrings",
