@@ -3,7 +3,7 @@
 version: 2
 updates:
   - package-ecosystem: uv
-    directory: /whatsapp-mcp-server
+    directory: /packages/mcp-server
     schedule:
       interval: weekly
     # 0 desliga as atualizações de versão de rotina; as de segurança continuam.
@@ -14,7 +14,7 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: gomod
-    directory: /whatsapp-bridge
+    directory: /packages/bridge
     schedule:
       interval: weekly
     open-pull-requests-limit: 0

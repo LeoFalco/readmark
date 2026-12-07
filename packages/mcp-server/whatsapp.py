@@ -7,8 +7,8 @@ import requests
 import json
 import audio
 
-MESSAGES_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'whatsapp-bridge', 'store', 'messages.db')
-SESSION_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'whatsapp-bridge', 'store', 'whatsapp.db')
+MESSAGES_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'bridge', 'store', 'messages.db')
+SESSION_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'bridge', 'store', 'whatsapp.db')
 WHATSAPP_API_BASE_URL = "http://localhost:8080/api"
 
 @dataclass
@@ -641,12 +641,12 @@ def get_direct_chat_by_contact(sender_phone_number: str) -> Optional[Chat]:
             conn.close()
 
 # Caminho da ponte a partir deste arquivo, para a orientação continuar certa se o repositório mudar de lugar.
-BRIDGE_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'whatsapp-bridge'))
+BRIDGE_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'bridge'))
 
 BRIDGE_DOWN = ("Ponte do WhatsApp fora do ar (localhost:8080). Suba com "
                f"`cd {BRIDGE_DIR} && ./whatsapp-bridge`.")
 
-TOKEN_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'whatsapp-bridge', 'store', 'api_token')
+TOKEN_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'bridge', 'store', 'api_token')
 
 # Modo só leitura: com WHATSAPP_MCP_READ_ONLY=1 no ambiente do MCP, nada é enviado nem marcado como lido.
 # Protege contra uma mensagem recebida induzir o agente a mandar algo.

@@ -21,7 +21,7 @@ Install the WhatsApp MCP server from https://github.com/LeoFalco/whatsapp-mcp
 by following the "Installation" section of its README:
 1. Check the prerequisites and tell me what is missing before installing anything.
 2. Clone the repo and build the bridge (`go build -o whatsapp-bridge .` inside
-   whatsapp-bridge/; it must always be started from that folder).
+   packages/bridge/; it must always be started from that folder).
 3. The first login needs a QR code scanned on my phone: don't run the bridge
    yourself for that, give me the exact command to run in my own terminal and
    wait until I say it's logged in.
@@ -33,16 +33,16 @@ by following the "Installation" section of its README:
 
 ## How it works
 
-- **Bridge** (`whatsapp-bridge/`, Go): logs in with a QR code, keeps the SQLite database in `whatsapp-bridge/store/` up to date and serves a REST API on `127.0.0.1:8080` for sending, downloading media and other actions that need WhatsApp.
-- **MCP server** (`whatsapp-mcp-server/`, Python): exposes the tools. Reads come straight from SQLite and work with the bridge stopped; everything else goes through the bridge.
+- **Bridge** (`packages/bridge/`, Go): logs in with a QR code, keeps the SQLite database in `packages/bridge/store/` up to date and serves a REST API on `127.0.0.1:8080` for sending, downloading media and other actions that need WhatsApp.
+- **MCP server** (`packages/mcp-server/`, Python): exposes the tools. Reads come straight from SQLite and work with the bridge stopped; everything else goes through the bridge.
 
-The tools and their arguments are listed by your MCP client once connected; their descriptions live in [`whatsapp-mcp-server/main.py`](whatsapp-mcp-server/main.py).
+The tools and their arguments are listed by your MCP client once connected; their descriptions live in [`packages/mcp-server/main.py`](packages/mcp-server/main.py).
 
 ## Installation
 
 ### Prerequisites
 
-- Go and Python (versions in [`go.mod`](whatsapp-bridge/go.mod) and [`pyproject.toml`](whatsapp-mcp-server/pyproject.toml))
+- Go and Python (versions in [`go.mod`](packages/bridge/go.mod) and [`pyproject.toml`](packages/mcp-server/pyproject.toml))
 - [uv](https://docs.astral.sh/uv/)
 - FFmpeg, _optional_: only to send audio that isn't already `.ogg` Opus as a voice message
 
@@ -56,20 +56,20 @@ cd whatsapp-mcp
 ### 2. Run the bridge
 
 ```bash
-cd whatsapp-bridge
+cd packages/bridge
 go run .
 ```
 
-The first run shows a QR code: scan it in WhatsApp on your phone (Settings > Linked Devices). The session is saved in `whatsapp-bridge/store/`; after about 20 days you may need to scan again. The bridge must stay running for anything other than reading.
+The first run shows a QR code: scan it in WhatsApp on your phone (Settings > Linked Devices). The session is saved in `packages/bridge/store/`; after about 20 days you may need to scan again. The bridge must stay running for anything other than reading.
 
-On first start the bridge creates an API token in `whatsapp-bridge/store/api_token`; the MCP server reads it from there, so there is nothing to configure.
+On first start the bridge creates an API token in `packages/bridge/store/api_token`; the MCP server reads it from there, so there is nothing to configure.
 
 ### 3. Connect your MCP client
 
 **Claude Code:**
 
 ```bash
-claude mcp add whatsapp -- uv --directory /path/to/whatsapp-mcp/whatsapp-mcp-server run main.py
+claude mcp add whatsapp -- uv --directory /path/to/whatsapp-mcp/packages/mcp-server run main.py
 ```
 
 **Claude Desktop** (`~/Library/Application Support/Claude/claude_desktop_config.json`) or **Cursor** (`~/.cursor/mcp.json`):
@@ -79,7 +79,7 @@ claude mcp add whatsapp -- uv --directory /path/to/whatsapp-mcp/whatsapp-mcp-ser
   "mcpServers": {
     "whatsapp": {
       "command": "/full/path/to/uv",
-      "args": ["--directory", "/path/to/whatsapp-mcp/whatsapp-mcp-server", "run", "main.py"]
+      "args": ["--directory", "/path/to/whatsapp-mcp/packages/mcp-server", "run", "main.py"]
     }
   }
 }
@@ -92,7 +92,7 @@ Use the output of `which uv` for `command` and the absolute path of your clone i
 `go-sqlite3` needs CGO, which is off by default on Windows. Install a C compiler (for example via [MSYS2](https://www.msys2.org/), adding `ucrt64\bin` to `PATH`), then:
 
 ```bash
-cd whatsapp-bridge
+cd packages/bridge
 go env -w CGO_ENABLED=1
 go run .
 ```
@@ -115,17 +115,17 @@ Set `WHATSAPP_MCP_READ_ONLY=1` in the MCP server's environment to block sending,
 
 ### Media
 
-Media is not downloaded automatically: the database keeps only its metadata, and the download tool fetches the file on demand into `whatsapp-bridge/store/<chat>/`. Audio transcription runs locally with [faster-whisper](https://github.com/SYSTRAN/faster-whisper); the first call downloads the model (~1.6 GB).
+Media is not downloaded automatically: the database keeps only its metadata, and the download tool fetches the file on demand into `packages/bridge/store/<chat>/`. Audio transcription runs locally with [faster-whisper](https://github.com/SYSTRAN/faster-whisper); the first call downloads the model (~1.6 GB).
 
 ## Troubleshooting
 
-- **Bridge log:** `whatsapp-bridge/logs/bridge.log`, with timestamps and disconnects.
+- **Bridge log:** `packages/bridge/logs/bridge.log`, with timestamps and disconnects.
 - **A tool says the bridge is down:** start the bridge (step 2); reads keep working without it.
 - **"Failed to download media":** old media URLs expire; the bridge asks your phone to resend it, so try again after a few seconds.
 - **No QR code:** if a session already exists the bridge reconnects without one. Otherwise check that your terminal can display it.
 - **Device limit reached:** remove a linked device on your phone (Settings > Linked Devices).
 - **No messages yet:** after the first login, history can take several minutes to sync.
-- **Out of sync:** stop the bridge, delete `whatsapp-bridge/store/messages.db` and `whatsapp-bridge/store/whatsapp.db`, and start it again to log in from scratch.
+- **Out of sync:** stop the bridge, delete `packages/bridge/store/messages.db` and `packages/bridge/store/whatsapp.db`, and start it again to log in from scratch.
 - **uv not found by the client:** use the full path from `which uv`.
 
 More on client setup: [MCP documentation](https://modelcontextprotocol.io/quickstart/server#claude-for-desktop-integration-issues).
