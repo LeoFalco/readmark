@@ -18,11 +18,14 @@ def format_message(message: Message, show_chat_info: bool = True) -> str:
     if hasattr(message, 'media_type') and message.media_type:
         content_prefix = f"[{message.media_type} - Message ID: {message.id} - Chat JID: {message.chat_jid}] "
 
-    try:
-        sender_name = get_sender_name(message.sender) if not message.is_from_me else "Me"
-        output += f"From: {sender_name}: {content_prefix}{message.content}\n"
-    except Exception as e:
-        print(f"Error formatting message: {e}")
+    sender_name = "Me"
+    if not message.is_from_me:
+        try:
+            sender_name = get_sender_name(message.sender)
+        except Exception as e:
+            print(f"Error looking up sender name: {e}")
+            sender_name = message.sender
+    output += f"From: {sender_name}: {content_prefix}{message.content}\n"
     return output
 
 

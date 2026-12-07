@@ -27,7 +27,7 @@ def test_format_survives_name_lookup_error(monkeypatch: pytest.MonkeyPatch) -> N
         raise RuntimeError("boom")
 
     monkeypatch.setattr(formatting, "get_sender_name", fail)
-    assert formatting.format_message(message()) == "[2024-05-01 09:05:07] Chat: Bob "
+    assert formatting.format_message(message()) == "[2024-05-01 09:05:07] Chat: Bob From: 123: hi\n"
 
 
 def test_format_list() -> None:
