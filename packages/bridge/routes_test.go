@@ -99,6 +99,18 @@ func TestSendRoute(t *testing.T) {
 	rt.expect("/api/send", `{"recipient":"5511999","message":"hi"}`, false, "Not connected")
 }
 
+func TestForwardRoute(t *testing.T) {
+	rt := newRouteTester(t)
+	rt.ms.StoreChat(mediaChat, "Ana", time.Now())
+	rt.ms.StoreMessage("t1", mediaChat, "5511999", "news", time.Now(), false, "", "", "", nil, nil, nil, 0)
+	rt.expectBadRequest("/api/forward", `{`, `{"message_id":"t1","chat_jid":"`+mediaChat+`"}`, `{"chat_jid":"`+mediaChat+`","recipient":"5511888"}`)
+	rt.expect("/api/forward", `{"message_id":"t1","chat_jid":"`+mediaChat+`","recipient":"5511888"}`, true, "Message forwarded to 5511888")
+	if len(rt.api.sent) != 1 || !rt.api.sent[0].msg.GetExtendedTextMessage().GetContextInfo().GetIsForwarded() {
+		t.Errorf("sent = %v", rt.api.sent)
+	}
+	rt.expect("/api/forward", `{"message_id":"nope","chat_jid":"`+mediaChat+`","recipient":"5511888"}`, false, "message to forward not found")
+}
+
 func TestReactRoute(t *testing.T) {
 	rt := newRouteTester(t)
 	const chat = "5511999@s.whatsapp.net"

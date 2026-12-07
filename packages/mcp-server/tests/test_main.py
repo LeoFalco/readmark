@@ -14,7 +14,8 @@ def test_registers_every_tool() -> None:
         "search_contacts", "list_messages", "list_chats", "get_chat", "get_direct_chat_by_contact",
         "get_contact_chats", "get_last_interaction", "get_message_context", "send_message", "send_file",
         "send_audio_message", "download_media", "transcribe_audio", "list_unread_chats", "mark_chat_read",
-        "send_reaction", "edit_message", "delete_message", "add_group_participants", "send_poll", "get_poll_votes", "get_group_participants",
+        "send_reaction", "edit_message", "delete_message", "forward_message", "add_group_participants", "send_poll", "get_poll_votes",
+        "get_group_participants",
         "check_whatsapp_numbers",
         "request_chat_history",
         "set_typing", "get_last_seen",
@@ -60,6 +61,7 @@ def test_bridge_tools(fake_bridge: FakeBridge) -> None:
     assert main.send_reaction(ALICE, "m1", "👍") == ok
     assert main.edit_message(ALICE, "m2", "hi") == ok
     assert main.delete_message(ALICE, "m2") == ok
+    assert main.forward_message(ALICE, "m1", "5511") == ok
     assert main.add_group_participants(FAMILY, ["5511"]) == ok
     assert main.send_poll(FAMILY, "Lunch?", ["yes", "no"]) == ok
     assert main.get_poll_votes(FAMILY) == ok
@@ -69,8 +71,8 @@ def test_bridge_tools(fake_bridge: FakeBridge) -> None:
     assert main.set_typing(ALICE) == ok
     assert main.get_last_seen("5511") == ok
     assert [p["url"].rsplit("/", 1)[1] for p in fake_bridge.posts] == [
-        "mark_read", "react", "edit", "delete", "group_add", "poll", "poll_votes", "group_info", "check_numbers", "request_history",
-        "typing", "last_seen",
+        "mark_read", "react", "edit", "delete", "forward", "group_add", "poll", "poll_votes", "group_info", "check_numbers",
+        "request_history", "typing", "last_seen",
     ]
     assert fake_bridge.posts[-3]["json"] == {"chat_jid": FAMILY, "count": 50}
     assert fake_bridge.posts[-3]["timeout"] == 60

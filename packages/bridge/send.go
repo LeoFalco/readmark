@@ -118,6 +118,133 @@ func resolvePath(path string) (string, error) {
 	return filepath.EvalSymlinks(abs)
 }
 
+// buildMediaMessage uploads the file and builds the message for its type, with the text as caption.
+// A docTitle sends the file as a document with that name, whatever its extension.
+func buildMediaMessage(client *bridgeClient, message, mediaPath, docTitle string) (*waE2E.Message, error) {
+	msg := &waE2E.Message{}
+	mediaData, err := readMediaFile(mediaPath)
+	if err != nil {
+		return nil, fmt.Errorf("error reading media file: %v", err)
+	}
+
+	fileExt := strings.ToLower(strings.TrimPrefix(filepath.Ext(mediaPath), "."))
+	if docTitle != "" {
+		fileExt = "" // the document case below
+	} else {
+		docTitle = filepath.Base(mediaPath)
+	}
+	var mediaType whatsmeow.MediaType
+	var mimeType string
+
+	switch fileExt {
+	// Images
+	case "jpg", "jpeg":
+		mediaType = whatsmeow.MediaImage
+		mimeType = "image/jpeg"
+	case "png":
+		mediaType = whatsmeow.MediaImage
+		mimeType = "image/png"
+	case "gif":
+		mediaType = whatsmeow.MediaImage
+		mimeType = "image/gif"
+	case "webp":
+		mediaType = whatsmeow.MediaImage
+		mimeType = "image/webp"
+
+	// Audio
+	case "ogg":
+		mediaType = whatsmeow.MediaAudio
+		mimeType = "audio/ogg; codecs=opus"
+
+	// Video
+	case "mp4":
+		mediaType = whatsmeow.MediaVideo
+		mimeType = "video/mp4"
+	case "avi":
+		mediaType = whatsmeow.MediaVideo
+		mimeType = "video/avi"
+	case "mov":
+		mediaType = whatsmeow.MediaVideo
+		mimeType = "video/quicktime"
+
+	// Any other extension is sent as a document.
+	default:
+		mediaType = whatsmeow.MediaDocument
+		mimeType = "application/octet-stream"
+	}
+
+	resp, err := client.Upload(context.Background(), mediaData, mediaType)
+	if err != nil {
+		return nil, fmt.Errorf("error uploading media: %v", err)
+	}
+
+	switch mediaType {
+	case whatsmeow.MediaImage:
+		msg.ImageMessage = &waE2E.ImageMessage{
+			Caption:       proto.String(message),
+			Mimetype:      proto.String(mimeType),
+			URL:           &resp.URL,
+			DirectPath:    &resp.DirectPath,
+			MediaKey:      resp.MediaKey,
+			FileEncSHA256: resp.FileEncSHA256,
+			FileSHA256:    resp.FileSHA256,
+			FileLength:    &resp.FileLength,
+		}
+	case whatsmeow.MediaAudio:
+		var seconds uint32 = 30 // used when the OGG analysis fails
+		var waveform []byte = nil
+
+		if strings.Contains(mimeType, "ogg") {
+			analyzedSeconds, analyzedWaveform, err := analyzeOggOpus(mediaData)
+			if err == nil {
+				seconds = analyzedSeconds
+				waveform = analyzedWaveform
+			} else {
+				return nil, fmt.Errorf("failed to analyze Ogg Opus file: %v", err)
+			}
+		} else {
+			appLog.Warnf("Not an Ogg Opus file: %s", mimeType)
+		}
+
+		msg.AudioMessage = &waE2E.AudioMessage{
+			Mimetype:      proto.String(mimeType),
+			URL:           &resp.URL,
+			DirectPath:    &resp.DirectPath,
+			MediaKey:      resp.MediaKey,
+			FileEncSHA256: resp.FileEncSHA256,
+			FileSHA256:    resp.FileSHA256,
+			FileLength:    &resp.FileLength,
+			Seconds:       proto.Uint32(seconds),
+			PTT:           proto.Bool(true),
+			Waveform:      waveform,
+		}
+	case whatsmeow.MediaVideo:
+		msg.VideoMessage = &waE2E.VideoMessage{
+			Caption:       proto.String(message),
+			Mimetype:      proto.String(mimeType),
+			URL:           &resp.URL,
+			DirectPath:    &resp.DirectPath,
+			MediaKey:      resp.MediaKey,
+			FileEncSHA256: resp.FileEncSHA256,
+			FileSHA256:    resp.FileSHA256,
+			FileLength:    &resp.FileLength,
+		}
+	case whatsmeow.MediaDocument:
+		msg.DocumentMessage = &waE2E.DocumentMessage{
+			Title:         proto.String(docTitle),
+			Caption:       proto.String(message),
+			Mimetype:      proto.String(mimeType),
+			URL:           &resp.URL,
+			DirectPath:    &resp.DirectPath,
+			MediaKey:      resp.MediaKey,
+			FileEncSHA256: resp.FileEncSHA256,
+			FileSHA256:    resp.FileSHA256,
+			FileLength:    &resp.FileLength,
+		}
+	}
+	return msg, nil
+}
+
 func sendWhatsAppMessage(client *bridgeClient, messageStore *MessageStore, recipient string, message string, mediaPath string, replyTo string, mentions []string) (bool, string) {
 	if !client.IsConnected() {
 		return false, "Not connected to WhatsApp"
@@ -131,120 +258,9 @@ func sendWhatsAppMessage(client *bridgeClient, messageStore *MessageStore, recip
 	msg := &waE2E.Message{}
 
 	if mediaPath != "" {
-		mediaData, err := readMediaFile(mediaPath)
+		msg, err = buildMediaMessage(client, message, mediaPath, "")
 		if err != nil {
-			return false, fmt.Sprintf("Error reading media file: %v", err)
-		}
-
-		fileExt := strings.ToLower(strings.TrimPrefix(filepath.Ext(mediaPath), "."))
-		var mediaType whatsmeow.MediaType
-		var mimeType string
-
-		switch fileExt {
-		// Images
-		case "jpg", "jpeg":
-			mediaType = whatsmeow.MediaImage
-			mimeType = "image/jpeg"
-		case "png":
-			mediaType = whatsmeow.MediaImage
-			mimeType = "image/png"
-		case "gif":
-			mediaType = whatsmeow.MediaImage
-			mimeType = "image/gif"
-		case "webp":
-			mediaType = whatsmeow.MediaImage
-			mimeType = "image/webp"
-
-		// Audio
-		case "ogg":
-			mediaType = whatsmeow.MediaAudio
-			mimeType = "audio/ogg; codecs=opus"
-
-		// Video
-		case "mp4":
-			mediaType = whatsmeow.MediaVideo
-			mimeType = "video/mp4"
-		case "avi":
-			mediaType = whatsmeow.MediaVideo
-			mimeType = "video/avi"
-		case "mov":
-			mediaType = whatsmeow.MediaVideo
-			mimeType = "video/quicktime"
-
-		// Any other extension is sent as a document.
-		default:
-			mediaType = whatsmeow.MediaDocument
-			mimeType = "application/octet-stream"
-		}
-
-		resp, err := client.Upload(context.Background(), mediaData, mediaType)
-		if err != nil {
-			return false, fmt.Sprintf("Error uploading media: %v", err)
-		}
-
-		switch mediaType {
-		case whatsmeow.MediaImage:
-			msg.ImageMessage = &waE2E.ImageMessage{
-				Caption:       proto.String(message),
-				Mimetype:      proto.String(mimeType),
-				URL:           &resp.URL,
-				DirectPath:    &resp.DirectPath,
-				MediaKey:      resp.MediaKey,
-				FileEncSHA256: resp.FileEncSHA256,
-				FileSHA256:    resp.FileSHA256,
-				FileLength:    &resp.FileLength,
-			}
-		case whatsmeow.MediaAudio:
-			var seconds uint32 = 30 // used when the OGG analysis fails
-			var waveform []byte = nil
-
-			if strings.Contains(mimeType, "ogg") {
-				analyzedSeconds, analyzedWaveform, err := analyzeOggOpus(mediaData)
-				if err == nil {
-					seconds = analyzedSeconds
-					waveform = analyzedWaveform
-				} else {
-					return false, fmt.Sprintf("Failed to analyze Ogg Opus file: %v", err)
-				}
-			} else {
-				appLog.Warnf("Not an Ogg Opus file: %s", mimeType)
-			}
-
-			msg.AudioMessage = &waE2E.AudioMessage{
-				Mimetype:      proto.String(mimeType),
-				URL:           &resp.URL,
-				DirectPath:    &resp.DirectPath,
-				MediaKey:      resp.MediaKey,
-				FileEncSHA256: resp.FileEncSHA256,
-				FileSHA256:    resp.FileSHA256,
-				FileLength:    &resp.FileLength,
-				Seconds:       proto.Uint32(seconds),
-				PTT:           proto.Bool(true),
-				Waveform:      waveform,
-			}
-		case whatsmeow.MediaVideo:
-			msg.VideoMessage = &waE2E.VideoMessage{
-				Caption:       proto.String(message),
-				Mimetype:      proto.String(mimeType),
-				URL:           &resp.URL,
-				DirectPath:    &resp.DirectPath,
-				MediaKey:      resp.MediaKey,
-				FileEncSHA256: resp.FileEncSHA256,
-				FileSHA256:    resp.FileSHA256,
-				FileLength:    &resp.FileLength,
-			}
-		case whatsmeow.MediaDocument:
-			msg.DocumentMessage = &waE2E.DocumentMessage{
-				Title:         proto.String(filepath.Base(mediaPath)),
-				Caption:       proto.String(message),
-				Mimetype:      proto.String(mimeType),
-				URL:           &resp.URL,
-				DirectPath:    &resp.DirectPath,
-				MediaKey:      resp.MediaKey,
-				FileEncSHA256: resp.FileEncSHA256,
-				FileSHA256:    resp.FileSHA256,
-				FileLength:    &resp.FileLength,
-			}
+			return false, err.Error()
 		}
 	} else if replyTo != "" || len(mentions) > 0 {
 		// shortcut: quotes and mentions only on text messages; media has no ContextInfo until someone needs it.
@@ -274,4 +290,78 @@ func sendWhatsAppMessage(client *bridgeClient, messageStore *MessageStore, recip
 	}
 
 	return true, fmt.Sprintf("Message sent to %s (ID: %s)", recipient, resp.ID)
+}
+
+// contextInfoField points at the ContextInfo of the content types the bridge stores and can forward.
+func contextInfoField(msg *waE2E.Message) **waE2E.ContextInfo {
+	switch {
+	case msg == nil:
+		return nil
+	case msg.ExtendedTextMessage != nil:
+		return &msg.ExtendedTextMessage.ContextInfo
+	case msg.ImageMessage != nil:
+		return &msg.ImageMessage.ContextInfo
+	case msg.VideoMessage != nil:
+		return &msg.VideoMessage.ContextInfo
+	case msg.AudioMessage != nil:
+		return &msg.AudioMessage.ContextInfo
+	case msg.DocumentMessage != nil:
+		return &msg.DocumentMessage.ContextInfo
+	}
+	return nil
+}
+
+// forwardingScore is how many times the message was already forwarded. WhatsApp labels it "Forwarded many times" from 5.
+func forwardingScore(msg *waE2E.Message) uint32 {
+	if f := contextInfoField(msg); f != nil {
+		return (*f).GetForwardingScore()
+	}
+	return 0
+}
+
+// forwardMessage sends a stored message to recipient with WhatsApp's "Forwarded" label. Media is downloaded
+// and uploaded again: the store lacks the mimetype, duration and dimensions a reused upload needs, and the
+// download asks the phone for a new copy when the stored one expired.
+func forwardMessage(ctx context.Context, client *bridgeClient, messageStore *MessageStore, messageID, chatJID, recipient string) (bool, string) {
+	if !client.IsConnected() {
+		return false, "Not connected to WhatsApp"
+	}
+	recipientJID, err := toJID(recipient)
+	if err != nil {
+		return false, fmt.Sprintf("Error parsing JID: %v", err)
+	}
+
+	var content, mediaType, filename string
+	var score uint32
+	err = messageStore.db.QueryRow(
+		"SELECT content, media_type, filename, COALESCE(forwarding_score, 0) FROM messages WHERE id = ? AND chat_jid = ?", messageID, chatJID,
+	).Scan(&content, &mediaType, &filename, &score)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Sprintf("message to forward not found: %s", messageID)
+	}
+	if err != nil {
+		return false, fmt.Sprintf("failed to load message to forward %s: %v", messageID, err)
+	}
+
+	msg := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(content)}}
+	if mediaType != "" {
+		_, _, _, path, err := downloadMedia(ctx, client, messageStore, messageID, chatJID)
+		if err != nil {
+			return false, fmt.Sprintf("Error downloading media to forward: %v", err)
+		}
+		// A document keeps its type and its name: the downloaded copy's name starts with the message ID.
+		docTitle := ""
+		if mediaType == "document" {
+			docTitle = filename
+		}
+		if msg, err = buildMediaMessage(client, content, path, docTitle); err != nil {
+			return false, err.Error()
+		}
+	}
+	*contextInfoField(msg) = &waE2E.ContextInfo{IsForwarded: proto.Bool(true), ForwardingScore: proto.Uint32(score + 1)}
+
+	if _, err := client.SendMessage(ctx, recipientJID, msg); err != nil {
+		return false, fmt.Sprintf("Error sending message: %v", err)
+	}
+	return true, fmt.Sprintf("Message forwarded to %s", recipient)
 }

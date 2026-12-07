@@ -69,6 +69,9 @@ func NewMessageStore() (*MessageStore, error) {
 			return nil, fmt.Errorf("failed to add messages.%s: %w", col, err)
 		}
 	}
+	// How many times a received message was already forwarded, so forwarding it again counts up.
+	// On later starts the ALTER fails with "duplicate column" and nothing changes.
+	db.Exec("ALTER TABLE messages ADD COLUMN forwarding_score INTEGER")
 
 	// Polls sent by the bridge and the latest vote of each person. A vote arrives encrypted and can be read only with the poll secret.
 	if _, err := db.Exec(`
@@ -194,6 +197,15 @@ func placeholders(n int) string {
 		return "(NULL)"
 	}
 	return "(?" + strings.Repeat(", ?", n-1) + ")"
+}
+
+// setForwardingScore runs after storeMessage, which does not write the column.
+func setForwardingScore(db sqlExecutor, id, chatJID string, score uint32) error {
+	if score == 0 {
+		return nil
+	}
+	_, err := db.Exec("UPDATE messages SET forwarding_score = ? WHERE id = ? AND chat_jid = ?", score, id, chatJID)
+	return err
 }
 
 func (store *MessageStore) GetMediaInfo(id, chatJID string) (string, string, string, []byte, []byte, []byte, uint64, error) {

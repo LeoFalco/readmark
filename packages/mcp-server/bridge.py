@@ -65,6 +65,13 @@ def get_last_seen(recipient: str) -> Tuple[bool, str]:
     return bridge_post("last_seen", {"recipient": recipient})
 
 
+def forward_message(chat_jid: str, message_id: str, recipient: str) -> Tuple[bool, str]:
+    if READ_ONLY:
+        return False, READ_ONLY_MSG
+    # Media is downloaded (maybe resent by the phone) and uploaded again before the bridge answers.
+    return bridge_post("forward", {"chat_jid": chat_jid, "message_id": message_id, "recipient": recipient}, timeout=180)
+
+
 def add_group_participants(group_jid: str, participants: List[str]) -> Tuple[bool, str]:
     if READ_ONLY:
         return False, READ_ONLY_MSG

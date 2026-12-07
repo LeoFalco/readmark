@@ -166,6 +166,25 @@ func newRESTHandler(client *bridgeClient, messageStore *MessageStore, token stri
 		writeResult(w, success, message)
 	})
 
+	// Forwards a message stored in messages.db to another chat, with WhatsApp's "Forwarded" label.
+	mux.HandleFunc("POST /api/forward", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			MessageID string `json:"message_id"`
+			ChatJID   string `json:"chat_jid"`
+			Recipient string `json:"recipient"`
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.MessageID == "" || req.ChatJID == "" || req.Recipient == "" {
+			http.Error(w, "POST with message_id, chat_jid and recipient is required", http.StatusBadRequest)
+			return
+		}
+		// Media is downloaded first, so the same deadline as /api/download.
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+		defer cancel()
+		success, message := forwardMessage(ctx, client, messageStore, req.MessageID, req.ChatJID, req.Recipient)
+		appLog.Infof("Forward %s to %s: success=%t %s", req.MessageID, req.Recipient, success, message)
+		writeResult(w, success, message)
+	})
+
 	// Reacts to a message stored in messages.db. An empty emoji removes the reaction.
 	mux.HandleFunc("POST /api/react", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

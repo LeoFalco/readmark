@@ -136,12 +136,17 @@ func TestHandleMessage(t *testing.T) {
 		MediaKey: []byte("k"), FileSHA256: []byte("s"), FileEncSHA256: []byte("e"), FileLength: proto.Uint64(9),
 	}}
 	handleMessage(client, ms, img, logger)
+	fwd := textMessage("f1", "5511999", "")
+	fwd.Message = &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+		Text: proto.String("fwd"), ContextInfo: &waE2E.ContextInfo{IsForwarded: proto.Bool(true), ForwardingScore: proto.Uint32(2)},
+	}}
+	handleMessage(client, ms, fwd, logger)
 	// A message without text or media (a reaction, for example) stores the chat but no message.
 	empty := textMessage("r1", "5511777", "")
 	empty.Message = &waE2E.Message{}
 	handleMessage(client, ms, empty, logger)
 
-	rows, err := ms.db.Query("SELECT id, content, is_from_me, media_type, file_length FROM messages ORDER BY id")
+	rows, err := ms.db.Query("SELECT id, content, is_from_me, media_type, file_length, COALESCE(forwarding_score, 0) FROM messages ORDER BY id")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,13 +155,13 @@ func TestHandleMessage(t *testing.T) {
 	for rows.Next() {
 		var id, content, mediaType string
 		var mine bool
-		var length int
-		if err := rows.Scan(&id, &content, &mine, &mediaType, &length); err != nil {
+		var length, score int
+		if err := rows.Scan(&id, &content, &mine, &mediaType, &length, &score); err != nil {
 			t.Fatal(err)
 		}
-		got = append(got, fmt.Sprintf("%s|%s|%t|%s|%d", id, content, mine, mediaType, length))
+		got = append(got, fmt.Sprintf("%s|%s|%t|%s|%d|%d", id, content, mine, mediaType, length, score))
 	}
-	want := []string{"i1|look|true|image|9", "t1|hello|false||0"}
+	want := []string{"f1|fwd|false||0|2", "i1|look|true|image|9|0", "t1|hello|false||0|0"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("messages = %v, want %v", got, want)
 	}
@@ -397,7 +402,7 @@ func TestHistorySyncSkipsAndAttributesMessages(t *testing.T) {
 	empty := historyMsg("empty", ts)
 	empty.Message.Message = &waE2E.Message{}
 	media := historyMsg("media", ts)
-	media.Message.Message = &waE2E.Message{AudioMessage: &waE2E.AudioMessage{URL: proto.String("u")}}
+	media.Message.Message = &waE2E.Message{AudioMessage: &waE2E.AudioMessage{URL: proto.String("u"), ContextInfo: &waE2E.ContextInfo{ForwardingScore: proto.Uint32(7)}}}
 	noTime := historyMsg("no-time", ts)
 	noTime.Message.MessageTimestamp = nil
 
@@ -424,6 +429,10 @@ func TestHistorySyncSkipsAndAttributesMessages(t *testing.T) {
 	want := ":120-hist:false,media:120-hist:false,mine:" + ownNumber + ":true,other:5511777@s.whatsapp.net:false,plain:120-hist:false"
 	if strings.Join(got, ",") != want {
 		t.Errorf("messages = %v\nwant %s", got, want)
+	}
+	var score int
+	if ms.db.QueryRow("SELECT forwarding_score FROM messages WHERE id = 'media'").Scan(&score); score != 7 {
+		t.Errorf("forwarding score = %d, want 7", score)
 	}
 	var chats int
 	ms.db.QueryRow("SELECT COUNT(*) FROM chats").Scan(&chats)

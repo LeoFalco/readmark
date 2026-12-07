@@ -14,6 +14,7 @@ import (
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/types"
+	"google.golang.org/protobuf/proto"
 )
 
 // oggPage builds one Ogg page with a single segment.
@@ -230,14 +231,14 @@ func TestSendMedia(t *testing.T) {
 		}
 	}
 
-	if ok, msg := sendWhatsAppMessage(client, ms, "5511999", "", file("bad.ogg", []byte("not ogg")), "", nil); ok || !strings.Contains(msg, "Failed to analyze Ogg Opus") {
+	if ok, msg := sendWhatsAppMessage(client, ms, "5511999", "", file("bad.ogg", []byte("not ogg")), "", nil); ok || !strings.Contains(msg, "failed to analyze Ogg Opus") {
 		t.Errorf("invalid ogg: %t %q", ok, msg)
 	}
-	if ok, msg := sendWhatsAppMessage(client, ms, "5511999", "", filepath.Join(dir, "missing.jpg"), "", nil); ok || !strings.Contains(msg, "Error reading media file") {
+	if ok, msg := sendWhatsAppMessage(client, ms, "5511999", "", filepath.Join(dir, "missing.jpg"), "", nil); ok || !strings.Contains(msg, "error reading media file") {
 		t.Errorf("missing file: %t %q", ok, msg)
 	}
 	api.uploadErr = errors.New("quota")
-	if ok, msg := sendWhatsAppMessage(client, ms, "5511999", "", file("b.jpg", []byte("x")), "", nil); ok || !strings.Contains(msg, "Error uploading media: quota") {
+	if ok, msg := sendWhatsAppMessage(client, ms, "5511999", "", file("b.jpg", []byte("x")), "", nil); ok || !strings.Contains(msg, "error uploading media: quota") {
 		t.Errorf("upload error: %t %q", ok, msg)
 	}
 }
@@ -280,5 +281,86 @@ func TestSenderJIDAfterLogout(t *testing.T) {
 	client := &bridgeClient{Store: &store.Device{}}
 	if got := senderJID(client, "5511999", true); got != types.EmptyJID {
 		t.Errorf("senderJID = %v, want empty", got)
+	}
+}
+
+func TestForwardMessage(t *testing.T) {
+	ms := newTestStore(t)
+	client, api := newTestClient(t)
+	ms.StoreChat(mediaChat, "Ana", time.Now())
+	for _, m := range []struct{ id, kind, name, content string }{
+		{"t1", "", "", "news"},
+		{"doc1", "document", "photo.jpg", ""}, // a document with an image name stays a document
+		{"aud1", "audio", "audio_1.ogg", ""},
+	} {
+		if err := ms.StoreMessage(m.id, mediaChat, "5511999", m.content, time.Now(), false, m.kind, m.name, mediaURL, mediaKey, []byte("sha"), []byte("enc"), 3); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := setForwardingScore(ms.db, "doc1", mediaChat, 4); err != nil {
+		t.Fatal(err)
+	}
+	download := func(whatsmeow.DownloadableMessage) ([]byte, error) { return []byte("pdf"), nil }
+	api.download = download
+	ctx := context.Background()
+
+	if ok, msg := forwardMessage(ctx, client, ms, "t1", mediaChat, "5511888"); !ok || msg != "Message forwarded to 5511888" {
+		t.Fatalf("forward text = %t %q", ok, msg)
+	}
+	text := api.sent[0].msg.GetExtendedTextMessage()
+	if api.sent[0].to.String() != "5511888@s.whatsapp.net" || text.GetText() != "news" ||
+		!text.GetContextInfo().GetIsForwarded() || text.GetContextInfo().GetForwardingScore() != 1 {
+		t.Errorf("forwarded text = %v to %v", api.sent[0].msg, api.sent[0].to)
+	}
+
+	if ok, msg := forwardMessage(ctx, client, ms, "doc1", mediaChat, "5511888"); !ok {
+		t.Fatalf("forward document = %t %q", ok, msg)
+	}
+	doc := api.sent[1].msg.GetDocumentMessage()
+	if len(api.uploaded) != 1 || api.uploaded[0] != whatsmeow.MediaDocument || doc.GetTitle() != "photo.jpg" ||
+		!doc.GetContextInfo().GetIsForwarded() || doc.GetContextInfo().GetForwardingScore() != 5 {
+		t.Errorf("forwarded document = %v, uploaded %v", doc, api.uploaded)
+	}
+
+	for _, c := range []struct {
+		name, id, recipient string
+		setup               func()
+		want                string
+	}{
+		{"offline", "t1", "5511888", func() { api.connected = false }, "Not connected"},
+		{"bad recipient", "t1", "1:x@s.whatsapp.net", func() {}, "Error parsing JID"},
+		{"missing", "nope", "5511888", func() {}, "message to forward not found: nope"},
+		{"download error", "aud1", "5511888", func() {
+			api.download = func(whatsmeow.DownloadableMessage) ([]byte, error) { return nil, errors.New("network down") }
+		}, "Error downloading media to forward"},
+		{"not ogg", "aud1", "5511888", func() { api.download = download }, "failed to analyze Ogg Opus"},
+		{"send error", "t1", "5511888", func() { api.sendErr = errors.New("timeout") }, "Error sending message: timeout"},
+		{"database error", "t1", "5511888", func() { ms.db.Exec("DROP TABLE messages") }, "failed to load message to forward"},
+	} {
+		api.connected, api.sendErr = true, nil
+		c.setup()
+		if ok, msg := forwardMessage(ctx, client, ms, c.id, mediaChat, c.recipient); ok || !strings.Contains(msg, c.want) {
+			t.Errorf("%s: forward = %t %q, want failure with %q", c.name, ok, msg, c.want)
+		}
+	}
+}
+
+func TestForwardingScore(t *testing.T) {
+	scored := &waE2E.ContextInfo{ForwardingScore: proto.Uint32(3)}
+	for _, c := range []struct {
+		msg  *waE2E.Message
+		want uint32
+	}{
+		{nil, 0},
+		{&waE2E.Message{Conversation: proto.String("x")}, 0},
+		{&waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{ContextInfo: scored}}, 3},
+		{&waE2E.Message{ImageMessage: &waE2E.ImageMessage{ContextInfo: scored}}, 3},
+		{&waE2E.Message{VideoMessage: &waE2E.VideoMessage{ContextInfo: scored}}, 3},
+		{&waE2E.Message{AudioMessage: &waE2E.AudioMessage{ContextInfo: scored}}, 3},
+		{&waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{}}, 0},
+	} {
+		if got := forwardingScore(c.msg); got != c.want {
+			t.Errorf("forwardingScore(%v) = %d, want %d", c.msg, got, c.want)
+		}
 	}
 }

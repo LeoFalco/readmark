@@ -11,6 +11,7 @@ from bridge import (
     delete_message as whatsapp_delete_message,
     set_typing as whatsapp_set_typing,
     get_last_seen as whatsapp_get_last_seen,
+    forward_message as whatsapp_forward_message,
     add_group_participants as whatsapp_add_group_participants,
     send_poll as whatsapp_send_poll,
     get_poll_votes as whatsapp_get_poll_votes,
@@ -375,6 +376,18 @@ def get_last_seen(recipient: str) -> Dict[str, Any]:
         recipient: Phone number with country code (no + or symbols) or the contact JID
     """
     success, status_message = whatsapp_get_last_seen(recipient)
+    return {"success": success, "message": status_message}
+
+@mcp.tool()
+def forward_message(chat_jid: str, message_id: str, recipient: str) -> Dict[str, Any]:
+    """Forward a text, image, video, audio or document message to another chat, shown with WhatsApp's "Forwarded" label.
+
+    Args:
+        chat_jid: The JID of the chat the message is in
+        message_id: The message ID (from list_messages)
+        recipient: A phone number with country code but no + or other symbols, or a JID (group JIDs end with @g.us)
+    """
+    success, status_message = whatsapp_forward_message(chat_jid, message_id, recipient)
     return {"success": success, "message": status_message}
 
 @mcp.tool()

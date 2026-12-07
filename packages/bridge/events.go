@@ -195,6 +195,9 @@ func handleMessage(client *bridgeClient, messageStore *MessageStore, msg *events
 		fileLength,
 	)
 
+	if err == nil {
+		err = setForwardingScore(messageStore.db, msg.Info.ID, chatJID, forwardingScore(msg.Message))
+	}
 	if err != nil {
 		logger.Warnf("Failed to store message: %v", err)
 	} else {
@@ -389,6 +392,9 @@ func handleHistorySync(client *bridgeClient, messageStore *MessageStore, history
 					fileEncSHA256,
 					fileLength,
 				)
+				if err == nil {
+					err = setForwardingScore(tx, msgID, chatJID, forwardingScore(msg.Message.Message))
+				}
 				if err != nil {
 					logger.Warnf("Failed to store history message: %v", err)
 				} else {
