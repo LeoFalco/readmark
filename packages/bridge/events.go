@@ -144,6 +144,12 @@ func handleMessage(client *bridgeClient, messageStore *MessageStore, msg *events
 	if err != nil {
 		logger.Warnf("Failed to store message: %v", err)
 	} else {
+		messageWebhook.send(webhookEvent{
+			ID: msg.Info.ID, ChatJID: chatJID, ChatName: name,
+			SenderJID: msg.Info.Sender.String(), SenderName: msg.Info.PushName,
+			Timestamp: msg.Info.Timestamp, Content: content, IsFromMe: msg.Info.IsFromMe, MediaType: mediaType,
+		}, logger)
+
 		timestamp := msg.Info.Timestamp.Format("2006-01-02 15:04:05")
 		direction := "←"
 		if msg.Info.IsFromMe {

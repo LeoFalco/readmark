@@ -113,6 +113,26 @@ Set `WHATSAPP_MCP_READ_ONLY=1` in the MCP server's environment to block sending,
 }
 ```
 
+### Webhook for new messages
+
+Set `WHATSAPP_WEBHOOK_URL` in the bridge's environment to have it POST each new message as JSON, so an agent can react to it. Messages from history sync are not sent. Unset, nothing is sent.
+
+```json
+{
+  "id": "3EB0...",
+  "chat_jid": "5511999999999@s.whatsapp.net",
+  "chat_name": "Ana",
+  "sender_jid": "5511999999999@s.whatsapp.net",
+  "sender_name": "Ana",
+  "timestamp": "2026-02-01T09:00:00-03:00",
+  "content": "hello",
+  "is_from_me": false,
+  "media_type": ""
+}
+```
+
+Delivery runs in the background with a 5-second timeout and up to 3 attempts; failures go to the bridge log. Events can arrive out of order. If `WHATSAPP_WEBHOOK_SECRET` is set, the `X-Webhook-Signature` header carries `sha256=` followed by the hex HMAC-SHA256 of the body with that secret.
+
 ### Media
 
 Media is not downloaded automatically: the database keeps only its metadata, and the download tool fetches the file on demand into `packages/bridge/store/<chat>/`. Audio transcription runs locally with [faster-whisper](https://github.com/SYSTRAN/faster-whisper); the first call downloads the model (~1.6 GB).

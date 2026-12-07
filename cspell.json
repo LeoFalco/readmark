@@ -32,6 +32,7 @@
     "gomod",
     "govulncheck",
     "hkdfutil",
+    "HMAC",
     "honnef",
     "httpx",
     "Infof",
