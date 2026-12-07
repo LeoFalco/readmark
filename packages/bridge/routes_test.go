@@ -234,6 +234,7 @@ func TestPollVotesRoute(t *testing.T) {
 	rt.api.groupInfo = &types.GroupInfo{Participants: []types.GroupParticipant{
 		{JID: lid("901"), PhoneNumber: pn("5511001")},
 		{JID: lid("904"), PhoneNumber: pn("5511004")},
+		{JID: lid("905")},
 		{JID: lid(ownLID)},
 	}}
 
@@ -245,7 +246,7 @@ func TestPollVotesRoute(t *testing.T) {
 		"Ana Silva (5511001): [\"Yes\"]\n" +
 		"Bruno (5511002): [\"No\"]\n" +
 		" (5511003): (vote withdrawn)\n\n" +
-		"not voted yet: 1\nDaniel Lima (5511004)"
+		"not voted yet: 2\nDaniel Lima (5511004)\n (905)"
 	rt.expect("/api/poll_votes", `{"chat_jid":"`+group+`"}`, true, want)
 
 	// Without group info the list of who has not voted is left out.

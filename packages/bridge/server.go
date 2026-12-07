@@ -334,13 +334,16 @@ func newRESTHandler(client *bridgeClient, messageStore *MessageStore, token stri
 			var voter, alt, opts string
 			rows.Scan(&voter, &alt, &opts)
 			hasVote := opts != "null"
-			votedBy[voter], votedBy[alt] = hasVote, hasVote
+			votedBy[voter] = hasVote
 			// In a group with LID addressing the voter arrives as a LID, but the address book name is on the phone number.
 			if alt == "" {
 				if pn, err := client.Store.LIDs.GetPNForLID(context.Background(), types.JID{User: voter, Server: types.HiddenUserServer}); err == nil && !pn.IsEmpty() {
 					alt = pn.User
-					votedBy[alt] = opts != "null"
 				}
+			}
+			// An empty key would match every participant without a phone number and hide them from "not voted yet".
+			if alt != "" {
+				votedBy[alt] = hasVote
 			}
 			number := voter
 			if alt != "" {
