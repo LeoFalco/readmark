@@ -24,7 +24,7 @@ func historyMsg(id string, ts uint64) *waHistorySync.HistorySyncMsg {
 	return &waHistorySync.HistorySyncMsg{Message: m}
 }
 
-// A primeira mensagem sem horário descartava a conversa inteira.
+// Uma mensagem sem horário no começo da lista não pode descartar a conversa.
 func TestHistorySyncKeepsConversationWhenFirstMessageHasNoTimestamp(t *testing.T) {
 	store := newTestStore(t)
 	const chat = "5511999@s.whatsapp.net"

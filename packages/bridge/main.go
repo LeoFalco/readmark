@@ -35,6 +35,7 @@ func main() {
 	defer logFile.Close()
 	out := log.New(io.MultiWriter(os.Stdout, logFile), "", log.LstdFlags)
 	logger := dateLogger{module: "Client", out: out}
+	appLog = dateLogger{module: "Bridge", out: out}
 	logger.Infof("Starting WhatsApp client...")
 
 	// Create database connection for storing session data
@@ -137,7 +138,7 @@ func main() {
 		// No ID stored, this is a new client, need to pair with phone
 		qrChan, err := client.GetQRChannel(context.Background())
 		if err != nil {
-			// Sem este retorno o range num canal nil travava a ponte para sempre, sem QR nem erro.
+			// Com erro o canal é nil, e um range num canal nil bloqueia para sempre.
 			logger.Errorf("Failed to start QR pairing: %v", err)
 			return
 		}
@@ -163,7 +164,7 @@ func main() {
 			logger.Errorf("QR pairing ended without success")
 			return
 		}
-		fmt.Println("\nSuccessfully connected and authenticated!")
+		logger.Infof("Paired with the phone")
 	} else {
 		// Already logged in, just connect
 		err = client.Connect()
@@ -181,7 +182,7 @@ func main() {
 		return
 	}
 
-	fmt.Println("\n✓ Connected to WhatsApp!")
+	logger.Infof("Connected and ready")
 
 	serveErr := make(chan error, 1)
 	srv, err := startRESTServer(client, messageStore, 8080, serveErr)
@@ -194,7 +195,7 @@ func main() {
 	exitChan := make(chan os.Signal, 1)
 	signal.Notify(exitChan, syscall.SIGINT, syscall.SIGTERM)
 
-	fmt.Println("REST server is running. Press Ctrl+C to disconnect and exit.")
+	logger.Infof("REST server is running. Press Ctrl+C to disconnect and exit.")
 
 	select {
 	case <-exitChan:
@@ -203,7 +204,7 @@ func main() {
 	}
 
 	// Termina as requisições em andamento antes de desconectar e fechar o banco (o defer acima).
-	fmt.Println("Disconnecting...")
+	logger.Infof("Disconnecting")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {

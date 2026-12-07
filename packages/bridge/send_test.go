@@ -43,7 +43,7 @@ func TestReadMediaFileRefusesSecrets(t *testing.T) {
 	}
 }
 
-// Depois de um logout o Store.ID fica nil; reagir ou responder a uma mensagem minha dava pânico.
+// Depois de um logout o Store.ID fica nil, e reagir ou responder a uma mensagem minha não pode entrar em pânico.
 func TestSenderJIDAfterLogout(t *testing.T) {
 	client := &whatsmeow.Client{Store: &store.Device{}}
 	if got := senderJID(client, "5511999", true); got != types.EmptyJID {

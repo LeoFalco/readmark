@@ -35,6 +35,32 @@ type SendMessageRequest struct {
 	Mentions []string `json:"mentions,omitempty"`
 }
 
+// parseJIDParam valida um JID vindo da requisição: de grupo quando group, senão de uma pessoa.
+func parseJIDParam(s string, group bool) (types.JID, error) {
+	jid, err := types.ParseJID(s)
+	switch {
+	case err != nil:
+		return jid, err
+	case group && jid.Server != types.GroupServer:
+		return jid, errors.New("not a group JID")
+	case jid.User == "":
+		return jid, errors.New("missing user")
+	}
+	return jid, nil
+}
+
+// contactName devolve o nome da agenda, ou o nome que a pessoa escolheu no WhatsApp.
+func contactName(client *whatsmeow.Client, jid types.JID) string {
+	c, err := client.Store.Contacts.GetContact(context.Background(), jid)
+	if err != nil {
+		return ""
+	}
+	if c.FullName != "" {
+		return c.FullName
+	}
+	return c.PushName
+}
+
 // writeResult responde no mesmo formato do /api/send.
 func writeResult(w http.ResponseWriter, success bool, message string) {
 	w.Header().Set("Content-Type", "application/json")
@@ -99,16 +125,12 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		ln.Close()
 		return nil, fmt.Errorf("failed to load API token: %w", err)
 	}
-	fmt.Printf("REST API server listening on %s\n", serverAddr)
+	appLog.Infof("REST API server listening on %s", serverAddr)
+
+	mux := http.NewServeMux()
 
 	// Handler for sending messages
-	http.HandleFunc("/api/send", func(w http.ResponseWriter, r *http.Request) {
-		// Only allow POST requests
-		if r.Method != http.MethodPost {
-			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-
+	mux.HandleFunc("POST /api/send", func(w http.ResponseWriter, r *http.Request) {
 		// Parse the request body
 		var req SendMessageRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -127,34 +149,19 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 			return
 		}
 
-		fmt.Println("Received request to send message to", req.Recipient)
-
-		// Send the message
 		success, message := sendWhatsAppMessage(client, messageStore, req.Recipient, req.Message, req.MediaPath, req.ReplyTo, req.Mentions)
-		fmt.Println("Message sent", success, message)
-		// Set response headers
-		w.Header().Set("Content-Type", "application/json")
-
-		// Set appropriate status code
-		if !success {
-			w.WriteHeader(http.StatusInternalServerError)
-		}
-
-		// Send response
-		json.NewEncoder(w).Encode(SendMessageResponse{
-			Success: success,
-			Message: message,
-		})
+		appLog.Infof("Send to %s: success=%t %s", req.Recipient, success, message)
+		writeResult(w, success, message)
 	})
 
 	// Reage a uma mensagem gravada em messages.db; emoji vazio tira a reação.
-	http.HandleFunc("/api/react", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/react", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			ChatJID   string `json:"chat_jid"`
 			MessageID string `json:"message_id"`
 			Emoji     string `json:"emoji"`
 		}
-		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&req) != nil || req.ChatJID == "" || req.MessageID == "" {
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.ChatJID == "" || req.MessageID == "" {
 			http.Error(w, "POST with chat_jid and message_id is required", http.StatusBadRequest)
 			return
 		}
@@ -166,10 +173,7 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 			writeResult(w, false, fmt.Sprintf("message not found: %s", req.MessageID))
 			return
 		}
-		chat, err := types.ParseJID(req.ChatJID)
-		if err == nil && chat.User == "" {
-			err = errors.New("missing user")
-		}
+		chat, err := parseJIDParam(req.ChatJID, false)
 		if err != nil {
 			writeResult(w, false, fmt.Sprintf("invalid chat_jid: %v", err))
 			return
@@ -183,18 +187,15 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 	})
 
 	// Marca como lidas as mensagens recebidas ainda não lidas do chat (os outros veem o tique azul).
-	http.HandleFunc("/api/mark_read", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/mark_read", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			ChatJID string `json:"chat_jid"`
 		}
-		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&req) != nil || req.ChatJID == "" {
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.ChatJID == "" {
 			http.Error(w, "POST with chat_jid is required", http.StatusBadRequest)
 			return
 		}
-		chat, err := types.ParseJID(req.ChatJID)
-		if err == nil && chat.User == "" {
-			err = errors.New("missing user")
-		}
+		chat, err := parseJIDParam(req.ChatJID, false)
 		if err != nil {
 			writeResult(w, false, fmt.Sprintf("invalid chat_jid: %v", err))
 			return
@@ -253,19 +254,16 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 	})
 
 	// Adiciona pessoas a um grupo; só funciona se o dono da sessão for admin do grupo.
-	http.HandleFunc("/api/group_add", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/group_add", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			GroupJID     string   `json:"group_jid"`
 			Participants []string `json:"participants"`
 		}
-		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&req) != nil || req.GroupJID == "" || len(req.Participants) == 0 {
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.GroupJID == "" || len(req.Participants) == 0 {
 			http.Error(w, "POST with group_jid and participants is required", http.StatusBadRequest)
 			return
 		}
-		group, err := types.ParseJID(req.GroupJID)
-		if err == nil && group.Server != types.GroupServer {
-			err = errors.New("not a group JID")
-		}
+		group, err := parseJIDParam(req.GroupJID, true)
 		if err != nil {
 			writeResult(w, false, fmt.Sprintf("invalid group_jid: %v", err))
 			return
@@ -299,14 +297,14 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 	})
 
 	// Cria uma enquete nativa; selectable_count 0 libera várias respostas, 1 deixa uma só.
-	http.HandleFunc("/api/poll", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/poll", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			ChatJID         string   `json:"chat_jid"`
 			Question        string   `json:"question"`
 			Options         []string `json:"options"`
 			SelectableCount int      `json:"selectable_count"`
 		}
-		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&req) != nil || req.ChatJID == "" || req.Question == "" || len(req.Options) < 2 || len(req.Options) > 12 {
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.ChatJID == "" || req.Question == "" || len(req.Options) < 2 || len(req.Options) > 12 {
 			http.Error(w, "POST with chat_jid, question and 2 to 12 options is required", http.StatusBadRequest)
 			return
 		}
@@ -330,12 +328,12 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 	})
 
 	// Votos de uma enquete enviada pela ponte (a última do chat se poll_id vier vazio) e, em grupo, quem ainda não votou.
-	http.HandleFunc("/api/poll_votes", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/poll_votes", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			ChatJID string `json:"chat_jid"`
 			PollID  string `json:"poll_id"`
 		}
-		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&req) != nil || (req.ChatJID == "" && req.PollID == "") {
+		if json.NewDecoder(r.Body).Decode(&req) != nil || (req.ChatJID == "" && req.PollID == "") {
 			http.Error(w, "POST with chat_jid or poll_id is required", http.StatusBadRequest)
 			return
 		}
@@ -345,15 +343,6 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		if err != nil {
 			writeResult(w, false, "no poll sent by the bridge was found")
 			return
-		}
-		nomeDe := func(jid types.JID) string {
-			if c, err := client.Store.Contacts.GetContact(context.Background(), jid); err == nil {
-				if c.FullName != "" {
-					return c.FullName
-				}
-				return c.PushName
-			}
-			return ""
 		}
 		rows, err := messageStore.db.Query("SELECT voter, voter_alt, options FROM poll_votes WHERE poll_id = ? ORDER BY voted_at", pollID)
 		if err != nil {
@@ -379,7 +368,7 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 			if alt != "" {
 				numero = alt
 			}
-			nome := nomeDe(types.JID{User: numero, Server: types.DefaultUserServer})
+			nome := contactName(client, types.JID{User: numero, Server: types.DefaultUserServer})
 			if opts == "null" {
 				opts = "(tirou o voto)"
 			}
@@ -397,7 +386,7 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 					if !p.PhoneNumber.IsEmpty() {
 						jid = p.PhoneNumber
 					}
-					faltam = append(faltam, fmt.Sprintf("%s (%s)", nomeDe(jid), jid.User))
+					faltam = append(faltam, fmt.Sprintf("%s (%s)", contactName(client, jid), jid.User))
 				}
 				saida += fmt.Sprintf("\n\nnot voted yet: %d\n%s", len(faltam), strings.Join(faltam, "\n"))
 			}
@@ -406,18 +395,15 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 	})
 
 	// Lista os membros de um grupo, um por linha, com o nome da agenda quando houver.
-	http.HandleFunc("/api/group_info", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/group_info", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			GroupJID string `json:"group_jid"`
 		}
-		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&req) != nil || req.GroupJID == "" {
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.GroupJID == "" {
 			http.Error(w, "POST with group_jid is required", http.StatusBadRequest)
 			return
 		}
-		group, err := types.ParseJID(req.GroupJID)
-		if err == nil && group.Server != types.GroupServer {
-			err = errors.New("not a group JID")
-		}
+		group, err := parseJIDParam(req.GroupJID, true)
 		if err != nil {
 			writeResult(w, false, fmt.Sprintf("invalid group_jid: %v", err))
 			return
@@ -433,20 +419,13 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 			if !p.PhoneNumber.IsEmpty() {
 				jid = p.PhoneNumber
 			}
-			nome := ""
-			if c, err := client.Store.Contacts.GetContact(context.Background(), jid); err == nil {
-				nome = c.FullName
-				if nome == "" {
-					nome = c.PushName
-				}
-			}
-			linhas = append(linhas, fmt.Sprintf("%s (%s)", nome, jid.User))
+			linhas = append(linhas, fmt.Sprintf("%s (%s)", contactName(client, jid), jid.User))
 		}
 		writeResult(w, true, fmt.Sprintf("%s: %d participant(s)\n%s", info.Name, len(linhas), strings.Join(linhas, "\n")))
 	})
 
 	// Estado da conexão, para o MCP e o LaunchAgent saberem se a ponte está de pé e logada.
-	http.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]bool{
 			"connected": client.IsConnected(),
@@ -455,13 +434,7 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 	})
 
 	// Handler for downloading media
-	http.HandleFunc("/api/download", func(w http.ResponseWriter, r *http.Request) {
-		// Only allow POST requests
-		if r.Method != http.MethodPost {
-			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-
+	mux.HandleFunc("POST /api/download", func(w http.ResponseWriter, r *http.Request) {
 		// Parse the request body
 		var req DownloadMediaRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -509,12 +482,12 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 	})
 
 	// Tudo exige o token, menos o health (que não expõe nem envia nada).
-	protegido := requireToken(token, http.DefaultServeMux.ServeHTTP)
+	protegido := requireToken(token, mux.ServeHTTP)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Os pedidos são JSON pequenos (mídia vai por caminho de arquivo); 1 MiB sobra.
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		if r.URL.Path == "/api/health" {
-			http.DefaultServeMux.ServeHTTP(w, r)
+			mux.ServeHTTP(w, r)
 			return
 		}
 		protegido(w, r)

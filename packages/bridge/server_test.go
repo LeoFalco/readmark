@@ -52,4 +52,49 @@ func TestStartRESTServer(t *testing.T) {
 	if !strings.Contains(string(body), "Invalid request format") {
 		t.Errorf("oversized body was decoded: %d %s", resp.StatusCode, body)
 	}
+
+	// O token vem antes do método: sem ele, qualquer rota protegida responde 401.
+	status := func(method, path, tok string) int {
+		t.Helper()
+		req, _ := http.NewRequest(method, fmt.Sprintf("http://127.0.0.1:%d%s", port, path), nil)
+		if tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	for _, c := range []struct {
+		method, path, tok string
+		want              int
+	}{
+		{"POST", "/api/send", "", http.StatusUnauthorized},
+		{"GET", "/api/send", "", http.StatusUnauthorized},
+		{"GET", "/api/send", string(token), http.StatusMethodNotAllowed},
+		{"GET", "/api/nao-existe", string(token), http.StatusNotFound},
+	} {
+		if got := status(c.method, c.path, c.tok); got != c.want {
+			t.Errorf("%s %s (token=%t): %d, want %d", c.method, c.path, c.tok != "", got, c.want)
+		}
+	}
+}
+
+func TestParseJIDParam(t *testing.T) {
+	for _, c := range []struct {
+		in    string
+		group bool
+		ok    bool
+	}{
+		{"5511999@s.whatsapp.net", false, true},
+		{"123-456@g.us", true, true},
+		{"5511999@s.whatsapp.net", true, false},
+		{"@s.whatsapp.net", false, false},
+	} {
+		if _, err := parseJIDParam(c.in, c.group); (err == nil) != c.ok {
+			t.Errorf("parseJIDParam(%q, %t) err = %v, want ok=%t", c.in, c.group, err, c.ok)
+		}
+	}
 }

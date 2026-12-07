@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 
 	"go.mau.fi/whatsmeow"
@@ -104,7 +105,7 @@ func storePollVote(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
 		logger.Warnf("Failed to store poll vote: %v", err)
 		return
 	}
-	fmt.Printf("[%s] poll vote %s by %s: %s\n", msg.Info.Timestamp.Format("2006-01-02 15:04:05"), pollID, msg.Info.Sender.User, chosen)
+	appLog.Infof("[%s] poll vote %s by %s: %s", msg.Info.Timestamp.Format("2006-01-02 15:04:05"), pollID, msg.Info.Sender.User, chosen)
 }
 
 // Handle regular incoming messages with media support
@@ -167,14 +168,17 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
 
 		// Log based on message type
 		if mediaType != "" {
-			fmt.Printf("[%s] %s %s: [%s: %s] %d chars\n", timestamp, direction, sender, mediaType, filename, len(content))
+			appLog.Infof("[%s] %s %s: [%s: %s] %d chars", timestamp, direction, sender, mediaType, filename, len(content))
 		} else if content != "" {
-			fmt.Printf("[%s] %s %s: %d chars\n", timestamp, direction, sender, len(content))
+			appLog.Infof("[%s] %s %s: %d chars", timestamp, direction, sender, len(content))
 		}
 	}
 }
 
 // GetChatName determines the appropriate name for a chat based on JID and other info
+// groupInfoTried marca os grupos cujo nome já foi pedido à rede nesta execução.
+var groupInfoTried sync.Map
+
 func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types.JID, chatJID string, conversation *waHistorySync.Conversation, sender string, logger waLog.Logger) string {
 	// First, check if chat already exists in database with a name
 	var existingName string
@@ -182,7 +186,7 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
 	// Nomes de fallback (número ou "Group <id>") não são reaproveitados, para que o nome real entre quando aparecer.
 	if err == nil && existingName != "" && existingName != jid.User && existingName != sender && existingName != "Group "+jid.User {
 		// Chat exists with a name, use that
-		logger.Infof("Using existing chat name for %s: %s", chatJID, existingName)
+		logger.Debugf("Using existing chat name for %s: %s", chatJID, existingName)
 		return existingName
 	}
 
@@ -191,28 +195,29 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
 
 	if jid.Server == "g.us" {
 		// This is a group chat
-		logger.Infof("Getting name for group: %s", chatJID)
+		logger.Debugf("Getting name for group: %s", chatJID)
 
 		// Use conversation data if provided (from history sync)
 		if name = conversation.GetDisplayName(); name == "" {
 			name = conversation.GetName()
 		}
 
-		// If we didn't get a name, try group info
-		if name == "" {
+		// Uma consulta à rede por grupo e por execução: um grupo que ficou com o nome de
+		// reserva não refaz a consulta a cada mensagem, e o events.GroupInfo traz renomeações.
+		if _, tried := groupInfoTried.LoadOrStore(chatJID, true); name == "" && !tried {
 			groupInfo, err := client.GetGroupInfo(context.Background(), jid)
 			if err == nil && groupInfo.Name != "" {
 				name = groupInfo.Name
-			} else {
-				// Fallback name for groups
-				name = fmt.Sprintf("Group %s", jid.User)
 			}
 		}
+		if name == "" {
+			name = fmt.Sprintf("Group %s", jid.User)
+		}
 
-		logger.Infof("Using group name: %s", name)
+		logger.Debugf("Using group name: %s", name)
 	} else {
 		// This is an individual contact
-		logger.Infof("Getting name for contact: %s", chatJID)
+		logger.Debugf("Getting name for contact: %s", chatJID)
 
 		// Just use contact info (full name)
 		contact, err := client.Store.Contacts.GetContact(context.Background(), jid)
@@ -226,7 +231,7 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
 			name = jid.User
 		}
 
-		logger.Infof("Using contact name: %s", name)
+		logger.Debugf("Using contact name: %s", name)
 	}
 
 	return name
@@ -234,7 +239,7 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
 
 // Handle history sync events
 func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, historySync *events.HistorySync, logger waLog.Logger) {
-	fmt.Printf("Received history sync event with %d conversations\n", len(historySync.Data.Conversations))
+	logger.Infof("Received history sync event with %d conversations", len(historySync.Data.Conversations))
 
 	syncedCount := 0
 	for _, conversation := range historySync.Data.Conversations {
@@ -258,8 +263,8 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
 		// Process messages
 		messages := conversation.Messages
 		if len(messages) > 0 {
-			// Horário do chat é o da mensagem mais recente com horário; antes valia só a primeira da
-			// lista, e uma primeira sem horário descartava a conversa inteira.
+			// O horário do chat é o da mensagem mais recente que tem horário. A ordem da lista não é
+			// garantida, e uma mensagem sem horário não pode descartar a conversa inteira.
 			var latest uint64
 			for _, msg := range messages {
 				if msg != nil && msg.Message != nil {
@@ -367,5 +372,5 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
 		}
 	}
 
-	fmt.Printf("History sync complete. Stored %d messages.\n", syncedCount)
+	logger.Infof("History sync complete. Stored %d messages.", syncedCount)
 }

@@ -215,7 +215,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 					return false, fmt.Sprintf("Failed to analyze Ogg Opus file: %v", err)
 				}
 			} else {
-				fmt.Printf("Not an Ogg Opus file: %s\n", mimeType)
+				appLog.Warnf("Not an Ogg Opus file: %s", mimeType)
 			}
 
 			msg.AudioMessage = &waE2E.AudioMessage{

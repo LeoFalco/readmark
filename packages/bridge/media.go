@@ -126,7 +126,7 @@ func downloadMedia(ctx context.Context, client *whatsmeow.Client, messageStore *
 		return false, "", "", "", errors.New("incomplete media information for download")
 	}
 
-	fmt.Printf("Attempting to download media for message %s in chat %s...\n", messageID, chatJID)
+	appLog.Infof("Downloading media for message %s in chat %s", messageID, chatJID)
 
 	// Extract direct path from URL
 	directPath := extractDirectPathFromURL(url)
@@ -162,7 +162,7 @@ func downloadMedia(ctx context.Context, client *whatsmeow.Client, messageStore *
 		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith404) ||
 		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith410) {
 		// URL do CDN expirou: pede ao celular que reenvie a mídia e baixa pelo novo caminho.
-		fmt.Printf("Media URL expired for %s (%v), requesting media retry from phone...\n", messageID, err)
+		appLog.Infof("Media URL expired for %s (%v), requesting media retry from phone", messageID, err)
 		mediaData, err = retryMediaDownload(ctx, client, messageStore, downloader, messageID, chatJID)
 	}
 	if err != nil {
@@ -174,7 +174,7 @@ func downloadMedia(ctx context.Context, client *whatsmeow.Client, messageStore *
 		return false, "", "", "", fmt.Errorf("failed to save media file: %w", err)
 	}
 
-	fmt.Printf("Successfully downloaded %s media to %s (%d bytes)\n", mediaType, absPath, len(mediaData))
+	appLog.Infof("Downloaded %s media to %s (%d bytes)", mediaType, absPath, len(mediaData))
 	return true, mediaType, filename, absPath, nil
 }
 
@@ -252,7 +252,7 @@ func retryMediaDownload(ctx context.Context, client *whatsmeow.Client, messageSt
 	// A coluna url guarda só o caminho útil: extractDirectPathFromURL recupera o direct path dela.
 	newURL := "https://mmg.whatsapp.net" + retryData.GetDirectPath()
 	if _, err := messageStore.db.Exec("UPDATE messages SET url = ? WHERE id = ? AND chat_jid = ?", newURL, messageID, chatJID); err != nil {
-		fmt.Printf("Failed to store new media path for %s: %v\n", messageID, err)
+		appLog.Warnf("Failed to store new media path for %s: %v", messageID, err)
 	}
 	downloader.URL = newURL
 	downloader.DirectPath = retryData.GetDirectPath()
