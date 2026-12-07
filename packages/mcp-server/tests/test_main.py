@@ -15,6 +15,7 @@ def test_registers_every_tool() -> None:
         "get_contact_chats", "get_last_interaction", "get_message_context", "send_message", "send_file",
         "send_audio_message", "download_media", "transcribe_audio", "list_unread_chats", "mark_chat_read",
         "send_reaction", "add_group_participants", "send_poll", "get_poll_votes", "get_group_participants",
+        "check_whatsapp_numbers",
     }
 
 
@@ -59,8 +60,9 @@ def test_bridge_tools(fake_bridge: FakeBridge) -> None:
     assert main.send_poll(FAMILY, "Lunch?", ["yes", "no"]) == ok
     assert main.get_poll_votes(FAMILY) == ok
     assert main.get_group_participants(FAMILY) == ok
+    assert main.check_whatsapp_numbers(["5511"]) == ok
     assert [p["url"].rsplit("/", 1)[1] for p in fake_bridge.posts] == [
-        "mark_read", "react", "group_add", "poll", "poll_votes", "group_info",
+        "mark_read", "react", "group_add", "poll", "poll_votes", "group_info", "check_numbers",
     ]
 
 

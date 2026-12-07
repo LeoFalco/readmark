@@ -63,6 +63,10 @@ def get_group_participants(group_jid: str) -> Tuple[bool, str]:
     return bridge_post("group_info", {"group_jid": group_jid})
 
 
+def check_whatsapp_numbers(phones: List[str]) -> Tuple[bool, str]:
+    return bridge_post("check_numbers", {"phones": phones})
+
+
 def bridge_health() -> Tuple[bool, str]:
     """(ok, reason): the bridge responds and is connected to WhatsApp."""
     try:

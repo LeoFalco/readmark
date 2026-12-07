@@ -11,6 +11,7 @@ from bridge import (
     send_poll as whatsapp_send_poll,
     get_poll_votes as whatsapp_get_poll_votes,
     get_group_participants as whatsapp_get_group_participants,
+    check_whatsapp_numbers as whatsapp_check_whatsapp_numbers,
     send_audio_message as whatsapp_audio_voice_message,
 )
 from config import BRIDGE_DIR
@@ -367,6 +368,20 @@ def get_group_participants(group_jid: str) -> Dict[str, Any]:
         group_jid: The group JID (ends with @g.us, from list_chats)
     """
     success, status_message = whatsapp_get_group_participants(group_jid)
+    return {"success": success, "message": status_message}
+
+@mcp.tool()
+def check_whatsapp_numbers(phones: List[str]) -> Dict[str, Any]:
+    """Check whether phone numbers are on WhatsApp, one line per number.
+
+    A registered number comes with the JID WhatsApp resolved for it, which can differ from the number
+    given (for example a Brazilian mobile with or without the ninth digit); send to that JID. Business
+    accounts also show their verified name.
+
+    Args:
+        phones: Phone numbers with the country code, e.g. ["5511999990000"]
+    """
+    success, status_message = whatsapp_check_whatsapp_numbers(phones)
     return {"success": success, "message": status_message}
 
 if __name__ == "__main__":
