@@ -87,6 +87,10 @@ claude mcp add whatsapp -- uv --directory /path/to/whatsapp-mcp/packages/mcp-ser
 
 Use the output of `which uv` for `command` and the absolute path of your clone in `args`. Then restart the client.
 
+### Updating
+
+On macOS and Linux, `.agents/skills/update-bridge/scripts/update-bridge.sh` pulls `main`, rebuilds the bridge, restarts it in the background and waits until it is connected. Coding agents pick it up as the `update-bridge` skill. Reconnect the MCP server afterwards if its code changed.
+
 ### Windows
 
 `go-sqlite3` needs CGO, which is off by default on Windows. Install a C compiler (for example via [MSYS2](https://www.msys2.org/), adding `ucrt64\bin` to `PATH`), then:
