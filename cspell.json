@@ -16,6 +16,7 @@
   "words": [
     "bitrate",
     "claude",
+    "compileall",
     "crand",
     "Debugf",
     "esac",
@@ -27,6 +28,7 @@
     "jids",
     "lharries",
     "libopus",
+    "lineterm",
     "logf",
     "mattn",
     "MSYS",
@@ -40,9 +42,11 @@
     "sqlite",
     "sqlstore",
     "timespec",
+    "tofile",
     "ucrt",
     "venv",
     "Warnf",
+    "warpdotdev",
     "webp",
     "whatsapp",
     "whatsmeow"

@@ -2,7 +2,8 @@
   "name": "whatsapp-mcp",
   "private": true,
   "scripts": {
-    "spell": "cspell lint --dot --no-progress \"**\" \"!.git/**\""
+    "spell": "cspell lint --dot --no-progress \"**\" \"!.git/**\"",
+    "preflight": "npm run spell && (cd whatsapp-bridge && go vet ./... && go test ./...) && python3 -m compileall -q whatsapp-mcp-server/main.py whatsapp-mcp-server/whatsapp.py whatsapp-mcp-server/audio.py"
   },
   "devDependencies": {
     "@cspell/dict-pt-br": "^2.4.4",
