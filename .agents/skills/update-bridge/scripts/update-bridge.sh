@@ -47,7 +47,7 @@ done
 mv -f "$BRIDGE/whatsapp-bridge.new" "$BRIDGE/whatsapp-bridge"
 mkdir -p "$BRIDGE/logs"
 log="$BRIDGE/logs/stdout.log"
-offset=$(($(wc -c <"$log" 2>/dev/null || echo 0) + 1))
+offset=$(($( [ -f "$log" ] && wc -c <"$log" || echo 0) + 1))
 # The bridge must start from its own folder; nohup and the subshell detach it from this shell.
 bridge_pid=$(cd "$BRIDGE" && { nohup ./whatsapp-bridge >>"$log" 2>&1 </dev/null & echo $!; })
 
