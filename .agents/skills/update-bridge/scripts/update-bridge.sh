@@ -19,7 +19,10 @@ branch=$(git branch --show-current)
 git diff --quiet HEAD -- || fail "the checkout has uncommitted changes"
 
 old=$(git rev-parse HEAD)
-git pull --quiet --ff-only origin main || fail "git pull --ff-only failed"
+# Fetch into the remote-tracking ref and merge that ref, not FETCH_HEAD: a fetch running at the same
+# time (an editor's auto-fetch) can leave several heads in FETCH_HEAD and make git pull refuse.
+git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main || fail "git fetch failed"
+git merge --quiet --ff-only refs/remotes/origin/main || fail "main cannot fast-forward to origin/main"
 new=$(git rev-parse HEAD)
 
 # Build next to the running binary first, so a broken build leaves the bridge untouched.
