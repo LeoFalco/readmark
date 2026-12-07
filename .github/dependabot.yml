@@ -22,3 +22,12 @@ updates:
       go:
         applies-to: security-updates
         patterns: ["*"]
+
+  # The workflow pins actions by commit SHA, so these updates are the only way the pins move.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

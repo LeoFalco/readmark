@@ -30,6 +30,7 @@
     "gcmutil",
     "github",
     "gomod",
+    "govulncheck",
     "hkdfutil",
     "honnef",
     "httpx",
