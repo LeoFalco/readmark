@@ -120,11 +120,11 @@ func TestStartRESTServer(t *testing.T) {
 func TestWriteFileAtomic(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "a.jpg")
-	if err := writeFileAtomic(path, []byte("conteudo")); err != nil {
+	if err := writeFileAtomic(path, []byte("conteúdo")); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(path)
-	if err != nil || string(got) != "conteudo" {
+	if err != nil || string(got) != "conteúdo" {
 		t.Fatalf("got %q, %v", got, err)
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
