@@ -64,7 +64,7 @@ type MessageStore struct {
 // Initialize message store
 func NewMessageStore() (*MessageStore, error) {
 	// Create directory for database if it doesn't exist
-	if err := os.MkdirAll("store", 0755); err != nil {
+	if err := os.MkdirAll("store", 0700); err != nil {
 		return nil, fmt.Errorf("failed to create store directory: %v", err)
 	}
 
@@ -298,6 +298,50 @@ func buildContextInfo(client *whatsmeow.Client, messageStore *MessageStore, repl
 	return info, nil
 }
 
+// Maior arquivo que o WhatsApp aceita (documentos); também impede ler /dev/zero até estourar a memória.
+const maxMediaSize = 2 << 30
+
+// readMediaFile lê um arquivo para envio. O caminho vem do modelo, que pode ter sido induzido por uma
+// mensagem recebida: recusa os arquivos da raiz de store/ (chaves da sessão, token, bancos) e qualquer caminho com
+// componente oculto (~/.ssh, ~/.aws, .env), resolvendo links simbólicos antes de checar.
+func readMediaFile(path string) ([]byte, error) {
+	real, err := resolvePath(path)
+	if err != nil {
+		return nil, err
+	}
+	if store, err := resolvePath("store"); err == nil {
+		// Bancos e token ficam na raiz de store/; as mídias baixadas, em subpastas, podem ser reenviadas.
+		if rel, err := filepath.Rel(store, real); err == nil && filepath.IsLocal(rel) && filepath.Dir(rel) == "." {
+			return nil, errors.New("bridge database and token files cannot be sent")
+		}
+	}
+	for _, part := range strings.Split(real, string(filepath.Separator)) {
+		if strings.HasPrefix(part, ".") {
+			return nil, fmt.Errorf("hidden path component %q cannot be sent", part)
+		}
+	}
+	info, err := os.Stat(real)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("not a regular file")
+	}
+	if info.Size() > maxMediaSize {
+		return nil, fmt.Errorf("file too large: %d bytes", info.Size())
+	}
+	return os.ReadFile(real)
+}
+
+// resolvePath devolve o caminho absoluto sem links simbólicos (no macOS, /var aponta para /private/var).
+func resolvePath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
+}
+
 // Function to send a WhatsApp message
 func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, recipient string, message string, mediaPath string, replyTo string, mentions []string) (bool, string) {
 	if !client.IsConnected() {
@@ -313,8 +357,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 
 	// Check if we have media to send
 	if mediaPath != "" {
-		// Read media file
-		mediaData, err := os.ReadFile(mediaPath)
+		mediaData, err := readMediaFile(mediaPath)
 		if err != nil {
 			return false, fmt.Sprintf("Error reading media file: %v", err)
 		}
@@ -367,8 +410,6 @@ func sendWhatsAppMessage(client *whatsmeow.Client, messageStore *MessageStore, r
 		if err != nil {
 			return false, fmt.Sprintf("Error uploading media: %v", err)
 		}
-
-		fmt.Println("Media uploaded", resp)
 
 		// Create the appropriate message type based on media type
 		switch mediaType {
@@ -588,9 +629,9 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
 
 		// Log based on message type
 		if mediaType != "" {
-			fmt.Printf("[%s] %s %s: [%s: %s] %s\n", timestamp, direction, sender, mediaType, filename, content)
+			fmt.Printf("[%s] %s %s: [%s: %s] %d chars\n", timestamp, direction, sender, mediaType, filename, len(content))
 		} else if content != "" {
-			fmt.Printf("[%s] %s %s: %s\n", timestamp, direction, sender, content)
+			fmt.Printf("[%s] %s %s: %d chars\n", timestamp, direction, sender, len(content))
 		}
 	}
 }
@@ -708,7 +749,7 @@ func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, message
 	}
 
 	// Create directory for the chat if it doesn't exist
-	if err := os.MkdirAll(chatDir, 0755); err != nil {
+	if err := os.MkdirAll(chatDir, 0700); err != nil {
 		return false, "", "", "", fmt.Errorf("failed to create chat directory: %v", err)
 	}
 
@@ -777,7 +818,7 @@ func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, message
 	}
 
 	// Save the downloaded media to file
-	if err := os.WriteFile(localPath, mediaData, 0644); err != nil {
+	if err := os.WriteFile(localPath, mediaData, 0600); err != nil {
 		return false, "", "", "", fmt.Errorf("failed to save media file: %v", err)
 	}
 
@@ -896,7 +937,7 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 			return
 		}
 
-		fmt.Println("Received request to send message", req.Message, req.MediaPath)
+		fmt.Println("Received request to send message to", req.Recipient)
 
 		// Send the message
 		success, message := sendWhatsAppMessage(client, messageStore, req.Recipient, req.Message, req.MediaPath, req.ReplyTo, req.Mentions)
@@ -1304,9 +1345,13 @@ func main() {
 	dbLog := dateLogger{module: "Database", out: out}
 
 	// Create directory for database if it doesn't exist
-	if err := os.MkdirAll("store", 0755); err != nil {
+	if err := os.MkdirAll("store", 0700); err != nil {
 		logger.Errorf("Failed to create store directory: %v", err)
 		return
+	}
+	// O modo do MkdirAll só vale na criação; fecha instalações antigas (0755), que expunham chaves e mídias.
+	if err := os.Chmod("store", 0700); err != nil {
+		logger.Warnf("Failed to restrict store directory: %v", err)
 	}
 
 	container, err := sqlstore.New(context.Background(), "sqlite3", "file:store/whatsapp.db?_foreign_keys=on", dbLog)
