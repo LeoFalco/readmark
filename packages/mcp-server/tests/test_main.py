@@ -1,4 +1,5 @@
 import asyncio
+import sys
 from pathlib import Path
 from typing import Any, List, Optional
 
@@ -169,9 +170,11 @@ def test_run_stdio_passes_channel_capability(monkeypatch: pytest.MonkeyPatch) ->
         yield "read", "write"
 
     async def fake_run(read: Any, write: Any, options: Any) -> None:
-        seen.append((read, write, options.capabilities.experimental))
+        seen.append((read, write, options.capabilities.experimental, sys.stdout is sys.stderr))
 
     monkeypatch.setattr(main, "stdio_server", fake_stdio)
     monkeypatch.setattr(main.mcp._mcp_server, "run", fake_run)
+    before = sys.stdout
     asyncio.run(main.run_stdio())
-    assert seen == [("read", "write", {"claude/channel": {}})]
+    assert seen == [("read", "write", {"claude/channel": {}}, True)]
+    assert sys.stdout is before

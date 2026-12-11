@@ -15,6 +15,7 @@ def channel_notification(message: Message) -> SessionMessage:
     meta = {
         "chat_jid": message.chat_jid,
         "chat_name": message.chat_name or "",
+        "sender": message.sender,
         "sender_name": message.sender_name or "",
         "message_id": message.id,
         "timestamp": message.timestamp.isoformat(),

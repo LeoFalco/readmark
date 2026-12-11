@@ -230,6 +230,20 @@ class TestFetchNewMessages:
         _insert(messages_db, "n2", LID_CHAT, "123456789012345", "x", _now())
         assert messages.fetch_new_messages(None, cursor)[0][0].chat_name == LID_CHAT
 
+    def test_group_sender_lid_resolves_name(self, messages_db, session_db) -> None:
+        cursor = messages.start_cursor()
+        _insert(messages_db, "g9", FAMILY, "123456789012345", "hi", _now())
+        assert messages.fetch_new_messages([FAMILY], cursor)[0][0].sender_name == "Eve Shop"
+
+    def test_skips_deleted_messages(self, messages_db) -> None:
+        cursor = messages.start_cursor()
+        _insert(messages_db, "d1", ALICE, "5511999990001", "", _now())
+        conn = sqlite3.connect(messages_db)
+        conn.execute("UPDATE messages SET deleted_at = ? WHERE id = 'd1'", (_now(),))
+        conn.commit()
+        conn.close()
+        assert messages.fetch_new_messages([ALICE], cursor)[0] == []
+
     def test_skips_own_messages(self, messages_db) -> None:
         cursor = messages.start_cursor()
         _insert(messages_db, "n4", ALICE, "5511000000000", "mine", _now(), 1)

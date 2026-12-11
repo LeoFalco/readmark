@@ -53,7 +53,8 @@ def test_notification_shape() -> None:
                                              chat_jid=ALICE, id="x1", chat_name="Alice", sender_name="Alice"))
     root = n.message.root
     assert root.method == "notifications/claude/channel"
-    assert root.params == {"content": "oi", "meta": {"chat_jid": ALICE, "chat_name": "Alice", "sender_name": "Alice",
+    assert root.params == {"content": "oi", "meta": {"chat_jid": ALICE, "chat_name": "Alice", "sender": "5511999990001",
+                                                     "sender_name": "Alice",
                                                      "message_id": "x1", "timestamp": when.isoformat()}}
 
 

@@ -524,7 +524,8 @@ def fetch_new_messages(chat_jids: Optional[List[str]], cursor: str) -> Tuple[Lis
         sql = ("SELECT messages.rowid, messages.timestamp, messages.sender, messages.content, messages.chat_jid, "
                "messages.id, messages.media_type, chats.name, messages.edited_at IS NOT NULL, messages.deleted_at IS NOT NULL "
                "FROM messages LEFT JOIN chats ON messages.chat_jid = chats.jid "
-               "WHERE messages.rowid > ? AND messages.timestamp >= ? AND messages.is_from_me = 0")
+               "WHERE messages.rowid > ? AND messages.timestamp >= ? AND messages.is_from_me = 0 "
+               "AND messages.deleted_at IS NULL")
         params: List[Any] = [last_rowid, since]
         if chat_jids is not None:
             wanted = expand_jids(chat_jids)
@@ -543,11 +544,10 @@ def fetch_new_messages(chat_jids: Optional[List[str]], cursor: str) -> Tuple[Lis
         number = chat_jid.split('@')[0]
         if not chat_name or chat_name.isdigit() or chat_name == number:
             chat_name = contact_name(chat_jid) or chat_jid
-        sender_jid = f"{sender}@{'lid' if chat_jid.endswith('@lid') else 's.whatsapp.net'}"
         found.append(Message(
             timestamp=datetime.fromisoformat(timestamp), sender=sender, content=content, is_from_me=False,
             chat_jid=chat_jid, id=message_id, chat_name=chat_name, media_type=media_type, edited=edited,
-            deleted=deleted, sender_name=contact_name(sender_jid),
+            deleted=deleted, sender_name=contact_name(f"{sender}@lid") or contact_name(f"{sender}@s.whatsapp.net"),
         ))
         last_rowid = max(last_rowid, rowid)
     return found, f"{last_rowid}|{since}"
