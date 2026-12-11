@@ -133,3 +133,30 @@ def contact_name(jid: str) -> Optional[str]:
     finally:
         if conn:
             conn.close()
+
+
+def expand_jids(jids: List[str]) -> List[str]:
+    """Each person JID with its counterpart (phone JID <-> @lid); groups pass as they are."""
+    conn = None
+    try:
+        conn = sqlite3.connect(f"file:{SESSION_DB_PATH}?mode=ro", uri=True)
+        result: List[str] = []
+        for jid in jids:
+            user, _, server = jid.partition('@')
+            candidates = [jid]
+            if server == 'lid':
+                candidates += [f"{pn}@s.whatsapp.net" for (pn,) in
+                               conn.execute("SELECT pn FROM whatsmeow_lid_map WHERE lid = ?", (user,))]
+            elif server == 's.whatsapp.net':
+                candidates += [f"{lid}@lid" for (lid,) in
+                               conn.execute("SELECT lid FROM whatsmeow_lid_map WHERE pn = ?", (user,))]
+            for candidate in candidates:
+                if candidate not in result:
+                    result.append(candidate)
+        return result
+    except sqlite3.Error as e:
+        print(f"Database error while expanding JIDs: {e}")
+        return list(jids)
+    finally:
+        if conn:
+            conn.close()

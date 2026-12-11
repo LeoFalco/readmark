@@ -1,7 +1,7 @@
 import pytest
 
 import contacts
-from conftest import ALICE, BOB, LID_CHAT
+from conftest import ALICE, BOB, FAMILY, LID_CHAT
 from models import Contact
 
 
@@ -64,3 +64,22 @@ def test_broken_databases() -> None:
     assert contacts.search_contacts("a") == []
     assert contacts.search_address_book("a") == []
     assert contacts.get_sender_name("123") == "123"
+
+
+@pytest.mark.usefixtures("session_db")
+def test_expand_phone_to_lid() -> None:
+    assert contacts.expand_jids(["5511999990005@s.whatsapp.net"]) == ["5511999990005@s.whatsapp.net", LID_CHAT]
+
+
+@pytest.mark.usefixtures("session_db")
+def test_expand_lid_to_phone() -> None:
+    assert contacts.expand_jids([LID_CHAT]) == [LID_CHAT, "5511999990005@s.whatsapp.net"]
+
+
+@pytest.mark.usefixtures("session_db")
+def test_expand_without_mapping() -> None:
+    assert contacts.expand_jids([ALICE, FAMILY]) == [ALICE, FAMILY]
+
+
+def test_expand_missing_database() -> None:
+    assert contacts.expand_jids([ALICE]) == [ALICE]
