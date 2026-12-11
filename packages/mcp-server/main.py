@@ -32,6 +32,7 @@ from messages import (
     get_last_interaction as whatsapp_get_last_interaction,
     get_message_context as whatsapp_get_message_context,
     list_unread_chats as whatsapp_list_unread_chats,
+    wait_for_messages as whatsapp_wait_for_messages,
 )
 
 mcp = FastMCP("whatsapp", instructions=f"""WhatsApp bridge (a Go process that connects to WhatsApp and serves REST on 127.0.0.1:8080).
@@ -462,6 +463,23 @@ def request_chat_history(chat_jid: str, count: int = 50) -> Dict[str, Any]:
     """
     success, status_message = whatsapp_request_chat_history(chat_jid, count)
     return {"success": success, "message": status_message}
+
+@mcp.tool()
+def wait_for_messages(chat_jids: Optional[List[str]] = None, timeout_seconds: int = 50, cursor: Optional[str] = None) -> Dict[str, Any]:
+    """Block this session until an incoming message arrives or the time runs out.
+    Prefer `watch` running in the background (or `watch_chats` in Claude Code as a channel). Use this only in a
+    client without background runs, calling it again with the returned `cursor`. When a message arrives, draft
+    the reply and show it to the user, without sending it.
+
+    Args:
+        chat_jids: Only wait for messages from these chats; all chats when omitted
+        timeout_seconds: How long to wait before returning with timed_out true (default 50)
+        cursor: The cursor returned by the previous call; omit on the first call
+
+    Returns:
+        A dictionary with the new incoming messages, the cursor to resume from, and timed_out
+    """
+    return whatsapp_wait_for_messages(chat_jids, timeout_seconds, cursor)
 
 if __name__ == "__main__":
     mcp.run(transport='stdio')

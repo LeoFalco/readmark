@@ -19,7 +19,13 @@ def test_registers_every_tool() -> None:
         "check_whatsapp_numbers",
         "request_chat_history",
         "set_typing", "get_last_seen",
+        "wait_for_messages",
     }
+
+
+@pytest.mark.usefixtures("messages_db")
+def test_wait_for_messages_tool() -> None:
+    assert main.wait_for_messages([ALICE], timeout_seconds=0)["timed_out"] is True
 
 
 @pytest.mark.usefixtures("messages_db", "session_db")
