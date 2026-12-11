@@ -1,7 +1,7 @@
 from typing import List, Dict, Any, Literal, Optional
 import anyio
 import anyio.to_thread
-import mcp.server.stdio
+from mcp.server.stdio import stdio_server
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.lowlevel.server import InitializationOptions
 from channel import watcher
@@ -513,7 +513,7 @@ def initialization_options() -> InitializationOptions:
 
 async def run_stdio() -> None:
     # FastMCP.run_stdio_async does not accept experimental capabilities, so the transport is opened here.
-    async with mcp.server.stdio.stdio_server() as (read_stream, write_stream):
+    async with stdio_server() as (read_stream, write_stream):
         await mcp._mcp_server.run(read_stream, write_stream, initialization_options())
 
 if __name__ == "__main__":

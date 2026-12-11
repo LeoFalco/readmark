@@ -158,3 +158,20 @@ def test_transcribe_audio_failure(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_transcribe_audio_download_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(main, "whatsapp_download_media", lambda message_id, chat_jid: None)
     assert main.transcribe_audio("m1", ALICE) == {"success": False, "message": "Failed to download the audio"}
+
+
+def test_run_stdio_passes_channel_capability(monkeypatch: pytest.MonkeyPatch) -> None:
+    import contextlib
+    seen: List[Any] = []
+
+    @contextlib.asynccontextmanager
+    async def fake_stdio():
+        yield "read", "write"
+
+    async def fake_run(read: Any, write: Any, options: Any) -> None:
+        seen.append((read, write, options.capabilities.experimental))
+
+    monkeypatch.setattr(main, "stdio_server", fake_stdio)
+    monkeypatch.setattr(main.mcp._mcp_server, "run", fake_run)
+    asyncio.run(main.run_stdio())
+    assert seen == [("read", "write", {"claude/channel": {}})]
