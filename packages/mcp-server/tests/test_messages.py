@@ -1,4 +1,6 @@
+import itertools
 import sqlite3
+from datetime import datetime
 
 import pytest
 
@@ -179,3 +181,90 @@ def test_database_errors() -> None:
     assert messages.list_unread_chats() == []
     with pytest.raises(sqlite3.Error):
         messages.get_message_context("m1")
+
+
+def _now() -> str:
+    return datetime.now().astimezone().isoformat(sep=" ", timespec="seconds")
+
+
+def _insert(path: str, message_id: str, chat: str, sender: str, content: str, stamp: str, from_me: int = 0) -> None:
+    conn = sqlite3.connect(path)
+    conn.execute(
+        "INSERT INTO messages (id, chat_jid, sender, content, timestamp, is_from_me) VALUES (?, ?, ?, ?, ?, ?)",
+        (message_id, chat, sender, content, stamp, from_me),
+    )
+    conn.commit()
+    conn.close()
+
+
+def _fake_clock():
+    ticks = itertools.count()
+    return lambda: float(next(ticks))
+
+
+class TestFetchNewMessages:
+    def test_only_messages_after_cursor(self, messages_db) -> None:
+        cursor = messages.start_cursor()
+        _insert(messages_db, "n1", ALICE, "5511999990001", "new one", _now())
+        found, next_cursor = messages.fetch_new_messages([ALICE], cursor)
+        assert [m.id for m in found] == ["n1"]
+        assert messages.fetch_new_messages([ALICE], next_cursor)[0] == []
+
+    def test_reply_on_lid_counts_for_phone_chat(self, messages_db, session_db) -> None:
+        cursor = messages.start_cursor()
+        _insert(messages_db, "n2", LID_CHAT, "123456789012345", "via lid", _now())
+        found, _ = messages.fetch_new_messages(["5511999990005@s.whatsapp.net"], cursor)
+        assert [(m.id, m.chat_name, m.sender_name) for m in found] == [("n2", "Eve Shop", "Eve Shop")]
+
+    def test_digits_only_chat_name_is_ignored(self, messages_db, session_db) -> None:
+        conn = sqlite3.connect(messages_db)
+        conn.execute("UPDATE chats SET name = '5511000000000' WHERE jid = ?", (LID_CHAT,))
+        conn.commit()
+        conn.close()
+        cursor = messages.start_cursor()
+        _insert(messages_db, "n2", LID_CHAT, "123456789012345", "x", _now())
+        assert messages.fetch_new_messages(None, cursor)[0][0].chat_name == "Eve Shop"
+
+    def test_chat_name_falls_back_to_jid(self, messages_db) -> None:
+        cursor = messages.start_cursor()
+        _insert(messages_db, "n2", LID_CHAT, "123456789012345", "x", _now())
+        assert messages.fetch_new_messages(None, cursor)[0][0].chat_name == LID_CHAT
+
+    def test_skips_own_messages(self, messages_db) -> None:
+        cursor = messages.start_cursor()
+        _insert(messages_db, "n4", ALICE, "5511000000000", "mine", _now(), 1)
+        assert messages.fetch_new_messages([ALICE], cursor)[0] == []
+
+    def test_all_chats_when_none(self, messages_db) -> None:
+        cursor = messages.start_cursor()
+        _insert(messages_db, "n5", ALICE, "5511999990001", "a", _now())
+        _insert(messages_db, "n6", FAMILY, "5511999990003", "f", _now())
+        assert [m.chat_jid for m in messages.fetch_new_messages(None, cursor)[0]] == [ALICE, FAMILY]
+
+    def test_ignores_backfilled_history(self, messages_db) -> None:
+        cursor = messages.start_cursor()
+        _insert(messages_db, "old", ALICE, "5511999990001", "history", ts(9))
+        assert messages.fetch_new_messages([ALICE], cursor)[0] == []
+
+    def test_invalid_cursor(self) -> None:
+        with pytest.raises(ValueError, match="Invalid cursor"):
+            messages.fetch_new_messages(None, "abc")
+
+    def test_missing_database(self) -> None:
+        cursor = "5|2024-05-01 10:00:00+00:00"
+        assert messages.fetch_new_messages(None, cursor) == ([], cursor)
+        assert messages.start_cursor().startswith("0|")
+
+
+class TestWaitForMessages:
+    def test_returns_when_message_arrives(self, messages_db) -> None:
+        def insert_on_sleep(seconds: float) -> None:
+            _insert(messages_db, "n3", ALICE, "5511999990001", "late", _now())
+
+        result = messages.wait_for_messages([ALICE], timeout_seconds=5, sleep=insert_on_sleep, clock=_fake_clock())
+        assert [m["id"] for m in result["messages"]] == ["n3"] and result["timed_out"] is False
+        assert isinstance(result["messages"][0]["timestamp"], str)
+
+    def test_times_out(self, messages_db) -> None:
+        result = messages.wait_for_messages([ALICE], timeout_seconds=3, sleep=lambda s: None, clock=_fake_clock())
+        assert result["messages"] == [] and result["timed_out"] is True and result["cursor"]

@@ -16,6 +16,7 @@ class Message:
     media_type: Optional[str] = None
     edited: bool = False
     deleted: bool = False
+    sender_name: Optional[str] = None
 
     def __post_init__(self):
         # SQLite returns 0/1; the MCP client should receive true/false.

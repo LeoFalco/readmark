@@ -1,10 +1,12 @@
 """Message and chat reads from the bridge SQLite database, which work with the bridge stopped."""
 import sqlite3
-from datetime import datetime
-from typing import Any, Dict, List, Optional
+import time
+from dataclasses import asdict
+from datetime import datetime, timedelta
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from config import MESSAGES_DB_PATH
-from contacts import contact_name
+from contacts import contact_name, expand_jids
 from formatting import format_message, format_messages_list
 from models import Chat, Message, MessageContext
 
@@ -486,3 +488,91 @@ def list_unread_chats(limit: int = 20) -> List[Dict[str, Any]]:
     finally:
         if conn:
             conn.close()
+
+
+def _timestamp_text(moment: datetime) -> str:
+    # Same format the bridge stores (local time with offset), otherwise the text comparison is wrong.
+    return moment.astimezone().isoformat(sep=' ', timespec='seconds')
+
+
+def start_cursor() -> str:
+    """Opaque cursor "<rowid>|<since>" that skips everything already in the database."""
+    conn = None
+    try:
+        conn = sqlite3.connect(f"file:{MESSAGES_DB_PATH}?mode=ro", uri=True)
+        last_rowid = conn.execute("SELECT COALESCE(MAX(rowid), 0) FROM messages").fetchone()[0]
+    except sqlite3.Error:
+        last_rowid = 0
+    finally:
+        if conn:
+            conn.close()
+    # 10 minutes back so a message sent just before the cursor but delivered after it is not lost.
+    return f"{last_rowid}|{_timestamp_text(datetime.now() - timedelta(minutes=10))}"
+
+
+def fetch_new_messages(chat_jids: Optional[List[str]], cursor: str) -> Tuple[List[Message], str]:
+    """Incoming messages after the cursor, optionally limited to chats (a person's phone/@lid pair counts as one)."""
+    try:
+        rowid_text, since = cursor.split('|', 1)
+        last_rowid = int(rowid_text)
+    except ValueError:
+        raise ValueError(f"Invalid cursor: {cursor}")
+
+    conn = None
+    try:
+        conn = sqlite3.connect(f"file:{MESSAGES_DB_PATH}?mode=ro", uri=True)
+        sql = ("SELECT messages.rowid, messages.timestamp, messages.sender, messages.content, messages.chat_jid, "
+               "messages.id, messages.media_type, chats.name, messages.edited_at IS NOT NULL, messages.deleted_at IS NOT NULL "
+               "FROM messages LEFT JOIN chats ON messages.chat_jid = chats.jid "
+               "WHERE messages.rowid > ? AND messages.timestamp >= ? AND messages.is_from_me = 0")
+        params: List[Any] = [last_rowid, since]
+        if chat_jids is not None:
+            wanted = expand_jids(chat_jids)
+            sql += f" AND messages.chat_jid IN ({','.join('?' * len(wanted))})"
+            params += wanted
+        rows = conn.execute(sql + " ORDER BY messages.rowid", params).fetchall()
+    except sqlite3.Error as e:
+        print(f"Database error: {e}")
+        return [], cursor
+    finally:
+        if conn:
+            conn.close()
+
+    found = []
+    for rowid, timestamp, sender, content, chat_jid, message_id, media_type, chat_name, edited, deleted in rows:
+        number = chat_jid.split('@')[0]
+        if not chat_name or chat_name.isdigit() or chat_name == number:
+            chat_name = contact_name(chat_jid) or chat_jid
+        sender_jid = f"{sender}@{'lid' if chat_jid.endswith('@lid') else 's.whatsapp.net'}"
+        found.append(Message(
+            timestamp=datetime.fromisoformat(timestamp), sender=sender, content=content, is_from_me=False,
+            chat_jid=chat_jid, id=message_id, chat_name=chat_name, media_type=media_type, edited=edited,
+            deleted=deleted, sender_name=contact_name(sender_jid),
+        ))
+        last_rowid = max(last_rowid, rowid)
+    return found, f"{last_rowid}|{since}"
+
+
+def wait_for_messages(
+    chat_jids: Optional[List[str]] = None,
+    timeout_seconds: float = 50,
+    cursor: Optional[str] = None,
+    poll_interval: float = 1.0,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> Dict[str, Any]:
+    """Poll until incoming messages arrive or the timeout passes; the returned cursor resumes from there."""
+    cursor = cursor or start_cursor()
+    deadline = clock() + timeout_seconds
+    while True:
+        found, cursor = fetch_new_messages(chat_jids, cursor)
+        if found:
+            break
+        if clock() >= deadline:
+            break
+        sleep(poll_interval)
+    return {
+        "messages": [{**asdict(m), "timestamp": m.timestamp.isoformat(sep=' ')} for m in found],
+        "cursor": cursor,
+        "timed_out": not found,
+    }
