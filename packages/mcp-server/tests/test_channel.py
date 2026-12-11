@@ -1,9 +1,10 @@
 import asyncio
 import sqlite3
 from datetime import datetime
-from typing import Any, List
+from typing import Any, Dict, List
 
 import pytest
+from mcp.types import JSONRPCNotification
 
 import channel
 from conftest import ALICE, FAMILY
@@ -39,8 +40,15 @@ def insert_incoming(db_path: str, chat_jid: str, content: str) -> None:
     conn.close()
 
 
+def params_of(session_message: Any) -> Dict[str, Any]:
+    root = session_message.message.root
+    assert isinstance(root, JSONRPCNotification)
+    assert root.params is not None
+    return root.params
+
+
 def contents(session: FakeSession) -> List[str]:
-    return [m.message.root.params["content"] for m in session.sent]
+    return [params_of(m)["content"] for m in session.sent]
 
 
 async def settle() -> None:
@@ -52,6 +60,7 @@ def test_notification_shape() -> None:
     n = channel.channel_notification(Message(timestamp=when, sender="5511999990001", content="oi", is_from_me=False,
                                              chat_jid=ALICE, id="x1", chat_name="Alice", sender_name="Alice"))
     root = n.message.root
+    assert isinstance(root, JSONRPCNotification)
     assert root.method == "notifications/claude/channel"
     assert root.params == {"content": "oi", "meta": {"chat_jid": ALICE, "chat_name": "Alice", "sender": "5511999990001",
                                                      "sender_name": "Alice",
@@ -61,7 +70,7 @@ def test_notification_shape() -> None:
 def test_notification_without_text_or_names() -> None:
     n = channel.channel_notification(Message(timestamp=datetime(2024, 5, 1), sender="1", content="", is_from_me=False,
                                              chat_jid=ALICE, id="x2", media_type="image"))
-    params = n.message.root.params
+    params = params_of(n)
     assert params["content"] == "[image]"
     assert params["meta"]["chat_name"] == "" and params["meta"]["sender_name"] == ""
 

@@ -4,7 +4,7 @@ import anyio
 import anyio.to_thread
 from mcp.server.stdio import stdio_server
 from mcp.server.fastmcp import Context, FastMCP
-from mcp.server.lowlevel.server import InitializationOptions
+from mcp.server.models import InitializationOptions
 from channel import watcher
 from audio import whisper_model
 from bridge import (
