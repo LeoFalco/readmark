@@ -16,6 +16,7 @@
   ],
   "words": [
     "bitrate",
+    "capsys",
     "claude",
     "compileall",
     "coverprofile",
@@ -54,6 +55,7 @@
     "pythonpath",
     "qrterminal",
     "quicktime",
+    "rewatch",
     "sqlite",
     "sqlstore",
     "staticcheck",
@@ -63,6 +65,7 @@
     "tofile",
     "toplevel",
     "ucrt",
+    "unwatch",
     "venv",
     "Vname",
     "Warnf",
