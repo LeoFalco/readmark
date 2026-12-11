@@ -117,6 +117,16 @@ Set `WHATSAPP_MCP_READ_ONLY=1` in the MCP server's environment to block sending,
 }
 ```
 
+### Waiting for replies
+
+To react to incoming messages, pick one path:
+
+- **Claude Code as a channel**: start it with `claude --dangerously-load-development-channels server:whatsapp`, then call `watch_chats` with the chats to follow. Each new incoming message of those chats arrives as a channel event. `unwatch_chats` stops it.
+- **Background watcher** (any client that can run a command in the background): `cd packages/mcp-server && uv run python watch.py --chat <jid>` prints one JSON line per new incoming message (omit `--chat` for all chats).
+- **`wait_for_messages`**: only for clients that cannot run anything in the background; call it in a loop, passing back the `cursor` it returns.
+
+The webhook below stays the way to feed external integrations, which have a single listener.
+
 ### Webhook for new messages
 
 Set `WHATSAPP_WEBHOOK_URL` in the bridge's environment to have it POST each new message as JSON, so an agent can react to it. Messages from history sync are not sent. Unset, nothing is sent.

@@ -19,13 +19,37 @@ def test_registers_every_tool() -> None:
         "check_whatsapp_numbers",
         "request_chat_history",
         "set_typing", "get_last_seen",
-        "wait_for_messages",
+        "wait_for_messages", "watch_chats", "unwatch_chats",
     }
 
 
 @pytest.mark.usefixtures("messages_db")
 def test_wait_for_messages_tool() -> None:
-    assert main.wait_for_messages([ALICE], timeout_seconds=0)["timed_out"] is True
+    assert asyncio.run(main.wait_for_messages([ALICE], timeout_seconds=0))["timed_out"] is True
+
+
+def test_watch_chats_rejects_empty() -> None:
+    assert asyncio.run(main.watch_chats([], None))["success"] is False  # type: ignore[arg-type]
+
+
+def test_watch_chats_and_unwatch(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: List[Any] = []
+
+    async def fake_watch(session: Any, chat_jids: List[str], interval: float = 1.0) -> None:
+        calls.append((session, chat_jids))
+
+    monkeypatch.setattr(main.watcher, "watch", fake_watch)
+    result = asyncio.run(main.watch_chats([ALICE], type("Ctx", (), {"session": "S"})()))  # type: ignore[arg-type]
+    assert result["success"] is True and result["watching"] == [ALICE] and calls == [("S", [ALICE])]
+    assert main.unwatch_chats() == {"success": True}
+
+
+def test_declares_channel_capability() -> None:
+    assert main.initialization_options().capabilities.experimental == {"claude/channel": {}}
+
+
+def test_instructions_explain_waiting() -> None:
+    assert "watch_chats" in (main.mcp.instructions or "") and "watch.py" in (main.mcp.instructions or "")
 
 
 @pytest.mark.usefixtures("messages_db", "session_db")

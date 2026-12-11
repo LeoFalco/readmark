@@ -10,6 +10,9 @@ WHATSAPP_API_BASE_URL = "http://localhost:8080/api"
 # Bridge path relative to this file, so the instructions stay correct if the repository is moved.
 BRIDGE_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'bridge'))
 
+# Server directory, for the instructions that tell how to run watch.py.
+SERVER_DIR = os.path.dirname(os.path.abspath(__file__))
+
 BRIDGE_DOWN = ("WhatsApp bridge is down (localhost:8080). Start it with "
                f"`cd {BRIDGE_DIR} && ./whatsapp-bridge`.")
 

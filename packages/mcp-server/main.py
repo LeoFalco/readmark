@@ -1,5 +1,10 @@
 from typing import List, Dict, Any, Literal, Optional
-from mcp.server.fastmcp import FastMCP
+import anyio
+import anyio.to_thread
+import mcp.server.stdio
+from mcp.server.fastmcp import Context, FastMCP
+from mcp.server.lowlevel.server import InitializationOptions
+from channel import watcher
 from audio import whisper_model
 from bridge import (
     send_message as whatsapp_send_message,
@@ -20,7 +25,7 @@ from bridge import (
     request_chat_history as whatsapp_request_chat_history,
     send_audio_message as whatsapp_audio_voice_message,
 )
-from config import BRIDGE_DIR
+from config import BRIDGE_DIR, SERVER_DIR
 from models import Chat, Contact, MessageContext
 from contacts import search_contacts as whatsapp_search_contacts
 from messages import (
@@ -43,7 +48,9 @@ Start: `cd {BRIDGE_DIR} && ./whatsapp-bridge`, in the background (run_in_backgro
 Stop: if it was started in this session, stop the background task (TaskStop); otherwise `pkill -f ./whatsapp-bridge`.
 Rebuild after changing the Go code: `cd {BRIDGE_DIR} && go build -o whatsapp-bridge .`
 
-"Failed to download media" with the bridge up is usually an expired URL: the bridge asks the phone to resend it; try again after a few seconds.""")
+"Failed to download media" with the bridge up is usually an expired URL: the bridge asks the phone to resend it; try again after a few seconds.
+
+Waiting for replies: in Claude Code started with --dangerously-load-development-channels server:whatsapp, call watch_chats with the chats to follow and new messages arrive as channel events. Otherwise prefer running `cd {SERVER_DIR} && uv run python watch.py --chat <jid>` in the background (Monitor or run_in_background): one JSON line per message. Only clients that cannot run anything in the background should call wait_for_messages, in a loop, passing back the cursor it returns. When a message arrives, draft a reply and show it to the user; send it only after the user approves.""")
 
 @mcp.tool()
 def search_contacts(query: str) -> List[Contact]:
@@ -465,7 +472,7 @@ def request_chat_history(chat_jid: str, count: int = 50) -> Dict[str, Any]:
     return {"success": success, "message": status_message}
 
 @mcp.tool()
-def wait_for_messages(chat_jids: Optional[List[str]] = None, timeout_seconds: int = 50, cursor: Optional[str] = None) -> Dict[str, Any]:
+async def wait_for_messages(chat_jids: Optional[List[str]] = None, timeout_seconds: int = 50, cursor: Optional[str] = None) -> Dict[str, Any]:
     """Block this session until an incoming message arrives or the time runs out.
     Prefer `watch` running in the background (or `watch_chats` in Claude Code as a channel). Use this only in a
     client without background runs, calling it again with the returned `cursor`. When a message arrives, draft
@@ -479,7 +486,35 @@ def wait_for_messages(chat_jids: Optional[List[str]] = None, timeout_seconds: in
     Returns:
         A dictionary with the new incoming messages, the cursor to resume from, and timed_out
     """
-    return whatsapp_wait_for_messages(chat_jids, timeout_seconds, cursor)
+    # Off the event loop, so a long wait does not freeze the channel watcher.
+    return await anyio.to_thread.run_sync(whatsapp_wait_for_messages, chat_jids, timeout_seconds, cursor)
+
+@mcp.tool()
+async def watch_chats(chat_jids: List[str], ctx: Context) -> Dict[str, Any]:
+    """Follow these chats: each new incoming message reaches Claude Code as a channel event. Replaces any earlier watch.
+
+    Args:
+        chat_jids: The JIDs of the chats to follow (from list_chats)
+    """
+    if not chat_jids:
+        return {"success": False, "message": "chat_jids must not be empty"}
+    await watcher.watch(ctx.session, chat_jids)
+    return {"success": True, "watching": chat_jids,
+            "note": "Events only reach Claude Code started with --dangerously-load-development-channels server:whatsapp; otherwise run watch.py in the background or use wait_for_messages."}
+
+@mcp.tool()
+def unwatch_chats() -> Dict[str, Any]:
+    """Stop following the chats set with watch_chats."""
+    watcher.unwatch()
+    return {"success": True}
+
+def initialization_options() -> InitializationOptions:
+    return mcp._mcp_server.create_initialization_options(experimental_capabilities={"claude/channel": {}})
+
+async def run_stdio() -> None:
+    # FastMCP.run_stdio_async does not accept experimental capabilities, so the transport is opened here.
+    async with mcp.server.stdio.stdio_server() as (read_stream, write_stream):
+        await mcp._mcp_server.run(read_stream, write_stream, initialization_options())
 
 if __name__ == "__main__":
-    mcp.run(transport='stdio')
+    anyio.run(run_stdio)
