@@ -87,6 +87,28 @@ class TestMessageContext:
             messages.get_message_context("nope")
 
 
+def test_context_stays_in_the_message_chat(messages_db: str) -> None:
+    # One person's phone and @lid chats can hold the same message ID. This chat sorts before FAMILY,
+    # so a lookup by ID alone finds the wrong copy first.
+    conn = sqlite3.connect(messages_db)
+    conn.execute("INSERT INTO messages (id, chat_jid, sender, content, timestamp, is_from_me) VALUES ('g2', ?, 'x', 'same id', ?, 0)",
+                 ("100000000000000@lid", ts(9)))
+    conn.commit()
+    conn.close()
+    context = messages.get_message_context("g2", before=1, after=0, chat_jid=FAMILY)
+    assert context.message.content == "dinner at eight" and [m.id for m in context.before] == ["g1"]
+    assert "same id" not in messages.list_messages(chat_jid=FAMILY, query="dinner", context_before=1, context_after=0)
+
+
+def test_chat_with_two_messages_at_the_last_time_is_listed_once(messages_db: str) -> None:
+    conn = sqlite3.connect(messages_db)
+    conn.execute("INSERT INTO messages (id, chat_jid, sender, content, timestamp, is_from_me) VALUES ('m4', ?, 'x', 'same time', ?, 0)",
+                 (ALICE, ts(12)))
+    conn.commit()
+    conn.close()
+    assert [c.jid for c in messages.list_chats()].count(ALICE) == 1
+
+
 @pytest.mark.usefixtures("messages_db")
 class TestChats:
     def test_list_chats_by_activity(self) -> None:
@@ -95,10 +117,9 @@ class TestChats:
         alice = chats[2]
         assert alice.last_message == "look at this" and alice.last_is_from_me is False
         assert chats[3].last_message_time is None and chats[3].last_message is None
-        assert chats[1].is_group
 
     def test_list_chats_by_name_and_page(self) -> None:
-        assert [c.name for c in messages.list_chats(sort_by="name")] == [None, "Alice", "Bob", "Family"]
+        assert [c.name for c in messages.list_chats(sort_by="name")] == [LID_CHAT, "Alice", "Bob", "Family"]
         assert [c.name for c in messages.list_chats(sort_by="name", limit=2, page=1)] == ["Bob", "Family"]
 
     @pytest.mark.parametrize("query, expected", [("FAM", [FAMILY]), ("@lid", [LID_CHAT])])
@@ -150,7 +171,7 @@ class TestChats:
 
     def test_unread_chats(self) -> None:
         assert messages.list_unread_chats() == [
-            {"jid": LID_CHAT, "name": None, "unread_count": 1, "last_message_time": ts(15)},
+            {"jid": LID_CHAT, "name": LID_CHAT, "unread_count": 1, "last_message_time": ts(15)},
             {"jid": FAMILY, "name": "Family", "unread_count": 2, "last_message_time": ts(14)},
             {"jid": ALICE, "name": "Alice", "unread_count": 1, "last_message_time": ts(12)},
         ]
@@ -171,16 +192,20 @@ class TestChats:
 
 
 @pytest.mark.usefixtures("broken_db")
-def test_database_errors() -> None:
-    assert messages.list_messages() == ""
-    assert messages.list_chats() == []
-    assert messages.get_contact_chats(ALICE) == []
-    assert messages.get_last_interaction(ALICE) is None
-    assert messages.get_chat(ALICE) is None
-    assert messages.get_direct_chat_by_contact("5511") is None
-    assert messages.list_unread_chats() == []
+@pytest.mark.parametrize("read", [
+    lambda: messages.list_messages(),
+    lambda: messages.list_chats(),
+    lambda: messages.get_contact_chats(ALICE),
+    lambda: messages.get_last_interaction(ALICE),
+    lambda: messages.get_chat(ALICE),
+    lambda: messages.get_direct_chat_by_contact("5511"),
+    lambda: messages.list_unread_chats(),
+    lambda: messages.get_message_context("m1"),
+    lambda: messages.fetch_new_messages(None, "5|2024-05-01 10:00:00+00:00"),
+])
+def test_database_errors_are_reported(read) -> None:
     with pytest.raises(sqlite3.Error):
-        messages.get_message_context("m1")
+        read()
 
 
 def _now() -> str:
@@ -264,9 +289,7 @@ class TestFetchNewMessages:
         with pytest.raises(ValueError, match="Invalid cursor"):
             messages.fetch_new_messages(None, "abc")
 
-    def test_missing_database(self) -> None:
-        cursor = "5|2024-05-01 10:00:00+00:00"
-        assert messages.fetch_new_messages(None, cursor) == ([], cursor)
+    def test_cursor_before_the_database_exists(self) -> None:
         assert messages.start_cursor().startswith("0|")
 
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	_ "embed"
 	"fmt"
 	"os"
 	"strings"
@@ -10,8 +11,43 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 )
 
+//go:embed schema.sql
+var schema string
+
 type MessageStore struct {
 	db *sql.DB
+}
+
+// mediaInfo is what a media message needs to be downloaded again. Type is image, video, audio or document.
+type mediaInfo struct {
+	Type          string
+	Filename      string
+	URL           string
+	MediaKey      []byte
+	FileSHA256    []byte
+	FileEncSHA256 []byte
+	FileLength    uint64
+}
+
+// storedMessage is a row of the messages table. Sender is the user part of the sender JID.
+type storedMessage struct {
+	ID, ChatJID, Sender, Content string
+	Timestamp                    time.Time
+	IsFromMe                     bool
+	mediaInfo
+	ForwardingScore uint32
+	Deleted         bool
+}
+
+// migrations add the columns that came after the first release to an older database. On a new
+// database they fail with "no such table", and the schema then creates the tables with the columns.
+const addLastRead = "ALTER TABLE chats ADD COLUMN last_read TIMESTAMP"
+
+var migrations = []string{
+	addLastRead,
+	"ALTER TABLE messages ADD COLUMN edited_at TIMESTAMP",
+	"ALTER TABLE messages ADD COLUMN deleted_at TIMESTAMP",
+	"ALTER TABLE messages ADD COLUMN forwarding_score INTEGER",
 }
 
 func NewMessageStore() (*MessageStore, error) {
@@ -26,69 +62,26 @@ func NewMessageStore() (*MessageStore, error) {
 		return nil, fmt.Errorf("failed to open message database: %w", err)
 	}
 
-	_, err = db.Exec(`
-		CREATE TABLE IF NOT EXISTS chats (
-			jid TEXT PRIMARY KEY,
-			name TEXT,
-			last_message_time TIMESTAMP
-		);
-
-		CREATE TABLE IF NOT EXISTS messages (
-			id TEXT,
-			chat_jid TEXT,
-			sender TEXT,
-			content TEXT,
-			timestamp TIMESTAMP,
-			is_from_me BOOLEAN,
-			media_type TEXT,
-			filename TEXT,
-			url TEXT,
-			media_key BLOB,
-			file_sha256 BLOB,
-			file_enc_sha256 BLOB,
-			file_length INTEGER,
-			PRIMARY KEY (id, chat_jid),
-			FOREIGN KEY (chat_jid) REFERENCES chats(jid)
-		);
-	`)
-	if err != nil {
-		db.Close()
-		return nil, fmt.Errorf("failed to create tables: %w", err)
-	}
-
-	// When the owner read the chat on another device. On the first start with the column, the existing
-	// history counts as read. On later starts the ALTER fails with "duplicate column" and nothing changes.
-	if _, err := db.Exec("ALTER TABLE chats ADD COLUMN last_read TIMESTAMP"); err == nil {
-		db.Exec("UPDATE chats SET last_read = ?", time.Now())
-	}
-
-	// Edits and deletes for everyone change a stored message. On later starts the ALTER fails with "duplicate column".
-	for _, col := range []string{"edited_at", "deleted_at"} {
-		if _, err := db.Exec("ALTER TABLE messages ADD COLUMN " + col + " TIMESTAMP"); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+	for _, m := range migrations {
+		_, err := db.Exec(m)
+		if err == nil && m == addLastRead {
+			// History stored before read tracking existed counts as read.
+			_, err = db.Exec("UPDATE chats SET last_read = ?", time.Now())
+		}
+		if err != nil && !strings.Contains(err.Error(), "duplicate column") && !strings.Contains(err.Error(), "no such table") {
 			db.Close()
-			return nil, fmt.Errorf("failed to add messages.%s: %w", col, err)
+			return nil, fmt.Errorf("failed to migrate (%s): %w", m, err)
 		}
 	}
-	// How many times a received message was already forwarded, so forwarding it again counts up.
-	// On later starts the ALTER fails with "duplicate column" and nothing changes.
-	db.Exec("ALTER TABLE messages ADD COLUMN forwarding_score INTEGER")
-
-	// Polls sent by the bridge and the latest vote of each person. A vote arrives encrypted and can be read only with the poll secret.
-	if _, err := db.Exec(`
-		CREATE TABLE IF NOT EXISTS polls (id TEXT PRIMARY KEY, chat_jid TEXT, question TEXT, options TEXT, created_at TIMESTAMP);
-		CREATE TABLE IF NOT EXISTS poll_votes (poll_id TEXT, voter TEXT, voter_alt TEXT, options TEXT, voted_at TIMESTAMP, PRIMARY KEY (poll_id, voter));
-	`); err != nil {
+	if _, err := db.Exec(schema); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("failed to create poll tables: %w", err)
+		return nil, fmt.Errorf("failed to create schema: %w", err)
 	}
-
-	// Without it, the per-chat reads (mark_read, the MCP list_messages) scan the whole table.
-	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_messages_chat_ts ON messages(chat_jid, timestamp)"); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("failed to create messages index: %w", err)
-	}
-
 	return &MessageStore{db: db}, nil
+}
+
+func (store *MessageStore) Close() error {
+	return store.db.Close()
 }
 
 // MarkChatRead moves the chat's last_read forward and never back.
@@ -100,23 +93,12 @@ func (store *MessageStore) MarkChatRead(chatJID string, readAt time.Time) error 
 	return err
 }
 
-// unreadSince is the same rule as the MCP list_unread_chats: messages received after the last read
-// or after the owner's last message in the chat, whichever is more recent.
-const unreadSince = `COALESCE(MAX(
-	COALESCE((SELECT last_read FROM chats WHERE jid = m.chat_jid), ''),
-	COALESCE((SELECT MAX(timestamp) FROM messages WHERE chat_jid = m.chat_jid AND is_from_me = 1), '')
-), '')`
-
-func (store *MessageStore) Close() error {
-	return store.db.Close()
-}
-
 func (store *MessageStore) StoreChat(jid, name string, lastMessageTime time.Time) error {
 	_, err := store.db.Exec(
 		// Upsert, not INSERT OR REPLACE: REPLACE recreates the row and would clear last_read on every message.
 		`INSERT INTO chats (jid, name, last_message_time) VALUES (?, ?, ?)
 		 ON CONFLICT(jid) DO UPDATE SET name = excluded.name, last_message_time = excluded.last_message_time`,
-		jid, name, lastMessageTime,
+		jid, name, lastMessageTime.Local(),
 	)
 	return err
 }
@@ -126,33 +108,49 @@ type sqlExecutor interface {
 	Exec(query string, args ...any) (sql.Result, error)
 }
 
-func (store *MessageStore) StoreMessage(id, chatJID, sender, content string, timestamp time.Time, isFromMe bool,
-	mediaType, filename, url string, mediaKey, fileSHA256, fileEncSHA256 []byte, fileLength uint64) error {
-	return storeMessage(store.db, id, chatJID, sender, content, timestamp, isFromMe, mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength)
-}
-
-func storeMessage(db sqlExecutor, id, chatJID, sender, content string, timestamp time.Time, isFromMe bool,
-	mediaType, filename, url string, mediaKey, fileSHA256, fileEncSHA256 []byte, fileLength uint64) error {
-	if content == "" && mediaType == "" {
-		return nil
-	}
-
-	// A message delivered again (history sync) keeps its edited text, and a deleted one stays deleted.
+// putMessage stores or updates a message. A message delivered again (history sync) keeps its edited
+// text and its forwarding score, and a deleted one stays deleted.
+func putMessage(db sqlExecutor, m storedMessage) error {
 	_, err := db.Exec(
 		`INSERT INTO messages
-		(id, chat_jid, sender, content, timestamp, is_from_me, media_type, filename, url, media_key, file_sha256, file_enc_sha256, file_length)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		(id, chat_jid, sender, content, timestamp, is_from_me, media_type, filename, url, media_key, file_sha256, file_enc_sha256, file_length, forwarding_score)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0))
 		ON CONFLICT(id, chat_jid) DO UPDATE SET
 			sender = excluded.sender,
 			content = CASE WHEN messages.edited_at IS NULL THEN excluded.content ELSE messages.content END,
 			timestamp = excluded.timestamp, is_from_me = excluded.is_from_me,
 			media_type = excluded.media_type, filename = excluded.filename, url = excluded.url,
 			media_key = excluded.media_key, file_sha256 = excluded.file_sha256,
-			file_enc_sha256 = excluded.file_enc_sha256, file_length = excluded.file_length
+			file_enc_sha256 = excluded.file_enc_sha256, file_length = excluded.file_length,
+			forwarding_score = COALESCE(excluded.forwarding_score, messages.forwarding_score)
 		WHERE messages.deleted_at IS NULL`,
-		id, chatJID, sender, content, timestamp, isFromMe, mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength,
+		m.ID, m.ChatJID, m.Sender, m.Content, m.Timestamp.Local(), m.IsFromMe, m.Type, m.Filename, m.URL,
+		m.MediaKey, m.FileSHA256, m.FileEncSHA256, m.FileLength, m.ForwardingScore,
 	)
 	return err
+}
+
+const messageColumns = `id, chat_jid, COALESCE(sender, ''), COALESCE(content, ''), timestamp, is_from_me,
+	COALESCE(media_type, ''), COALESCE(filename, ''), COALESCE(url, ''), media_key, file_sha256, file_enc_sha256,
+	COALESCE(file_length, 0), COALESCE(forwarding_score, 0), deleted_at IS NOT NULL`
+
+func (store *MessageStore) queryMessage(where string, args ...any) (storedMessage, error) {
+	var m storedMessage
+	err := store.db.QueryRow("SELECT "+messageColumns+" FROM messages WHERE "+where+" LIMIT 1", args...).Scan(
+		&m.ID, &m.ChatJID, &m.Sender, &m.Content, &m.Timestamp, &m.IsFromMe,
+		&m.Type, &m.Filename, &m.URL, &m.MediaKey, &m.FileSHA256, &m.FileEncSHA256,
+		&m.FileLength, &m.ForwardingScore, &m.Deleted)
+	return m, err
+}
+
+// Message loads a stored message; the error is sql.ErrNoRows when there is none.
+func (store *MessageStore) Message(chatJID, id string) (storedMessage, error) {
+	return store.queryMessage("id = ? AND chat_jid = ?", id, chatJID)
+}
+
+// MessageByID loads a stored message by its ID alone, from whichever chat has it.
+func (store *MessageStore) MessageByID(id string) (storedMessage, error) {
+	return store.queryMessage("id = ?", id)
 }
 
 // ApplyEdit replaces the text of a message, and ApplyRevoke empties a message deleted for everyone.
@@ -161,12 +159,12 @@ func storeMessage(db sqlExecutor, id, chatJID, sender, content string, timestamp
 // since a contact can be keyed by phone number or by LID. fromMe matches the owner's messages instead
 // of authors. They report whether a message changed.
 func (store *MessageStore) ApplyEdit(chats []string, id string, fromMe bool, authors []string, content string, at time.Time) (bool, error) {
-	return store.updateAuthored(chats, id, fromMe, authors, "content = ?, edited_at = ?", content, at)
+	return store.updateAuthored(chats, id, fromMe, authors, "content = ?, edited_at = ?", content, at.Local())
 }
 
 func (store *MessageStore) ApplyRevoke(chats []string, id string, fromMe bool, authors []string, at time.Time) (bool, error) {
 	return store.updateAuthored(chats, id, fromMe, authors,
-		"content = '', deleted_at = ?, url = NULL, media_key = NULL, file_sha256 = NULL, file_enc_sha256 = NULL, file_length = NULL", at)
+		"content = '', deleted_at = ?, url = NULL, media_key = NULL, file_sha256 = NULL, file_enc_sha256 = NULL, file_length = NULL", at.Local())
 }
 
 func (store *MessageStore) updateAuthored(chats []string, id string, fromMe bool, authors []string, set string, args ...any) (bool, error) {
@@ -197,26 +195,4 @@ func placeholders(n int) string {
 		return "(NULL)"
 	}
 	return "(?" + strings.Repeat(", ?", n-1) + ")"
-}
-
-// setForwardingScore runs after storeMessage, which does not write the column.
-func setForwardingScore(db sqlExecutor, id, chatJID string, score uint32) error {
-	if score == 0 {
-		return nil
-	}
-	_, err := db.Exec("UPDATE messages SET forwarding_score = ? WHERE id = ? AND chat_jid = ?", score, id, chatJID)
-	return err
-}
-
-func (store *MessageStore) GetMediaInfo(id, chatJID string) (string, string, string, []byte, []byte, []byte, uint64, error) {
-	var mediaType, filename, url string
-	var mediaKey, fileSHA256, fileEncSHA256 []byte
-	var fileLength uint64
-
-	err := store.db.QueryRow(
-		"SELECT media_type, filename, url, media_key, file_sha256, file_enc_sha256, file_length FROM messages WHERE id = ? AND chat_jid = ?",
-		id, chatJID,
-	).Scan(&mediaType, &filename, &url, &mediaKey, &fileSHA256, &fileEncSHA256, &fileLength)
-
-	return mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength, err
 }

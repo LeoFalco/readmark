@@ -7,7 +7,7 @@ import pytest
 from mcp.types import JSONRPCNotification
 
 import channel
-from conftest import ALICE, FAMILY
+from conftest import ALICE, FAMILY, insert_incoming
 from models import Message
 
 
@@ -28,16 +28,6 @@ def anyio_backend() -> str:
 def stop_watcher():
     yield
     channel.watcher.unwatch()
-
-
-def insert_incoming(db_path: str, chat_jid: str, content: str) -> None:
-    conn = sqlite3.connect(db_path)
-    conn.execute(
-        "INSERT INTO messages (id, chat_jid, sender, content, timestamp, is_from_me, media_type) VALUES (?, ?, ?, ?, ?, 0, NULL)",
-        (f"{chat_jid}-{content}", chat_jid, "5511999990001", content, datetime.now().astimezone().isoformat(sep=" ", timespec="seconds")),
-    )
-    conn.commit()
-    conn.close()
 
 
 def params_of(session_message: Any) -> Dict[str, Any]:
@@ -115,23 +105,41 @@ async def test_database_error_stays_off_stdout(broken_db: None, capsys: pytest.C
     await channel.watcher.watch(session, [ALICE], interval=0.01)
     await settle()
     captured = capsys.readouterr()
-    assert captured.out == "" and "Database error" in captured.err
+    assert captured.out == "" and "Channel watcher error" in captured.err
 
 
 @pytest.mark.anyio
-async def test_loop_survives_send_failure(messages_db: str, capsys: pytest.CaptureFixture) -> None:
+async def test_failed_delivery_loses_only_that_message(messages_db: str, capsys: pytest.CaptureFixture) -> None:
     class FailingOnce(FakeSession):
         async def send_message(self, message: Any) -> None:
-            if not self.sent:
-                self.sent.append(None)
+            if not self.failed:
+                self.failed = True
                 raise RuntimeError("boom")
             await super().send_message(message)
 
     session = FailingOnce()
+    session.failed = False
     await channel.watcher.watch(session, [ALICE], interval=0.01)
+    # Both land in the same poll, so the failure of the first must not take the second with it.
     insert_incoming(messages_db, ALICE, "one")
-    await settle()
     insert_incoming(messages_db, ALICE, "two")
     await settle()
     assert "boom" in capsys.readouterr().err
-    assert [m.message.root.params["content"] for m in session.sent[1:]] == ["two"]
+    assert contents(session) == ["two"]
+
+
+
+def test_watch_chats_rejects_empty() -> None:
+    assert asyncio.run(channel.watch_chats([], None))["success"] is False  # type: ignore[arg-type]
+
+
+def test_watch_chats_and_unwatch(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: List[Any] = []
+
+    async def fake_watch(session: Any, chat_jids: List[str], interval: float = 1.0) -> None:
+        calls.append((session, chat_jids))
+
+    monkeypatch.setattr(channel.watcher, "watch", fake_watch)
+    result = asyncio.run(channel.watch_chats([ALICE], type("Ctx", (), {"session": "S"})()))  # type: ignore[arg-type]
+    assert result["success"] is True and result["watching"] == [ALICE] and calls == [("S", [ALICE])]
+    assert channel.unwatch_chats() == {"success": True}

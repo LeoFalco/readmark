@@ -14,8 +14,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	waLog "go.mau.fi/whatsmeow/util/log"
 )
 
 func testWebhook(t *testing.T, url string) {
@@ -39,7 +37,7 @@ func TestHandleMessagePostsSignedWebhook(t *testing.T) {
 	msg := textMessage("w1", "5511999", "hello")
 	msg.Info.PushName = "Ana"
 
-	handleMessage(client, newTestStore(t), msg, waLog.Noop)
+	handleMessage(client, newTestStore(t), msg)
 
 	var r *http.Request
 	select {
@@ -68,8 +66,8 @@ func TestWebhookOffWithoutURL(t *testing.T) {
 	ms := newTestStore(t)
 	// Without the early return, the post to an empty URL would fail and log a warning.
 	messageWebhook.attempts = 1
-	logger, buf := captureLogger()
-	handleMessage(client, ms, textMessage("w2", "5511999", "hello"), logger)
+	buf := captureAppLog(t)
+	handleMessage(client, ms, textMessage("w2", "5511999", "hello"))
 	time.Sleep(50 * time.Millisecond)
 	if strings.Contains(buf.String(), "Webhook") {
 		t.Errorf("webhook attempted without a URL: %s", buf.String())
@@ -111,7 +109,10 @@ func TestWebhookSendLogsFailure(t *testing.T) {
 		w.WriteHeader(http.StatusBadGateway)
 	}))
 	defer srv.Close()
-	webhook{url: srv.URL, attempts: 1, client: srv.Client()}.send(webhookEvent{ID: "w3"}, dateLogger{module: "Test", out: log.New(pw, "", 0)})
+	prev := appLog
+	appLog = dateLogger{module: "Test", out: log.New(pw, "", 0)}
+	t.Cleanup(func() { appLog = prev })
+	webhook{url: srv.URL, attempts: 1, client: srv.Client()}.send(webhookEvent{ID: "w3"})
 	line, err := bufio.NewReader(pr).ReadString('\n')
 	if err != nil || !strings.Contains(line, "Webhook for message w3 failed: status 502") {
 		t.Errorf("log = %q, %v", line, err)

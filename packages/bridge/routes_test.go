@@ -49,7 +49,7 @@ func (rt *routeTester) call(method, path, body string) (int, string) {
 func (rt *routeTester) expect(path, body string, wantOK bool, wantMessage string) {
 	rt.t.Helper()
 	code, out := rt.call("POST", path, body)
-	var res SendMessageResponse
+	var res result
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		rt.t.Errorf("%s %s: status %d, body %q", path, body, code, out)
 		return
@@ -96,13 +96,13 @@ func TestSendRoute(t *testing.T) {
 		t.Errorf("sent = %v", rt.api.sent)
 	}
 	rt.api.connected = false
-	rt.expect("/api/send", `{"recipient":"5511999","message":"hi"}`, false, "Not connected")
+	rt.expect("/api/send", `{"recipient":"5511999","message":"hi"}`, false, "not connected to WhatsApp")
 }
 
 func TestForwardRoute(t *testing.T) {
 	rt := newRouteTester(t)
 	rt.ms.StoreChat(mediaChat, "Ana", time.Now())
-	rt.ms.StoreMessage("t1", mediaChat, "5511999", "news", time.Now(), false, "", "", "", nil, nil, nil, 0)
+	putMessage(rt.ms.db, storedMessage{ID: "t1", ChatJID: mediaChat, Sender: "5511999", Content: "news", Timestamp: time.Now(), IsFromMe: false})
 	rt.expectBadRequest("/api/forward", `{`, `{"message_id":"t1","chat_jid":"`+mediaChat+`"}`, `{"chat_jid":"`+mediaChat+`","recipient":"5511888"}`)
 	rt.expect("/api/forward", `{"message_id":"t1","chat_jid":"`+mediaChat+`","recipient":"5511888"}`, true, "Message forwarded to 5511888")
 	if len(rt.api.sent) != 1 || !rt.api.sent[0].msg.GetExtendedTextMessage().GetContextInfo().GetIsForwarded() {
@@ -115,9 +115,9 @@ func TestReactRoute(t *testing.T) {
 	rt := newRouteTester(t)
 	const chat = "5511999@s.whatsapp.net"
 	rt.ms.StoreChat(chat, "Ana", time.Now())
-	rt.ms.StoreMessage("m1", chat, "5511999", "hi", time.Now(), false, "", "", "", nil, nil, nil, 0)
+	putMessage(rt.ms.db, storedMessage{ID: "m1", ChatJID: chat, Sender: "5511999", Content: "hi", Timestamp: time.Now(), IsFromMe: false})
 	rt.ms.StoreChat("@s.whatsapp.net", "", time.Now())
-	rt.ms.StoreMessage("m2", "@s.whatsapp.net", "x", "hi", time.Now(), false, "", "", "", nil, nil, nil, 0)
+	putMessage(rt.ms.db, storedMessage{ID: "m2", ChatJID: "@s.whatsapp.net", Sender: "x", Content: "hi", Timestamp: time.Now(), IsFromMe: false})
 
 	rt.expectBadRequest("/api/react", `{`, `{"chat_jid":"`+chat+`"}`, `{"message_id":"m1"}`)
 	rt.expect("/api/react", `{"chat_jid":"`+chat+`","message_id":"nope","emoji":"👍"}`, false, "message not found: nope")
@@ -141,7 +141,7 @@ func TestMarkReadRoute(t *testing.T) {
 		rt.ms.MarkChatRead(chat, base)
 	}
 	store := func(id, chat, sender string, minute int) {
-		if err := rt.ms.StoreMessage(id, chat, sender, "hi", base.Add(time.Duration(minute)*time.Minute), false, "", "", "", nil, nil, nil, 0); err != nil {
+		if err := putMessage(rt.ms.db, storedMessage{ID: id, ChatJID: chat, Sender: sender, Content: "hi", Timestamp: base.Add(time.Duration(minute) * time.Minute), IsFromMe: false}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -333,18 +333,18 @@ func TestDownloadRoute(t *testing.T) {
 	rt.expectBadRequest("/api/download", `{`, `{"message_id":"img"}`)
 
 	code, out := rt.call("POST", "/api/download", `{"message_id":"img","chat_jid":"`+mediaChat+`"}`)
-	var res DownloadMediaResponse
+	var res result
 	json.Unmarshal([]byte(out), &res)
-	if code != 200 || !res.Success || res.Filename != "img_file.bin" || res.Message != "Successfully downloaded image media" {
+	if code != 200 || !res.Success || filepath.Base(res.Message) != "img_file.bin" {
 		t.Fatalf("download = %d %s", code, out)
 	}
-	if data, _ := os.ReadFile(res.Path); string(data) != "jpg" || !filepath.IsAbs(res.Path) {
-		t.Errorf("file %s = %q", res.Path, data)
+	if data, _ := os.ReadFile(res.Message); string(data) != "jpg" || !filepath.IsAbs(res.Message) {
+		t.Errorf("file %s = %q", res.Message, data)
 	}
 
 	code, out = rt.call("POST", "/api/download", `{"message_id":"nope","chat_jid":"`+mediaChat+`"}`)
 	json.Unmarshal([]byte(out), &res)
-	if code != 500 || res.Success || !strings.Contains(res.Message, "Failed to download media: failed to find message") {
+	if code != 500 || res.Success || !strings.Contains(res.Message, "failed to find message") {
 		t.Errorf("missing download = %d %s", code, out)
 	}
 }
@@ -354,7 +354,7 @@ func TestEditAndDeleteRoutes(t *testing.T) {
 	const chat = "5511999@s.whatsapp.net"
 	rt.ms.StoreChat(chat, "Ana", time.Now())
 	store := func(id string, age time.Duration, mine bool, mediaType string) {
-		rt.ms.StoreMessage(id, chat, ownNumber, "text "+id, time.Now().Add(-age), mine, mediaType, "", "", nil, nil, nil, 0)
+		putMessage(rt.ms.db, storedMessage{ID: id, ChatJID: chat, Sender: ownNumber, Content: "text " + id, Timestamp: time.Now().Add(-age), IsFromMe: mine, mediaInfo: mediaInfo{mediaType, "", "", nil, nil, nil, 0}})
 	}
 	store("own", 0, true, "")
 	store("own2", 0, true, "")
@@ -363,7 +363,7 @@ func TestEditAndDeleteRoutes(t *testing.T) {
 	store("hour", time.Hour, true, "")
 	store("ancient", 61*time.Hour, true, "")
 	rt.ms.StoreChat("@s.whatsapp.net", "", time.Now())
-	rt.ms.StoreMessage("bad", "@s.whatsapp.net", "x", "hi", time.Now(), true, "", "", "", nil, nil, nil, 0)
+	putMessage(rt.ms.db, storedMessage{ID: "bad", ChatJID: "@s.whatsapp.net", Sender: "x", Content: "hi", Timestamp: time.Now(), IsFromMe: true})
 	body := func(id, text string) string {
 		return `{"chat_jid":"` + chat + `","message_id":"` + id + `","message":"` + text + `"}`
 	}

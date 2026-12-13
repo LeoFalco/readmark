@@ -1,5 +1,4 @@
 import argparse
-import contextlib
 import json
 import sys
 import time
@@ -16,20 +15,14 @@ def main(argv: Optional[List[str]] = None, sleep: Callable[[float], None] = time
 
     cursor = start_cursor()
     while True:
-        # fetch_new_messages reports database errors with print(); send them to stderr so stdout stays JSON only.
-        with contextlib.redirect_stdout(sys.stderr):
+        try:
             found, cursor = fetch_new_messages(args.chat, cursor)
+        except Exception as e:
+            # stdout carries only messages; a failed poll is retried on the next one.
+            print(f"Watch error: {e}", file=sys.stderr)
+            found = []
         for message in found:
-            print(json.dumps({
-                "id": message.id,
-                "chat_jid": message.chat_jid,
-                "chat_name": message.chat_name,
-                "sender": message.sender,
-                "sender_name": message.sender_name,
-                "timestamp": message.timestamp.isoformat(),
-                "content": message.content,
-                "media_type": message.media_type,
-            }), flush=True)
+            print(json.dumps(message.to_json()), flush=True)
         sleep(args.interval)
 
 

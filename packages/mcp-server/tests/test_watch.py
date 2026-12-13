@@ -6,21 +6,11 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import pytest
 
 import watch
-from conftest import ALICE, BOB
+from conftest import ALICE, BOB, insert_incoming
 
 
 class StopLoop(Exception):
     pass
-
-
-def insert_incoming(db_path: str, chat_jid: str, content: str) -> None:
-    conn = sqlite3.connect(db_path)
-    conn.execute(
-        "INSERT INTO messages (id, chat_jid, sender, content, timestamp, is_from_me, media_type) VALUES (?, ?, ?, ?, ?, 0, NULL)",
-        (f"{chat_jid}-{content}", chat_jid, "5511999990001", content, datetime.now().astimezone().isoformat(sep=" ", timespec="seconds")),
-    )
-    conn.commit()
-    conn.close()
 
 
 def run_watch(argv: List[str], db_path: str, inserts: List[Tuple[str, str]], capsys: pytest.CaptureFixture) -> Tuple[str, str, List[float]]:
@@ -48,7 +38,8 @@ def test_prints_one_json_line_per_message(messages_db: str, capsys: pytest.Captu
     assert len(lines) == 1
     line = json.loads(lines[0])
     assert (line["chat_jid"], line["content"]) == (ALICE, "ping")
-    assert set(line) == {"id", "chat_jid", "chat_name", "sender", "sender_name", "timestamp", "content", "media_type"}
+    assert set(line) == {"id", "chat_jid", "chat_name", "sender", "sender_name", "timestamp", "content", "media_type",
+                         "is_from_me", "edited", "deleted"}
     assert line["media_type"] is None
     assert sleeps == [1.0, 1.0]
 
@@ -72,8 +63,7 @@ def test_interval_option_sets_the_sleep(messages_db: str, capsys: pytest.Capture
 
 
 def test_database_error_goes_to_stderr_not_stdout(tmp_path, capsys: pytest.CaptureFixture) -> None:
-    # Without a database, fetch_new_messages prints a "Database error" line; the JSON stream must stay clean.
     out, err, _ = run_watch([], str(tmp_path / "missing.db"), [], capsys)
 
     assert out == ""
-    assert "Database error" in err
+    assert "Watch error" in err

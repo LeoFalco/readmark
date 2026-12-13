@@ -15,7 +15,7 @@ func analyzeOggOpus(data []byte) (duration uint32, waveform []byte, err error) {
 	}
 
 	var lastGranule uint64
-	const sampleRate = 48000 // granule do Opus é sempre em 48 kHz
+	const sampleRate = 48000 // the Ogg Opus granule is always in 48 kHz (RFC 7845)
 	var preSkip uint16 = 0
 	var foundOpusHead bool
 
@@ -52,12 +52,10 @@ func analyzeOggOpus(data []byte) (duration uint32, waveform []byte, err error) {
 			headPos := bytes.Index(pageData, []byte("OpusHead"))
 			if headPos >= 0 {
 				// OpusHead format: Magic(8) + Version(1) + Channels(1) + PreSkip(2) + SampleRate(4) + ...
-				// PreSkip is at offset 10 of "OpusHead". The header SampleRate is only the original rate of
-				// the recording: the Ogg Opus granule is always 48 kHz (RFC 7845), so it is not used.
+				// The header SampleRate is only the original rate of the recording, so it is not used.
 				if headPos+12 <= len(pageData) {
 					preSkip = binary.LittleEndian.Uint16(pageData[headPos+10 : headPos+12])
 					foundOpusHead = true
-					appLog.Debugf("Found OpusHead: sampleRate=%d, preSkip=%d", sampleRate, preSkip)
 				}
 			}
 		}
@@ -76,8 +74,6 @@ func analyzeOggOpus(data []byte) (duration uint32, waveform []byte, err error) {
 	if lastGranule > uint64(preSkip) {
 		durationSeconds := float64(lastGranule-uint64(preSkip)) / float64(sampleRate)
 		duration = uint32(math.Ceil(durationSeconds))
-		appLog.Debugf("Calculated Opus duration from granule: %f seconds (lastGranule=%d)",
-			durationSeconds, lastGranule)
 	} else {
 		appLog.Warnf("No valid granule position found, using estimation")
 		durationEstimate := float64(len(data)) / 2000.0 // rough estimate, used only when no granule was found

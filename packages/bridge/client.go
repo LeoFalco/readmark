@@ -35,6 +35,7 @@ type whatsAppAPI interface {
 	SendPresence(ctx context.Context, state types.Presence) error
 	SubscribePresence(ctx context.Context, jid types.JID) error
 	UpdateGroupParticipants(ctx context.Context, jid types.JID, participantChanges []types.JID, action whatsmeow.ParticipantChange) ([]types.GroupParticipant, error)
+	WaitForConnection(timeout time.Duration) bool
 	Upload(ctx context.Context, plaintext []byte, appInfo whatsmeow.MediaType) (whatsmeow.UploadResponse, error)
 }
 

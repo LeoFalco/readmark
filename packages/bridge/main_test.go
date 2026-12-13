@@ -24,6 +24,15 @@ func captureLogger() (dateLogger, *bytes.Buffer) {
 	return dateLogger{module: "Test", out: log.New(&buf, "", 0)}, &buf
 }
 
+// captureAppLog sends the bridge log to a buffer for the rest of the test.
+func captureAppLog(t *testing.T) *bytes.Buffer {
+	logger, buf := captureLogger()
+	prev := appLog
+	appLog = logger
+	t.Cleanup(func() { appLog = prev })
+	return buf
+}
+
 func TestDateLogger(t *testing.T) {
 	logger, buf := captureLogger()
 	logger.Errorf("e %d", 1)
@@ -127,8 +136,8 @@ func TestOpenDeviceErrors(t *testing.T) {
 func TestEventHandler(t *testing.T) {
 	ms := newTestStore(t)
 	client, _ := newTestClient(t)
-	logger, buf := captureLogger()
-	handle := eventHandler(client, ms, logger)
+	buf := captureAppLog(t)
+	handle := eventHandler(client, ms)
 	const group = "123-456@g.us"
 	if err := ms.StoreChat(group, "Old", time.Unix(1, 0)); err != nil {
 		t.Fatal(err)
@@ -192,7 +201,7 @@ func TestEventHandler(t *testing.T) {
 func TestEventHandlerStoresMessagesAndHistory(t *testing.T) {
 	ms := newTestStore(t)
 	client, _ := newTestClient(t)
-	handle := eventHandler(client, ms, waLog.Noop)
+	handle := eventHandler(client, ms)
 	handle(textMessage("m1", "5511999", "hello"))
 	handle(&events.HistorySync{Data: historySync("5511888@s.whatsapp.net", historyMsg("h1", 1700000000))})
 	var n int
@@ -202,14 +211,7 @@ func TestEventHandlerStoresMessagesAndHistory(t *testing.T) {
 	}
 }
 
-func noSettleDelay(t *testing.T) {
-	old := connectSettleDelay
-	connectSettleDelay = 0
-	t.Cleanup(func() { connectSettleDelay = old })
-}
-
 func TestLoginWithSession(t *testing.T) {
-	noSettleDelay(t)
 	client, api := newTestClient(t)
 	logger, buf := captureLogger()
 	if err := login(client, logger, io.Discard); err != nil {
@@ -230,7 +232,6 @@ func TestLoginWithSession(t *testing.T) {
 }
 
 func TestLoginPairsWithQRCode(t *testing.T) {
-	noSettleDelay(t)
 	client, api := newTestClient(t)
 	client.Store.ID = nil
 	pairing := func(items ...whatsmeow.QRChannelItem) {

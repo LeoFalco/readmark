@@ -7,9 +7,8 @@ from typing import Any, Dict, List, Optional
 import pytest
 import requests
 
-import bridge
-import contacts
-import messages
+import config
+import db
 
 ALICE = "5511999990001@s.whatsapp.net"
 BOB = "5511999990002@s.whatsapp.net"
@@ -22,37 +21,8 @@ def ts(hour: int) -> str:
     return datetime(2024, 5, 1, hour, 0, 0).astimezone().isoformat(sep=" ")
 
 
-# Copied from packages/bridge/store.go, including the columns added by ALTER TABLE.
-MESSAGES_SCHEMA = """
-CREATE TABLE chats (
-    jid TEXT PRIMARY KEY,
-    name TEXT,
-    last_message_time TIMESTAMP,
-    last_read TIMESTAMP
-);
-CREATE TABLE messages (
-    id TEXT,
-    chat_jid TEXT,
-    sender TEXT,
-    content TEXT,
-    timestamp TIMESTAMP,
-    is_from_me BOOLEAN,
-    media_type TEXT,
-    filename TEXT,
-    url TEXT,
-    media_key BLOB,
-    file_sha256 BLOB,
-    file_enc_sha256 BLOB,
-    file_length INTEGER,
-    edited_at TIMESTAMP,
-    deleted_at TIMESTAMP,
-    PRIMARY KEY (id, chat_jid),
-    FOREIGN KEY (chat_jid) REFERENCES chats(jid)
-);
-CREATE TABLE polls (id TEXT PRIMARY KEY, chat_jid TEXT, question TEXT, options TEXT, created_at TIMESTAMP);
-CREATE TABLE poll_votes (poll_id TEXT, voter TEXT, voter_alt TEXT, options TEXT, voted_at TIMESTAMP, PRIMARY KEY (poll_id, voter));
-CREATE INDEX idx_messages_chat_ts ON messages(chat_jid, timestamp);
-"""
+# The schema the bridge creates, so the reads are tested against the real tables and views.
+MESSAGES_SCHEMA = (Path(__file__).resolve().parents[2] / "bridge" / "schema.sql").read_text()
 
 # The subset of the whatsmeow store schema that contacts.py reads.
 SESSION_SCHEMA = """
@@ -92,20 +62,29 @@ SESSION_CONTACTS = [
 ]
 
 
+def insert_incoming(db_path: str, chat_jid: str, content: str) -> None:
+    """Store a message received now, as the bridge would."""
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        "INSERT INTO messages (id, chat_jid, sender, content, timestamp, is_from_me) VALUES (?, ?, ?, ?, ?, 0)",
+        (f"{chat_jid}-{content}", chat_jid, "5511999990001", content, db.stored_time(datetime.now())),
+    )
+    conn.commit()
+    conn.close()
+
+
 @pytest.fixture(autouse=True)
 def isolate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     missing = str(tmp_path / "missing" / "x.db")
-    for module in (contacts, messages):
-        monkeypatch.setattr(module, "MESSAGES_DB_PATH", missing)
-    monkeypatch.setattr(contacts, "SESSION_DB_PATH", missing)
-    monkeypatch.setattr(bridge, "TOKEN_PATH", str(tmp_path / "api_token"))
-    monkeypatch.setattr(bridge, "READ_ONLY", False)
+    monkeypatch.setattr(config, "MESSAGES_DB_PATH", missing)
+    monkeypatch.setattr(config, "SESSION_DB_PATH", missing)
+    monkeypatch.setattr(config, "TOKEN_PATH", str(tmp_path / "api_token"))
+    monkeypatch.setattr(config, "READ_ONLY", False)
 
     def no_network(*args: Any, **kwargs: Any) -> None:
         raise AssertionError("tests must not contact the bridge")
 
     monkeypatch.setattr(requests, "post", no_network)
-    monkeypatch.setattr(requests, "get", no_network)
 
 
 @pytest.fixture
@@ -113,15 +92,14 @@ def messages_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     path = str(tmp_path / "messages.db")
     conn = sqlite3.connect(path)
     conn.executescript(MESSAGES_SCHEMA)
-    conn.executemany("INSERT INTO chats VALUES (?, ?, ?, ?)", CHATS)
+    conn.executemany("INSERT INTO chats (jid, name, last_message_time, last_read) VALUES (?, ?, ?, ?)", CHATS)
     conn.executemany(
         "INSERT INTO messages (id, chat_jid, sender, content, timestamp, is_from_me, media_type) VALUES (?, ?, ?, ?, ?, ?, ?)",
         MESSAGES,
     )
     conn.commit()
     conn.close()
-    monkeypatch.setattr(contacts, "MESSAGES_DB_PATH", path)
-    monkeypatch.setattr(messages, "MESSAGES_DB_PATH", path)
+    monkeypatch.setattr(config, "MESSAGES_DB_PATH", path)
     return path
 
 
@@ -134,7 +112,7 @@ def session_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     conn.execute("INSERT INTO whatsmeow_lid_map VALUES ('123456789012345', '5511999990005')")
     conn.commit()
     conn.close()
-    monkeypatch.setattr(contacts, "SESSION_DB_PATH", path)
+    monkeypatch.setattr(config, "SESSION_DB_PATH", path)
     return path
 
 
@@ -142,9 +120,8 @@ def session_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
 def broken_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = str(tmp_path / "empty.db")
     sqlite3.connect(path).close()
-    monkeypatch.setattr(contacts, "MESSAGES_DB_PATH", path)
-    monkeypatch.setattr(contacts, "SESSION_DB_PATH", path)
-    monkeypatch.setattr(messages, "MESSAGES_DB_PATH", path)
+    monkeypatch.setattr(config, "MESSAGES_DB_PATH", path)
+    monkeypatch.setattr(config, "SESSION_DB_PATH", path)
 
 
 class FakeResponse:
@@ -163,7 +140,6 @@ class FakeResponse:
 class FakeBridge:
     posts: List[Dict[str, Any]] = field(default_factory=list)
     response: FakeResponse = field(default_factory=lambda: FakeResponse(body={"success": True, "message": "done"}))
-    health: Dict[str, Any] = field(default_factory=lambda: {"logged_in": True, "connected": True})
     error: Optional[Exception] = None
 
     def post(self, url: str, json: Dict[str, Any], headers: Dict[str, str], timeout: float) -> FakeResponse:
@@ -172,15 +148,9 @@ class FakeBridge:
             raise self.error
         return self.response
 
-    def get(self, url: str, timeout: float) -> FakeResponse:
-        if self.error:
-            raise self.error
-        return FakeResponse(body=self.health)
-
 
 @pytest.fixture
 def fake_bridge(monkeypatch: pytest.MonkeyPatch) -> FakeBridge:
     fake = FakeBridge()
     monkeypatch.setattr(requests, "post", fake.post)
-    monkeypatch.setattr(requests, "get", fake.get)
     return fake

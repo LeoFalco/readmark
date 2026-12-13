@@ -16,43 +16,32 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 )
 
-// MediaDownloader implements the whatsmeow.DownloadableMessage interface
-type MediaDownloader struct {
-	URL           string
-	DirectPath    string
-	MediaKey      []byte
-	FileLength    uint64
-	FileSHA256    []byte
-	FileEncSHA256 []byte
-	MediaType     whatsmeow.MediaType
+// mediaTypes maps the stored media_type to the whatsmeow kind.
+var mediaTypes = map[string]whatsmeow.MediaType{
+	"image":    whatsmeow.MediaImage,
+	"video":    whatsmeow.MediaVideo,
+	"audio":    whatsmeow.MediaAudio,
+	"document": whatsmeow.MediaDocument,
 }
 
-func (d *MediaDownloader) GetDirectPath() string {
-	return d.DirectPath
-}
+// mediaInfo implements whatsmeow.DownloadableMessage.
+func (m mediaInfo) GetDirectPath() string             { return directPathFromURL(m.URL) }
+func (m mediaInfo) GetURL() string                    { return m.URL }
+func (m mediaInfo) GetMediaKey() []byte               { return m.MediaKey }
+func (m mediaInfo) GetFileLength() uint64             { return m.FileLength }
+func (m mediaInfo) GetFileSHA256() []byte             { return m.FileSHA256 }
+func (m mediaInfo) GetFileEncSHA256() []byte          { return m.FileEncSHA256 }
+func (m mediaInfo) GetMediaType() whatsmeow.MediaType { return mediaTypes[m.Type] }
 
-func (d *MediaDownloader) GetURL() string {
-	return d.URL
-}
-
-func (d *MediaDownloader) GetMediaKey() []byte {
-	return d.MediaKey
-}
-
-func (d *MediaDownloader) GetFileLength() uint64 {
-	return d.FileLength
-}
-
-func (d *MediaDownloader) GetFileSHA256() []byte {
-	return d.FileSHA256
-}
-
-func (d *MediaDownloader) GetFileEncSHA256() []byte {
-	return d.FileEncSHA256
-}
-
-func (d *MediaDownloader) GetMediaType() whatsmeow.MediaType {
-	return d.MediaType
+// directPathFromURL recovers the direct path from a CDN URL such as
+// https://mmg.whatsapp.net/v/t62.7118-24/13812002_698058036224062_3424455886509161511_n.enc?ccb=11-4&oh=...
+// The query stays: whatsmeow appends "&hash=..." to the direct path, and the CDN checks oh and oe.
+func directPathFromURL(url string) string {
+	_, pathPart, ok := strings.Cut(url, ".net/")
+	if !ok {
+		return url
+	}
+	return "/" + pathPart
 }
 
 // mediaFileName builds the local media file name. The ID and the document name come from the sender,
@@ -61,102 +50,58 @@ func mediaFileName(messageID, filename string) string {
 	return filepath.Base(messageID + "_" + filename)
 }
 
-func downloadMedia(ctx context.Context, client *bridgeClient, messageStore *MessageStore, messageID, chatJID string) (bool, string, string, string, error) {
-	var mediaType, filename, url string
-	var mediaKey, fileSHA256, fileEncSHA256 []byte
-	var fileLength uint64
-	var err error
+type downloadRequest struct {
+	MessageID string `json:"message_id"`
+	ChatJID   string `json:"chat_jid"`
+}
 
-	chatDir := fmt.Sprintf("store/%s", strings.ReplaceAll(chatJID, ":", "_"))
-	localPath := ""
-
-	mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength, err = messageStore.GetMediaInfo(messageID, chatJID)
-
+// downloadMedia saves the media of a stored message under store/<chat>/ and returns its absolute path.
+// A file already downloaded is not fetched again.
+func downloadMedia(ctx context.Context, client *bridgeClient, messageStore *MessageStore, req downloadRequest) (string, error) {
+	m, err := messageStore.Message(req.ChatJID, req.MessageID)
 	if err != nil {
-		// Try to get basic info if extended info isn't available
-		err = messageStore.db.QueryRow(
-			"SELECT media_type, filename FROM messages WHERE id = ? AND chat_jid = ?",
-			messageID, chatJID,
-		).Scan(&mediaType, &filename)
-
-		if err != nil {
-			return false, "", "", "", fmt.Errorf("failed to find message: %w", err)
-		}
+		return "", fmt.Errorf("failed to find message: %w", err)
+	}
+	if m.Type == "" {
+		return "", errors.New("not a media message")
 	}
 
-	if mediaType == "" {
-		return false, "", "", "", errors.New("not a media message")
-	}
-
+	chatDir := "store/" + strings.ReplaceAll(req.ChatJID, ":", "_")
 	if err := os.MkdirAll(chatDir, 0700); err != nil {
-		return false, "", "", "", fmt.Errorf("failed to create chat directory: %w", err)
+		return "", fmt.Errorf("failed to create chat directory: %w", err)
 	}
-
 	// The stored name has a resolution of one second, so the ID stops media from the same second overwriting each other.
-	filename = mediaFileName(messageID, filename)
-	localPath = fmt.Sprintf("%s/%s", chatDir, filename)
-
-	absPath, err := filepath.Abs(localPath)
+	localPath, err := filepath.Abs(filepath.Join(chatDir, mediaFileName(req.MessageID, m.Filename)))
 	if err != nil {
-		return false, "", "", "", fmt.Errorf("failed to get absolute path: %w", err)
+		return "", fmt.Errorf("failed to get absolute path: %w", err)
 	}
-
 	if _, err := os.Stat(localPath); err == nil {
-		return true, mediaType, filename, absPath, nil
+		return localPath, nil
 	}
 
-	// If we don't have all the media info we need, we can't download
-	if url == "" || len(mediaKey) == 0 || len(fileSHA256) == 0 || len(fileEncSHA256) == 0 || fileLength == 0 {
-		return false, "", "", "", errors.New("incomplete media information for download")
+	if m.URL == "" || len(m.MediaKey) == 0 || len(m.FileSHA256) == 0 || len(m.FileEncSHA256) == 0 || m.FileLength == 0 {
+		return "", errors.New("incomplete media information for download")
 	}
 
-	appLog.Infof("Downloading media for message %s in chat %s", messageID, chatJID)
-
-	directPath := extractDirectPathFromURL(url)
-
-	var waMediaType whatsmeow.MediaType
-	switch mediaType {
-	case "image":
-		waMediaType = whatsmeow.MediaImage
-	case "video":
-		waMediaType = whatsmeow.MediaVideo
-	case "audio":
-		waMediaType = whatsmeow.MediaAudio
-	case "document":
-		waMediaType = whatsmeow.MediaDocument
-	default:
-		return false, "", "", "", fmt.Errorf("unsupported media type: %s", mediaType)
-	}
-
-	downloader := &MediaDownloader{
-		URL:           url,
-		DirectPath:    directPath,
-		MediaKey:      mediaKey,
-		FileLength:    fileLength,
-		FileSHA256:    fileSHA256,
-		FileEncSHA256: fileEncSHA256,
-		MediaType:     waMediaType,
-	}
-
-	mediaData, err := client.Download(ctx, downloader)
+	appLog.Infof("Downloading media for message %s in chat %s", req.MessageID, req.ChatJID)
+	data, err := client.Download(ctx, m.mediaInfo)
 	if errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith403) ||
 		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith404) ||
 		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith410) {
 		// The CDN URL expired: ask the phone to upload the media again and download from the new path.
-		appLog.Infof("Media URL expired for %s (%v), requesting media retry from phone", messageID, err)
-		mediaData, err = retryMediaDownload(ctx, client, messageStore, downloader, messageID, chatJID)
+		appLog.Infof("Media URL expired for %s (%v), requesting media retry from phone", req.MessageID, err)
+		data, err = retryMediaDownload(ctx, client, messageStore, m)
 	}
 	if err != nil {
-		return false, "", "", "", fmt.Errorf("failed to download media: %w", err)
+		return "", fmt.Errorf("failed to download media: %w", err)
 	}
 
 	// Write to a temporary file and rename it, so a partial file (crash, full disk) never passes the "already downloaded" check above.
-	if err := writeFileAtomic(localPath, mediaData); err != nil {
-		return false, "", "", "", fmt.Errorf("failed to save media file: %w", err)
+	if err := writeFileAtomic(localPath, data); err != nil {
+		return "", fmt.Errorf("failed to save media file: %w", err)
 	}
-
-	appLog.Infof("Downloaded %s media to %s (%d bytes)", mediaType, absPath, len(mediaData))
-	return true, mediaType, filename, absPath, nil
+	appLog.Infof("Downloaded %s media to %s (%d bytes)", m.Type, localPath, len(data))
+	return localPath, nil
 }
 
 // writeFileAtomic puts the file at path only after the whole content is on disk.
@@ -179,40 +124,43 @@ func writeFileAtomic(path string, data []byte) error {
 // mediaRetryWaiters maps a message ID to the channel that waits for the phone's *events.MediaRetry.
 var mediaRetryWaiters sync.Map
 
+// deliverMediaRetry hands the phone's answer to the download waiting for it, if any.
+func deliverMediaRetry(evt *events.MediaRetry) {
+	if ch, ok := mediaRetryWaiters.Load(evt.MessageID); ok {
+		select {
+		case ch.(chan *events.MediaRetry) <- evt:
+		default:
+		}
+	}
+}
+
 const mediaRetryTimeout = 60 * time.Second
 
 // retryMediaDownload follows the whatsmeow SendMediaRetryReceipt flow: it asks the phone to upload the
 // media again, waits for the notification, replaces the stored direct path and downloads again.
-func retryMediaDownload(ctx context.Context, client *bridgeClient, messageStore *MessageStore, downloader *MediaDownloader, messageID, chatJID string) ([]byte, error) {
-	var sender string
-	var isFromMe bool
-	if err := messageStore.db.QueryRow(
-		"SELECT sender, is_from_me FROM messages WHERE id = ? AND chat_jid = ?", messageID, chatJID,
-	).Scan(&sender, &isFromMe); err != nil {
-		return nil, fmt.Errorf("failed to load message for media retry: %w", err)
-	}
-	chat, err := types.ParseJID(chatJID)
+func retryMediaDownload(ctx context.Context, client *bridgeClient, messageStore *MessageStore, m storedMessage) ([]byte, error) {
+	chat, err := types.ParseJID(m.ChatJID)
 	if err != nil {
 		return nil, fmt.Errorf("invalid chat JID: %w", err)
 	}
 	info := &types.MessageInfo{
-		ID: messageID,
+		ID: m.ID,
 		MessageSource: types.MessageSource{
 			Chat:     chat,
-			Sender:   senderJID(client, sender, isFromMe),
-			IsFromMe: isFromMe,
+			Sender:   senderJID(client, m.Sender, m.IsFromMe),
+			IsFromMe: m.IsFromMe,
 			IsGroup:  chat.Server == types.GroupServer,
 		},
 	}
 
 	ch := make(chan *events.MediaRetry, 1)
-	mediaRetryWaiters.Store(messageID, ch)
-	defer mediaRetryWaiters.Delete(messageID)
+	mediaRetryWaiters.Store(m.ID, ch)
+	defer mediaRetryWaiters.Delete(m.ID)
 
 	// The deadline applies only to the phone's answer. The download after it uses the full request ctx.
 	waitCtx, cancel := context.WithTimeout(ctx, mediaRetryTimeout)
 	defer cancel()
-	if err := client.SendMediaRetryReceipt(waitCtx, info, downloader.MediaKey); err != nil {
+	if err := client.SendMediaRetryReceipt(waitCtx, info, m.MediaKey); err != nil {
 		return nil, fmt.Errorf("failed to send media retry receipt: %w", err)
 	}
 
@@ -222,7 +170,7 @@ func retryMediaDownload(ctx context.Context, client *bridgeClient, messageStore 
 	case <-waitCtx.Done():
 		return nil, fmt.Errorf("phone did not answer media retry within %s (is it online?)", mediaRetryTimeout)
 	}
-	retryData, err := whatsmeow.DecryptMediaRetryNotification(evt, downloader.MediaKey)
+	retryData, err := whatsmeow.DecryptMediaRetryNotification(evt, m.MediaKey)
 	if err != nil {
 		return nil, fmt.Errorf("media retry failed: %w", err)
 	}
@@ -230,23 +178,9 @@ func retryMediaDownload(ctx context.Context, client *bridgeClient, messageStore 
 		return nil, fmt.Errorf("media retry failed: phone answered %s", retryData.GetResult())
 	}
 
-	// The url column needs only the path, because extractDirectPathFromURL recovers the direct path from it.
-	newURL := "https://mmg.whatsapp.net" + retryData.GetDirectPath()
-	if _, err := messageStore.db.Exec("UPDATE messages SET url = ? WHERE id = ? AND chat_jid = ?", newURL, messageID, chatJID); err != nil {
-		appLog.Warnf("Failed to store new media path for %s: %v", messageID, err)
+	m.URL = "https://mmg.whatsapp.net" + retryData.GetDirectPath()
+	if _, err := messageStore.db.Exec("UPDATE messages SET url = ? WHERE id = ? AND chat_jid = ?", m.URL, m.ID, m.ChatJID); err != nil {
+		appLog.Warnf("Failed to store new media path for %s: %v", m.ID, err)
 	}
-	downloader.URL = newURL
-	downloader.DirectPath = retryData.GetDirectPath()
-	return client.Download(ctx, downloader)
-}
-
-func extractDirectPathFromURL(url string) string {
-	// Example URL: https://mmg.whatsapp.net/v/t62.7118-24/13812002_698058036224062_3424455886509161511_n.enc?ccb=11-4&oh=...
-
-	_, pathPart, ok := strings.Cut(url, ".net/")
-	if !ok {
-		return url
-	}
-	pathPart, _, _ = strings.Cut(pathPart, "?") // drop the query string
-	return "/" + pathPart
+	return client.Download(ctx, m.mediaInfo)
 }

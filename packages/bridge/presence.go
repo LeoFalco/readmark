@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -38,17 +39,60 @@ func recordPresence(v *events.Presence) {
 
 // presenceKeys returns the contact's JID and its LID or phone number JID, since the answer may come from either.
 func presenceKeys(client *bridgeClient, jid types.JID) []string {
-	ctx := context.Background()
-	var other types.JID
-	if jid.Server == types.HiddenUserServer {
-		other, _ = client.Store.LIDs.GetPNForLID(ctx, jid)
-	} else {
-		other, _ = client.Store.LIDs.GetLIDForPN(ctx, jid)
+	if other := counterpart(client, jid); !other.IsEmpty() {
+		return []string{jid.String(), other.String()}
 	}
-	if other.IsEmpty() {
-		return []string{jid.String()}
+	return []string{jid.String()}
+}
+
+type lastSeenRequest struct {
+	Recipient string `json:"recipient"`
+}
+
+// lastSeen reports a contact's online state and last seen, as far as the contact's privacy settings allow.
+func lastSeen(ctx context.Context, client *bridgeClient, req lastSeenRequest) (string, error) {
+	jid, err := toJID(req.Recipient)
+	if err == nil && (jid.User == "" || jid.Server == types.GroupServer) {
+		err = errors.New("not a contact")
 	}
-	return []string{jid.String(), other.String()}
+	if err != nil {
+		return "", fmt.Errorf("invalid recipient: %w", err)
+	}
+	return lookupPresence(ctx, client, jid.ToNonAD())
+}
+
+type typingRequest struct {
+	ChatJID string `json:"chat_jid"`
+	State   string `json:"state"`
+}
+
+// typingMedia lists the states of setTyping, with the chat state media each one shows.
+var typingMedia = map[string]types.ChatPresenceMedia{"typing": types.ChatPresenceMediaText, "recording": types.ChatPresenceMediaAudio, "paused": ""}
+
+// setTyping shows "typing…" or "recording audio…" in a chat, or stops it with state "paused".
+func setTyping(ctx context.Context, client *bridgeClient, req typingRequest) (string, error) {
+	chat, err := toJID(req.ChatJID)
+	if err != nil {
+		return "", fmt.Errorf("invalid chat_jid: %w", err)
+	}
+	if req.State == "paused" {
+		if err := client.SendChatPresence(ctx, chat, types.ChatPresencePaused, ""); err != nil {
+			return "", fmt.Errorf("error stopping typing: %w", err)
+		}
+		// The account went online for the indicator. Offline again, the phone gets notifications back.
+		if err := client.SendPresence(ctx, types.PresenceUnavailable); err != nil {
+			return "", fmt.Errorf("typing stopped but failed to go offline: %w", err)
+		}
+		return "typing stopped", nil
+	}
+	// WhatsApp shows a chat state only from an account that is online.
+	if err := client.SendPresence(ctx, types.PresenceAvailable); err != nil {
+		return "", fmt.Errorf("error going online: %w", err)
+	}
+	if err := client.SendChatPresence(ctx, chat, types.ChatPresenceComposing, typingMedia[req.State]); err != nil {
+		return "", fmt.Errorf("error showing %s: %w", req.State, err)
+	}
+	return req.State + " shown", nil
 }
 
 // lookupPresence subscribes to a contact's presence, waits briefly for the answer and describes it.

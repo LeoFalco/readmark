@@ -15,7 +15,6 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 	"go.mau.fi/whatsmeow/util/gcmutil"
 	"go.mau.fi/whatsmeow/util/hkdfutil"
-	waLog "go.mau.fi/whatsmeow/util/log"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -32,7 +31,7 @@ func storeMedia(t *testing.T, ms *MessageStore, id, chat, mediaType string) {
 	if err := ms.StoreChat(chat, "Ana", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := ms.StoreMessage(id, chat, "5511999", "", time.Now(), false, mediaType, "file.bin", mediaURL, mediaKey, []byte("sha"), []byte("enc"), 3); err != nil {
+	if err := putMessage(ms.db, storedMessage{ID: id, ChatJID: chat, Sender: "5511999", Content: "", Timestamp: time.Now(), IsFromMe: false, mediaInfo: mediaInfo{mediaType, "file.bin", mediaURL, mediaKey, []byte("sha"), []byte("enc"), 3}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -57,39 +56,39 @@ func TestDownloadMedia(t *testing.T) {
 	ms := newTestStore(t)
 	client, api := newTestClient(t)
 	storeMedia(t, ms, "img1", mediaChat, "image")
-	var got *MediaDownloader
+	var got mediaInfo
+	var calls int
 	api.download = func(msg whatsmeow.DownloadableMessage) ([]byte, error) {
-		d := msg.(*MediaDownloader)
-		got = &MediaDownloader{
-			URL: d.GetURL(), DirectPath: d.GetDirectPath(), MediaKey: d.GetMediaKey(), FileLength: d.GetFileLength(),
-			FileSHA256: d.GetFileSHA256(), FileEncSHA256: d.GetFileEncSHA256(), MediaType: d.GetMediaType(),
-		}
+		got = msg.(mediaInfo)
+		calls++
 		return []byte("jpg"), nil
 	}
+	download := func(id string) (string, error) {
+		return downloadMedia(context.Background(), client, ms, downloadRequest{MessageID: id, ChatJID: mediaChat})
+	}
 
-	ok, kind, name, path, err := downloadMedia(context.Background(), client, ms, "img1", mediaChat)
-	if err != nil || !ok || kind != "image" || name != "img1_file.bin" {
-		t.Fatalf("downloadMedia = %t %q %q %v", ok, kind, name, err)
+	path, err := download("img1")
+	if err != nil {
+		t.Fatalf("downloadMedia: %v", err)
 	}
 	if data, _ := os.ReadFile(path); string(data) != "jpg" || !strings.HasSuffix(path, filepath.Join("store", "5511999@s.whatsapp.net", "img1_file.bin")) {
 		t.Errorf("file %s = %q", path, data)
 	}
-	want := MediaDownloader{URL: mediaURL, DirectPath: "/v/t62/old.enc", MediaKey: mediaKey, FileLength: 3,
-		FileSHA256: []byte("sha"), FileEncSHA256: []byte("enc"), MediaType: whatsmeow.MediaImage}
-	if fmt.Sprint(*got) != fmt.Sprint(want) {
-		t.Errorf("downloader = %+v\nwant %+v", *got, want)
+	if got.GetURL() != mediaURL || got.GetDirectPath() != "/v/t62/old.enc?ccb=1" || string(got.GetMediaKey()) != string(mediaKey) ||
+		got.GetFileLength() != 3 || string(got.GetFileSHA256()) != "sha" || string(got.GetFileEncSHA256()) != "enc" ||
+		got.GetMediaType() != whatsmeow.MediaImage {
+		t.Errorf("downloaded %+v", got)
 	}
 
 	// A file already on disk is not downloaded again.
-	got = nil
-	if ok, _, _, _, err := downloadMedia(context.Background(), client, ms, "img1", mediaChat); !ok || err != nil || got != nil {
-		t.Errorf("second download: %t %v, downloaded again: %t", ok, err, got != nil)
+	if _, err := download("img1"); err != nil || calls != 1 {
+		t.Errorf("second download: %v, downloads: %d", err, calls)
 	}
 
 	for kind, want := range map[string]whatsmeow.MediaType{"video": whatsmeow.MediaVideo, "audio": whatsmeow.MediaAudio, "document": whatsmeow.MediaDocument} {
 		storeMedia(t, ms, kind+"1", mediaChat, kind)
-		if _, _, _, _, err := downloadMedia(context.Background(), client, ms, kind+"1", mediaChat); err != nil || got.MediaType != want {
-			t.Errorf("%s: %v, media type %v", kind, err, got.MediaType)
+		if _, err := download(kind + "1"); err != nil || got.GetMediaType() != want {
+			t.Errorf("%s: %v, media type %v", kind, err, got.GetMediaType())
 		}
 	}
 }
@@ -99,12 +98,11 @@ func TestDownloadMediaErrors(t *testing.T) {
 	client, api := newTestClient(t)
 	api.download = func(whatsmeow.DownloadableMessage) ([]byte, error) { return nil, errors.New("network down") }
 	storeMedia(t, ms, "img", mediaChat, "image")
-	storeMedia(t, ms, "sticker", mediaChat, "sticker")
-	if err := ms.StoreMessage("text", mediaChat, "5511999", "hi", time.Now(), false, "", "", "", nil, nil, nil, 0); err != nil {
+	if err := putMessage(ms.db, storedMessage{ID: "text", ChatJID: mediaChat, Sender: "5511999", Content: "hi", Timestamp: time.Now(), IsFromMe: false}); err != nil {
 		t.Fatal(err)
 	}
-	// A NULL url fails the full media query, and the basic one finds the message without download data.
-	if _, err := ms.db.Exec("INSERT INTO messages (id, chat_jid, media_type, filename) VALUES ('old', ?, 'image', 'a.jpg')", mediaChat); err != nil {
+	// A message without download data, as a revoke leaves it.
+	if err := putMessage(ms.db, storedMessage{ID: "old", ChatJID: mediaChat, Timestamp: time.Now(), mediaInfo: mediaInfo{Type: "image", Filename: "a.jpg"}}); err != nil {
 		t.Fatal(err)
 	}
 	// A file where the chat directory goes.
@@ -118,13 +116,12 @@ func TestDownloadMediaErrors(t *testing.T) {
 		{"missing", mediaChat, "failed to find message"},
 		{"text", mediaChat, "not a media message"},
 		{"old", mediaChat, "incomplete media information"},
-		{"sticker", mediaChat, "unsupported media type: sticker"},
 		{"img", mediaChat, "failed to download media: network down"},
 		{"blocked", blocked, "failed to create chat directory"},
 	} {
-		ok, _, _, _, err := downloadMedia(context.Background(), client, ms, c.id, c.chat)
-		if ok || err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: %t %v, want %q", c.id, ok, err, c.want)
+		_, err := downloadMedia(context.Background(), client, ms, downloadRequest{MessageID: c.id, ChatJID: c.chat})
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", c.id, err, c.want)
 		}
 	}
 
@@ -135,7 +132,7 @@ func TestDownloadMediaErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Chmod(dir, 0700)
-	if _, _, _, _, err := downloadMedia(context.Background(), client, ms, "img", mediaChat); err == nil || !strings.Contains(err.Error(), "failed to save media file") {
+	if _, err := downloadMedia(context.Background(), client, ms, downloadRequest{MessageID: "img", ChatJID: mediaChat}); err == nil || !strings.Contains(err.Error(), "failed to save media file") {
 		t.Errorf("err = %v, want a save error", err)
 	}
 }
@@ -153,16 +150,16 @@ func TestDownloadMediaRetriesExpiredURL(t *testing.T) {
 		}
 		return []byte("fresh"), nil
 	}
-	handle := eventHandler(client, ms, waLog.Noop)
+	handle := eventHandler(client, ms)
 	api.onRetryDone = func() {
-		handle(retryNotification(t, "exp", waMmsRetry.MediaRetryNotification_SUCCESS, "/v/t62/new.enc"))
+		handle(retryNotification(t, "exp", waMmsRetry.MediaRetryNotification_SUCCESS, "/v/t62/new.enc?oh=x"))
 	}
 
-	ok, _, _, path, err := downloadMedia(context.Background(), client, ms, "exp", mediaChat)
-	if !ok || err != nil {
+	path, err := downloadMedia(context.Background(), client, ms, downloadRequest{MessageID: "exp", ChatJID: mediaChat})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if data, _ := os.ReadFile(path); string(data) != "fresh" || strings.Join(paths, ",") != "/v/t62/old.enc,/v/t62/new.enc" {
+	if data, _ := os.ReadFile(path); string(data) != "fresh" || strings.Join(paths, ",") != "/v/t62/old.enc?ccb=1,/v/t62/new.enc?oh=x" {
 		t.Errorf("file = %q, download paths = %v", data, paths)
 	}
 	if info := api.retryInfo; info.ID != "exp" || info.Chat.String() != mediaChat || info.Sender.String() != mediaChat || info.IsGroup {
@@ -170,7 +167,7 @@ func TestDownloadMediaRetriesExpiredURL(t *testing.T) {
 	}
 	var url string
 	ms.db.QueryRow("SELECT url FROM messages WHERE id = 'exp'").Scan(&url)
-	if url != "https://mmg.whatsapp.net/v/t62/new.enc" {
+	if url != "https://mmg.whatsapp.net/v/t62/new.enc?oh=x" {
 		t.Errorf("stored url = %q", url)
 	}
 	if _, ok := mediaRetryWaiters.Load("exp"); ok {
@@ -181,18 +178,19 @@ func TestDownloadMediaRetriesExpiredURL(t *testing.T) {
 func TestRetryMediaDownloadErrors(t *testing.T) {
 	ms := newTestStore(t)
 	client, api := newTestClient(t)
-	handle := eventHandler(client, ms, waLog.Noop)
+	handle := eventHandler(client, ms)
 	storeMedia(t, ms, "m", mediaChat, "image")
 	storeMedia(t, ms, "bad-chat", "1:x@s.whatsapp.net", "image")
 	retry := func(ctx context.Context, id, chat string) error {
-		_, err := retryMediaDownload(ctx, client, ms, &MediaDownloader{MediaKey: mediaKey}, id, chat)
+		m, err := ms.Message(chat, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = retryMediaDownload(ctx, client, ms, m)
 		return err
 	}
 	answer := func(evt *events.MediaRetry) { api.onRetryDone = func() { handle(evt) } }
 
-	if err := retry(context.Background(), "missing", mediaChat); err == nil || !strings.Contains(err.Error(), "failed to load message") {
-		t.Errorf("missing message: %v", err)
-	}
 	if err := retry(context.Background(), "bad-chat", "1:x@s.whatsapp.net"); err == nil || !strings.Contains(err.Error(), "invalid chat JID") {
 		t.Errorf("bad chat: %v", err)
 	}
@@ -222,10 +220,9 @@ func TestRetryMediaDownloadErrors(t *testing.T) {
 	// The new path is still used when it cannot be saved.
 	api.download = func(msg whatsmeow.DownloadableMessage) ([]byte, error) { return []byte(msg.GetDirectPath()), nil }
 	answer(retryNotification(t, "m", waMmsRetry.MediaRetryNotification_SUCCESS, "/new"))
+	m, _ := ms.Message(mediaChat, "m")
 	ms.db.Exec("DROP TABLE messages")
-	ms.db.Exec("CREATE TABLE messages (id TEXT, chat_jid TEXT, sender TEXT, is_from_me BOOLEAN)")
-	ms.db.Exec("INSERT INTO messages VALUES ('m', ?, '5511999', 0)", mediaChat)
-	data, err := retryMediaDownload(context.Background(), client, ms, &MediaDownloader{MediaKey: mediaKey}, "m", mediaChat)
+	data, err := retryMediaDownload(context.Background(), client, ms, m)
 	if err != nil || string(data) != "/new" {
 		t.Errorf("download after unsaved path = %q, %v", data, err)
 	}
@@ -255,15 +252,15 @@ func TestWriteFileAtomic(t *testing.T) {
 	}
 }
 
-func TestExtractDirectPathFromURL(t *testing.T) {
+func TestDirectPathFromURL(t *testing.T) {
 	cases := map[string]string{
-		"https://mmg.whatsapp.net/v/t62.7118-24/1_2_n.enc?ccb=11-4&oh=x": "/v/t62.7118-24/1_2_n.enc",
+		"https://mmg.whatsapp.net/v/t62.7118-24/1_2_n.enc?ccb=11-4&oh=x": "/v/t62.7118-24/1_2_n.enc?ccb=11-4&oh=x",
 		"https://mmg.whatsapp.net/v/t62/abc.enc":                         "/v/t62/abc.enc",
 		"no-domain":                                                      "no-domain",
 	}
 	for in, want := range cases {
-		if got := extractDirectPathFromURL(in); got != want {
-			t.Errorf("extractDirectPathFromURL(%q) = %q, want %q", in, got, want)
+		if got := directPathFromURL(in); got != want {
+			t.Errorf("directPathFromURL(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

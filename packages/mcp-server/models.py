@@ -1,7 +1,7 @@
 """Structures returned by the SQLite reads."""
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 
 @dataclass
@@ -24,6 +24,9 @@ class Message:
         self.edited = bool(self.edited)
         self.deleted = bool(self.deleted)
 
+    def to_json(self) -> Dict[str, Any]:
+        return {**asdict(self), "timestamp": self.timestamp.isoformat()}
+
 
 @dataclass
 class Chat:
@@ -37,11 +40,6 @@ class Chat:
     def __post_init__(self):
         if self.last_is_from_me is not None:
             self.last_is_from_me = bool(self.last_is_from_me)
-
-    @property
-    def is_group(self) -> bool:
-        """Determine if chat is a group based on JID pattern."""
-        return self.jid.endswith("@g.us")
 
 
 @dataclass

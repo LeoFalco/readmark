@@ -10,8 +10,6 @@ import (
 	"net/http"
 	"os"
 	"time"
-
-	waLog "go.mau.fi/whatsmeow/util/log"
 )
 
 // webhookEvent is the JSON body posted for each new live message.
@@ -43,14 +41,14 @@ var messageWebhook = webhook{
 }
 
 // send posts the event in the background, so a slow receiver never blocks the whatsmeow event handler.
-func (h webhook) send(evt webhookEvent, logger waLog.Logger) {
+func (h webhook) send(evt webhookEvent) {
 	if h.url == "" {
 		return
 	}
 	body, _ := json.Marshal(evt)
 	go func() {
 		if err := h.deliver(body); err != nil {
-			logger.Warnf("Webhook for message %s failed: %v", evt.ID, err)
+			appLog.Warnf("Webhook for message %s failed: %v", evt.ID, err)
 		}
 	}()
 }

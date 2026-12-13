@@ -15,8 +15,6 @@ import (
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
-	"go.mau.fi/whatsmeow/types"
-	"go.mau.fi/whatsmeow/types/events"
 	waLog "go.mau.fi/whatsmeow/util/log"
 )
 
@@ -47,7 +45,7 @@ func main() {
 	}
 	defer messageStore.Close()
 
-	wmClient.AddEventHandler(eventHandler(client, messageStore, logger))
+	wmClient.AddEventHandler(eventHandler(client, messageStore))
 
 	if err := login(client, logger, os.Stdout); err != nil {
 		logger.Errorf("%v", err)
@@ -98,58 +96,8 @@ func openDevice(logger, dbLog waLog.Logger) (*store.Device, error) {
 	return deviceStore, nil
 }
 
-func eventHandler(client *bridgeClient, messageStore *MessageStore, logger waLog.Logger) func(any) {
-	return func(evt any) {
-		switch v := evt.(type) {
-		case *events.Message:
-			handleMessage(client, messageStore, v, logger)
-
-		case *events.MediaRetry:
-			if ch, ok := mediaRetryWaiters.Load(v.MessageID); ok {
-				select {
-				case ch.(chan *events.MediaRetry) <- v:
-				default:
-				}
-			}
-
-		case *events.Presence:
-			recordPresence(v)
-
-		case *events.HistorySync:
-			handleHistorySync(client, messageStore, v, logger)
-
-		case *events.GroupInfo:
-			if v.Name != nil {
-				if _, err := messageStore.db.Exec("UPDATE chats SET name = ? WHERE jid = ?", v.Name.Name, v.JID.String()); err != nil {
-					logger.Warnf("Failed to update group name: %v", err)
-				}
-			}
-
-		case *events.Connected:
-			logger.Infof("Connected to WhatsApp")
-
-		case *events.LoggedOut:
-			logger.Warnf("Device logged out, please scan QR code to log in again")
-
-		case *events.Disconnected:
-			logger.Warnf("Disconnected from WhatsApp")
-
-		case *events.KeepAliveTimeout:
-			logger.Warnf("Keepalive timeout (errors: %d)", v.ErrorCount)
-
-		case *events.Receipt:
-			// A read receipt from the account owner means the owner read the chat on the phone or on another device.
-			if v.IsFromMe && (v.Type == types.ReceiptTypeRead || v.Type == types.ReceiptTypeReadSelf) {
-				if err := messageStore.MarkChatRead(v.Chat.String(), v.Timestamp); err != nil {
-					logger.Warnf("Failed to store read receipt: %v", err)
-				}
-			}
-		}
-	}
-}
-
-// connectSettleDelay gives the connection time to settle before checking IsConnected.
-var connectSettleDelay = 2 * time.Second
+// connectTimeout bounds the wait for the connection to be up and logged in after Connect.
+var connectTimeout = 30 * time.Second
 
 // login connects, pairing with a QR code printed to qrOut when the device has no session yet.
 func login(client *bridgeClient, logger waLog.Logger, qrOut io.Writer) error {
@@ -184,9 +132,7 @@ func login(client *bridgeClient, logger waLog.Logger, qrOut io.Writer) error {
 		return fmt.Errorf("failed to connect: %w", err)
 	}
 
-	time.Sleep(connectSettleDelay)
-
-	if !client.IsConnected() {
+	if !client.WaitForConnection(connectTimeout) {
 		return errors.New("failed to establish stable connection")
 	}
 	logger.Infof("Connected and ready")

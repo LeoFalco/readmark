@@ -70,12 +70,12 @@ func TestUnreadSinceCountsOnlyAfterReadAndOwnReply(t *testing.T) {
 		{"new", 4, false},
 	}
 	for _, m := range msgs {
-		if err := store.StoreMessage(m.id, chat, "5511999", "hi", at(m.min), m.mine, "", "", "", nil, nil, nil, 0); err != nil {
+		if err := putMessage(store.db, storedMessage{ID: m.id, ChatJID: chat, Sender: "5511999", Content: "hi", Timestamp: at(m.min), IsFromMe: m.mine}); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	rows, err := store.db.Query("SELECT m.id FROM messages m WHERE m.chat_jid = ? AND m.is_from_me = 0 AND m.timestamp > "+unreadSince, chat)
+	rows, err := store.db.Query("SELECT id FROM unread_messages WHERE chat_jid = ?", chat)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,22 +96,10 @@ func TestUnreadSinceCountsOnlyAfterReadAndOwnReply(t *testing.T) {
 	}
 }
 
-func TestStoreMessageSkipsEmpty(t *testing.T) {
-	store := newTestStore(t)
-	if err := store.StoreMessage("e", "5511999@s.whatsapp.net", "5511999", "", time.Now(), false, "", "", "", nil, nil, nil, 0); err != nil {
-		t.Fatal(err)
-	}
-	var n int
-	store.db.QueryRow("SELECT COUNT(*) FROM messages").Scan(&n)
-	if n != 0 {
-		t.Errorf("stored %d messages, want 0", n)
-	}
-}
-
 func TestApplyRevokeWithoutAuthorMatchesNothing(t *testing.T) {
 	store := newTestStore(t)
 	store.StoreChat("5511999@s.whatsapp.net", "Ana", time.Now())
-	store.StoreMessage("m", "5511999@s.whatsapp.net", "", "hi", time.Now(), false, "", "", "", nil, nil, nil, 0)
+	putMessage(store.db, storedMessage{ID: "m", ChatJID: "5511999@s.whatsapp.net", Sender: "", Content: "hi", Timestamp: time.Now(), IsFromMe: false})
 	if applied, err := store.ApplyRevoke([]string{"5511999@s.whatsapp.net"}, "m", false, nil, time.Now()); applied || err != nil {
 		t.Errorf("revoke without author = %t %v", applied, err)
 	}

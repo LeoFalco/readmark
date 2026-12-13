@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 
 import contacts
@@ -21,16 +23,16 @@ class TestWithDatabases:
         assert contacts.contact_name(jid) is None
 
     def test_sender_name_from_address_book_by_bare_lid(self) -> None:
-        assert contacts.get_sender_name("123456789012345") == "Eve Shop"
+        assert contacts.sender_name("123456789012345") == "Eve Shop"
 
-    def test_sender_name_from_full_jid(self) -> None:
-        assert contacts.get_sender_name("5511999990003@s.whatsapp.net") == "Carol Smith"
+    def test_sender_name_from_address_book_by_number(self) -> None:
+        assert contacts.sender_name("5511999990003") == "Carol Smith"
 
     def test_sender_name_from_chats_table(self) -> None:
-        assert contacts.get_sender_name("5511999990001") == "Alice"
+        assert contacts.sender_name("5511999990001") == "Alice"
 
     def test_sender_name_unknown_returns_input(self) -> None:
-        assert contacts.get_sender_name("777") == "777"
+        assert contacts.sender_name("777") == "777"
 
     def test_search_contacts_by_name_skips_groups(self) -> None:
         assert contacts.search_contacts("ali") == [Contact(phone_number="5511999990001", name="Alice", jid=ALICE)]
@@ -53,17 +55,24 @@ class TestWithDatabases:
         ]
 
 
-def test_without_databases_everything_degrades() -> None:
+def test_without_session_database_names_are_missing() -> None:
     assert contacts.contact_name(ALICE) is None
-    assert contacts.get_sender_name("123") == "123"
     assert contacts.search_address_book("a") == []
+    assert contacts.expand_jids([ALICE]) == [ALICE]
+
+
+@pytest.mark.usefixtures("messages_db")
+def test_chat_name_replaces_the_number_only() -> None:
+    assert contacts.chat_name(ALICE, "Alice") == "Alice"
+    assert contacts.chat_name(ALICE, "5511999990001") == "5511999990001"
+    assert contacts.chat_name(LID_CHAT, None) == LID_CHAT
 
 
 @pytest.mark.usefixtures("broken_db")
-def test_broken_databases() -> None:
-    assert contacts.search_contacts("a") == []
+def test_broken_messages_database_is_an_error() -> None:
+    with pytest.raises(sqlite3.Error):
+        contacts.search_contacts("a")
     assert contacts.search_address_book("a") == []
-    assert contacts.get_sender_name("123") == "123"
 
 
 @pytest.mark.usefixtures("session_db")
@@ -79,7 +88,3 @@ def test_expand_lid_to_phone() -> None:
 @pytest.mark.usefixtures("session_db")
 def test_expand_without_mapping() -> None:
     assert contacts.expand_jids([ALICE, FAMILY]) == [ALICE, FAMILY]
-
-
-def test_expand_missing_database() -> None:
-    assert contacts.expand_jids([ALICE]) == [ALICE]

@@ -48,7 +48,7 @@ func TestStartRESTServer(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	// Without the limit the JSON is valid and the error is a different one ("Message or media path is required").
+	// Without the limit the JSON is valid and the error is the usage text instead.
 	if !strings.Contains(string(body), "Invalid request format") {
 		t.Errorf("oversized body was decoded: %d %s", resp.StatusCode, body)
 	}
