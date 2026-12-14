@@ -57,7 +57,11 @@ func post(path string, payload any) Result {
 		}
 		return answer
 	}
-	return Result{Message: fmt.Sprintf("Error: HTTP %d - %s", resp.StatusCode, strings.TrimSpace(string(data)))}
+	message := fmt.Sprintf("Error: HTTP %d - %s", resp.StatusCode, strings.TrimSpace(string(data)))
+	if resp.StatusCode == http.StatusUnauthorized {
+		message += fmt.Sprintf(" (the bridge token is read from %s: is --bridge-dir the bridge's folder?)", tokenPath)
+	}
+	return Result{Message: message}
 }
 
 // write posts a call that changes WhatsApp, which read-only mode refuses.

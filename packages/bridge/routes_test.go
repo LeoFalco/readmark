@@ -107,7 +107,7 @@ func TestForwardRoute(t *testing.T) {
 	if len(rt.api.sent) != 1 || !rt.api.sent[0].msg.GetExtendedTextMessage().GetContextInfo().GetIsForwarded() {
 		t.Errorf("sent = %v", rt.api.sent)
 	}
-	rt.expect("/api/forward", `{"message_id":"nope","chat_jid":"`+mediaChat+`","recipient":"5511888"}`, false, "message to forward not found")
+	rt.expect("/api/forward", `{"message_id":"nope","chat_jid":"`+mediaChat+`","recipient":"5511888"}`, false, "message not found: nope")
 }
 
 func TestReactRoute(t *testing.T) {
@@ -377,7 +377,7 @@ func TestDownloadRoute(t *testing.T) {
 
 	code, out = rt.call("POST", "/api/download", `{"message_id":"nope","chat_jid":"`+mediaChat+`"}`)
 	json.Unmarshal([]byte(out), &res)
-	if code != 500 || res.Success || !strings.Contains(res.Message, "failed to find message") {
+	if code != 500 || res.Success || !strings.Contains(res.Message, "message not found: nope") {
 		t.Errorf("missing download = %d %s", code, out)
 	}
 }

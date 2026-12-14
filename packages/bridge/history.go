@@ -76,7 +76,6 @@ func requestChatHistory(ctx context.Context, client *bridgeClient, messageStore 
 		return "", errors.New("history request canceled before the phone answered")
 	}
 
-	// Messages older than the anchor are the new ones: the anchor was the oldest stored message.
 	var older int
 	if err := messageStore.db.QueryRow(
 		"SELECT COUNT(*) FROM messages WHERE chat_jid = ? AND timestamp < ?", chatJID, anchor.Timestamp,

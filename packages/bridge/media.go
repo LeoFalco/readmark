@@ -49,23 +49,27 @@ func mediaFileName(messageID, filename string) string {
 	return filepath.Base(messageID + "_" + filename)
 }
 
-// downloadMedia saves the media of a stored message under store/<chat>/ and returns its absolute path.
-// A file already downloaded is not fetched again.
 func downloadMedia(ctx context.Context, client *bridgeClient, messageStore *MessageStore, req messageRef) (string, error) {
-	m, err := messageStore.Message(req.ChatJID, req.MessageID)
+	m, _, err := storedInChat(messageStore, req)
 	if err != nil {
-		return "", fmt.Errorf("failed to find message: %w", err)
+		return "", err
 	}
+	return saveMedia(ctx, client, messageStore, m)
+}
+
+// saveMedia saves the media of a stored message under store/<chat>/ and returns its absolute path.
+// A file already downloaded is not fetched again.
+func saveMedia(ctx context.Context, client *bridgeClient, messageStore *MessageStore, m storedMessage) (string, error) {
 	if m.Type == "" {
 		return "", errors.New("not a media message")
 	}
 
-	chatDir := "store/" + strings.ReplaceAll(req.ChatJID, ":", "_")
+	chatDir := "store/" + strings.ReplaceAll(m.ChatJID, ":", "_")
 	if err := os.MkdirAll(chatDir, 0700); err != nil {
 		return "", fmt.Errorf("failed to create chat directory: %w", err)
 	}
 	// The stored name has a resolution of one second, so the ID stops media from the same second overwriting each other.
-	localPath, err := filepath.Abs(filepath.Join(chatDir, mediaFileName(req.MessageID, m.Filename)))
+	localPath, err := filepath.Abs(filepath.Join(chatDir, mediaFileName(m.ID, m.Filename)))
 	if err != nil {
 		return "", fmt.Errorf("failed to get absolute path: %w", err)
 	}
@@ -77,13 +81,13 @@ func downloadMedia(ctx context.Context, client *bridgeClient, messageStore *Mess
 		return "", errors.New("incomplete media information for download")
 	}
 
-	appLog.Infof("Downloading media for message %s in chat %s", req.MessageID, req.ChatJID)
+	appLog.Infof("Downloading media for message %s in chat %s", m.ID, m.ChatJID)
 	data, err := client.Download(ctx, m.mediaInfo)
 	if errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith403) ||
 		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith404) ||
 		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith410) {
 		// 403, 404 and 410 mean the CDN URL expired.
-		appLog.Infof("Media URL expired for %s (%v), requesting media retry from phone", req.MessageID, err)
+		appLog.Infof("Media URL expired for %s (%v), requesting media retry from phone", m.ID, err)
 		data, err = retryMediaDownload(ctx, client, messageStore, m)
 	}
 	if err != nil {

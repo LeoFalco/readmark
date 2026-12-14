@@ -89,7 +89,7 @@ func transcribe(audioPath string) (string, error) {
 		}
 		return "", fmt.Errorf("%v: %s", err, strings.TrimSpace(stderr.String()))
 	}
-	// One line per segment; joining the words also drops the leading space of each.
+	// whisper.cpp prints one line per segment, each starting with a space.
 	return strings.Join(strings.Fields(string(out)), " "), nil
 }
 

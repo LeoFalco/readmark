@@ -52,23 +52,6 @@ func applyEditOrRevoke(client *bridgeClient, messageStore *MessageStore, msg *ev
 	appLog.Infof("[%s] %s of %s by %s: applied=%t", at.Format("2006-01-02 15:04:05"), pm.GetType(), targetID, msg.Info.Sender.User, applied)
 }
 
-type messageRef struct {
-	ChatJID   string `json:"chat_jid"`
-	MessageID string `json:"message_id"`
-}
-
-func storedInChat(messageStore *MessageStore, ref messageRef) (storedMessage, types.JID, error) {
-	m, err := messageStore.Message(ref.ChatJID, ref.MessageID)
-	if err != nil {
-		return m, types.JID{}, fmt.Errorf("message not found: %s", ref.MessageID)
-	}
-	chat, err := parseChatJID(ref.ChatJID)
-	if err != nil {
-		return m, chat, fmt.Errorf("invalid chat_jid: %w", err)
-	}
-	return m, chat, nil
-}
-
 // ownMessage loads a stored message for an edit or a delete for everyone. WhatsApp applies them only
 // from the author, so a message the owner did not send is refused.
 func ownMessage(messageStore *MessageStore, ref messageRef) (storedMessage, types.JID, error) {

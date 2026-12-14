@@ -23,7 +23,7 @@ var (
 // bridgePort is where the bridge serves its REST API (the port in its main.go).
 const (
 	bridgePort = "8080"
-	bridgeAddr = "localhost:" + bridgePort
+	bridgeAddr = "127.0.0.1:" + bridgePort
 )
 
 const readOnlyMsg = "WhatsApp MCP is in read-only mode (WHATSAPP_MCP_READ_ONLY=1): nothing was sent."

@@ -250,17 +250,14 @@ func forwardMessage(ctx context.Context, client *bridgeClient, messageStore *Mes
 		return "", fmt.Errorf("error parsing JID: %v", err)
 	}
 
-	original, err := messageStore.Message(req.ChatJID, req.MessageID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("message to forward not found: %s", req.MessageID)
-	}
+	original, _, err := storedInChat(messageStore, req.messageRef)
 	if err != nil {
-		return "", fmt.Errorf("failed to load message to forward %s: %v", req.MessageID, err)
+		return "", err
 	}
 
 	msg := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(original.Content)}}
 	if original.Type != "" {
-		path, err := downloadMedia(ctx, client, messageStore, req.messageRef)
+		path, err := saveMedia(ctx, client, messageStore, original)
 		if err != nil {
 			return "", fmt.Errorf("error downloading media to forward: %v", err)
 		}

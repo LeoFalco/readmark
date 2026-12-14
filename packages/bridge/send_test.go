@@ -346,13 +346,13 @@ func TestForwardMessage(t *testing.T) {
 		want                string
 	}{
 		{"bad recipient", "t1", "1:x@s.whatsapp.net", func() {}, "error parsing JID"},
-		{"missing", "nope", "5511888", func() {}, "message to forward not found: nope"},
+		{"missing", "nope", "5511888", func() {}, "message not found: nope"},
 		{"download error", "aud1", "5511888", func() {
 			api.download = func(whatsmeow.DownloadableMessage) ([]byte, error) { return nil, errors.New("network down") }
 		}, "error downloading media to forward"},
 		{"not ogg", "aud1", "5511888", func() { api.download = download }, "failed to analyze Ogg Opus"},
 		{"send error", "t1", "5511888", func() { api.sendErr = errors.New("timeout") }, "error sending message: timeout"},
-		{"database error", "t1", "5511888", func() { ms.db.Exec("DROP TABLE messages") }, "failed to load message to forward"},
+		{"database error", "t1", "5511888", func() { ms.db.Exec("DROP TABLE messages") }, "failed to load message t1"},
 	} {
 		api.connected, api.sendErr = true, nil
 		c.setup()

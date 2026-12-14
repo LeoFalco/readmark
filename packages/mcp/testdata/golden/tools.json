@@ -205,6 +205,10 @@
         },
         "sort_by": {
           "default": "last_active",
+          "enum": [
+            "last_active",
+            "name"
+          ],
           "title": "Sort By",
           "type": "string"
         }

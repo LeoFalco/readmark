@@ -105,7 +105,6 @@ func toolResult(name string, value any, err error) *mcp.CallToolResult {
 	return res
 }
 
-// Arguments of the tools without a function of their own in messages.go, bridge.go and audio.go.
 type (
 	queryArgs struct {
 		Query string `json:"query"`
@@ -205,7 +204,7 @@ func newServer(watcher *channelWatcher) *mcp.Server {
 	addTool(s, "list_messages", withErr(listMessages), defaults(map[string]any{
 		"limit": 20, "page": 0, "include_context": true, "context_before": 1, "context_after": 1}))
 	addTool(s, "list_chats", withErr(listChats), defaults(pagination),
-		defaults(map[string]any{"include_last_message": true, "sort_by": "last_active"}))
+		defaults(map[string]any{"include_last_message": true, "sort_by": "last_active"}), enum("sort_by", "last_active", "name"))
 	addTool(s, "get_chat", withErr(func(a getChatArgs) (*Chat, error) { return getChat(a.ChatJID, a.IncludeLastMessage) }),
 		defaults(map[string]any{"include_last_message": true}))
 	addTool(s, "get_direct_chat_by_contact",

@@ -76,7 +76,7 @@ func analyzeOggOpus(data []byte) (duration uint32, waveform []byte, err error) {
 		duration = uint32(math.Ceil(durationSeconds))
 	} else {
 		appLog.Warnf("No valid granule position found, using estimation")
-		durationEstimate := float64(len(data)) / 2000.0 // rough estimate
+		durationEstimate := float64(len(data)) / 2000.0
 		duration = uint32(durationEstimate)
 	}
 
@@ -98,7 +98,6 @@ func placeholderWaveform(duration uint32) []byte {
 	const waveformLength = 64
 	waveform := make([]byte, waveformLength)
 
-	// A local generator seeded with the duration, so that the same duration gives the same waveform.
 	// The global rand.Seed is ignored from Go 1.24 on.
 	rng := rand.New(rand.NewSource(int64(duration)))
 

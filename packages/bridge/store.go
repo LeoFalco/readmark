@@ -3,12 +3,14 @@ package main
 import (
 	"database/sql"
 	_ "embed"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
+	"go.mau.fi/whatsmeow/types"
 )
 
 //go:embed schema.sql
@@ -146,6 +148,27 @@ func (store *MessageStore) queryMessage(where string, args ...any) (storedMessag
 // Message loads a stored message; the error is sql.ErrNoRows when there is none.
 func (store *MessageStore) Message(chatJID, id string) (storedMessage, error) {
 	return store.queryMessage("id = ? AND chat_jid = ?", id, chatJID)
+}
+
+type messageRef struct {
+	ChatJID   string `json:"chat_jid"`
+	MessageID string `json:"message_id"`
+}
+
+// storedInChat loads the message a request names, with its chat JID.
+func storedInChat(messageStore *MessageStore, ref messageRef) (storedMessage, types.JID, error) {
+	chat, err := parseChatJID(ref.ChatJID)
+	if err != nil {
+		return storedMessage{}, chat, fmt.Errorf("invalid chat_jid: %w", err)
+	}
+	m, err := messageStore.Message(ref.ChatJID, ref.MessageID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return m, chat, fmt.Errorf("message not found: %s", ref.MessageID)
+	}
+	if err != nil {
+		return m, chat, fmt.Errorf("failed to load message %s: %w", ref.MessageID, err)
+	}
+	return m, chat, nil
 }
 
 // MessageByID loads a stored message by its ID alone, from whichever chat has it.

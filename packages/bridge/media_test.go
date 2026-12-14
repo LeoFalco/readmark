@@ -113,7 +113,7 @@ func TestDownloadMediaErrors(t *testing.T) {
 	}
 
 	for _, c := range []struct{ id, chat, want string }{
-		{"missing", mediaChat, "failed to find message"},
+		{"missing", mediaChat, "message not found: missing"},
 		{"text", mediaChat, "not a media message"},
 		{"old", mediaChat, "incomplete media information"},
 		{"img", mediaChat, "failed to download media: network down"},

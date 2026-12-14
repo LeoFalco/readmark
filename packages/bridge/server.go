@@ -192,7 +192,6 @@ func newRESTHandler(client *bridgeClient, messageStore *MessageStore, token stri
 // startRESTServer returns only after it binds the port. If the port is in use, the bridge exits
 // instead of running without an API. Later Serve errors arrive on serveErr.
 func startRESTServer(client *bridgeClient, messageStore *MessageStore, port int, serveErr chan<- error) (*http.Server, error) {
-	// Bind the port and load the token before building the handler, so a failure here leaves nothing half done.
 	serverAddr := fmt.Sprintf("127.0.0.1:%d", port)
 	ln, err := net.Listen("tcp", serverAddr)
 	if err != nil {

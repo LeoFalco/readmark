@@ -58,8 +58,10 @@ func extractTextContent(msg *waE2E.Message) string {
 	return ""
 }
 
-func extractMediaInfo(msg *waE2E.Message) mediaInfo {
-	stamp := time.Now().Format("20060102_150405")
+// extractMediaInfo names the file after the message time, so a message delivered again keeps the name
+// of the file already downloaded.
+func extractMediaInfo(msg *waE2E.Message, sent time.Time) mediaInfo {
+	stamp := sent.Local().Format("20060102_150405")
 	if img := msg.GetImageMessage(); img != nil {
 		return mediaInfo{"image", "image_" + stamp + ".jpg",
 			img.GetURL(), img.GetMediaKey(), img.GetFileSHA256(), img.GetFileEncSHA256(), img.GetFileLength()}
@@ -88,7 +90,7 @@ func extractMediaInfo(msg *waE2E.Message) mediaInfo {
 func newStoredMessage(id, chatJID, sender string, timestamp time.Time, isFromMe bool, msg *waE2E.Message) (m storedMessage, ok bool) {
 	m = storedMessage{
 		ID: id, ChatJID: chatJID, Sender: sender, Timestamp: timestamp, IsFromMe: isFromMe,
-		Content: extractTextContent(msg), mediaInfo: extractMediaInfo(msg), ForwardingScore: forwardingScore(msg),
+		Content: extractTextContent(msg), mediaInfo: extractMediaInfo(msg, timestamp), ForwardingScore: forwardingScore(msg),
 	}
 	return m, m.Content != "" || m.Type != ""
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -34,7 +33,6 @@ func historyMsg(id string, ts uint64) *waHistorySync.HistorySyncMsg {
 func TestHistorySyncKeepsConversationWhenFirstMessageHasNoTimestamp(t *testing.T) {
 	store := newTestStore(t)
 	const chat = "5511999@s.whatsapp.net"
-	// With the name already stored, chatName does not need the client.
 	if err := store.StoreChat(chat, "Ana", time.Unix(1, 0)); err != nil {
 		t.Fatal(err)
 	}
@@ -80,44 +78,30 @@ func textMessage(id, sender, text string) *events.Message {
 	}
 }
 
-func TestExtractTextContent(t *testing.T) {
+// A message becomes a row with its text or caption and its media; the file name comes from the
+// message time, so a message delivered again (history sync) finds the file already downloaded.
+func TestNewStoredMessage(t *testing.T) {
+	sent := time.Date(2024, 5, 1, 9, 30, 15, 0, time.Local)
 	for _, c := range []struct {
-		msg  *waE2E.Message
-		want string
+		msg                     *waE2E.Message
+		content, kind, filename string
 	}{
-		{nil, ""},
-		{&waE2E.Message{}, ""},
-		{&waE2E.Message{Conversation: proto.String("a")}, "a"},
-		{&waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String("b")}}, "b"},
-		{&waE2E.Message{ImageMessage: &waE2E.ImageMessage{Caption: proto.String("c")}}, "c"},
-		{&waE2E.Message{VideoMessage: &waE2E.VideoMessage{Caption: proto.String("d")}}, "d"},
-		{&waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{Caption: proto.String("e")}}, "e"},
+		{&waE2E.Message{Conversation: proto.String("a")}, "a", "", ""},
+		{&waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String("b")}}, "b", "", ""},
+		{&waE2E.Message{ImageMessage: &waE2E.ImageMessage{Caption: proto.String("c"), URL: proto.String("u")}}, "c", "image", "image_20240501_093015.jpg"},
+		{&waE2E.Message{VideoMessage: &waE2E.VideoMessage{Caption: proto.String("d"), URL: proto.String("u")}}, "d", "video", "video_20240501_093015.mp4"},
+		{&waE2E.Message{AudioMessage: &waE2E.AudioMessage{URL: proto.String("u")}}, "", "audio", "audio_20240501_093015.ogg"},
+		{&waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{Caption: proto.String("e"), URL: proto.String("u"), FileName: proto.String("r.pdf")}}, "e", "document", "r.pdf"},
+		{&waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{URL: proto.String("u")}}, "", "document", "document_20240501_093015"},
 	} {
-		if got := extractTextContent(c.msg); got != c.want {
-			t.Errorf("extractTextContent(%v) = %q, want %q", c.msg, got, c.want)
+		m, ok := newStoredMessage("id", "chat", "s", sent, false, c.msg)
+		if !ok || m.Content != c.content || m.Type != c.kind || m.Filename != c.filename || (m.Type != "" && m.URL != "u") {
+			t.Errorf("newStoredMessage(%v) = %t %q %q %q %q, want %q %q %q", c.msg, ok, m.Content, m.Type, m.Filename, m.URL, c.content, c.kind, c.filename)
 		}
 	}
-}
-
-func TestExtractMediaInfo(t *testing.T) {
-	for _, c := range []struct {
-		msg            *waE2E.Message
-		kind, filename string
-	}{
-		{nil, "", ""},
-		{&waE2E.Message{Conversation: proto.String("x")}, "", ""},
-		{&waE2E.Message{ImageMessage: &waE2E.ImageMessage{URL: proto.String("u")}}, "image", "image_*.jpg"},
-		{&waE2E.Message{VideoMessage: &waE2E.VideoMessage{URL: proto.String("u")}}, "video", "video_*.mp4"},
-		{&waE2E.Message{AudioMessage: &waE2E.AudioMessage{URL: proto.String("u")}}, "audio", "audio_*.ogg"},
-		{&waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{URL: proto.String("u"), FileName: proto.String("r.pdf")}}, "document", "r.pdf"},
-		{&waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{URL: proto.String("u")}}, "document", "document_*"},
-	} {
-		m := extractMediaInfo(c.msg)
-		if ok, _ := filepath.Match(c.filename, m.Filename); m.Type != c.kind || !ok {
-			t.Errorf("extractMediaInfo(%v) = %q %q, want %q %q", c.msg, m.Type, m.Filename, c.kind, c.filename)
-		}
-		if m.Type != "" && m.URL != "u" {
-			t.Errorf("url = %q, want u", m.URL)
+	for _, msg := range []*waE2E.Message{nil, {}} {
+		if _, ok := newStoredMessage("id", "chat", "s", sent, false, msg); ok {
+			t.Errorf("newStoredMessage(%v) kept a message without text or media", msg)
 		}
 	}
 }

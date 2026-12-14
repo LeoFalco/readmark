@@ -77,10 +77,9 @@ type channelWatcher struct {
 	send     func(ctx context.Context, method string, params any) error
 	interval time.Duration
 
-	mu       sync.Mutex
-	cancel   context.CancelFunc
-	done     chan struct{}
-	chatJIDs []string
+	mu     sync.Mutex
+	cancel context.CancelFunc
+	done   chan struct{}
 }
 
 // watch starts following these chats, replacing any earlier watch.
@@ -89,7 +88,7 @@ func (w *channelWatcher) watch(chatJIDs []string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	w.mu.Lock()
-	w.cancel, w.done, w.chatJIDs = cancel, done, chatJIDs
+	w.cancel, w.done = cancel, done
 	w.mu.Unlock()
 	cursor := startCursor()
 	go func() {
@@ -112,7 +111,6 @@ func (w *channelWatcher) unwatch() {
 		<-w.done
 		w.cancel = nil
 	}
-	w.chatJIDs = nil
 }
 
 func watchChats(w *channelWatcher, chatJIDs []string) WatchResult {

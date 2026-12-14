@@ -64,7 +64,6 @@ func TestWebhookOffWithoutURL(t *testing.T) {
 	testWebhook(t, "")
 	client, _ := newTestClient(t)
 	ms := newTestStore(t)
-	// Without the early return, the post to an empty URL would fail and log a warning.
 	messageWebhook.attempts = 1
 	buf := captureAppLog(t)
 	handleMessage(client, ms, textMessage("w2", "5511999", "hello"))

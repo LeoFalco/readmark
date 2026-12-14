@@ -150,14 +150,14 @@ func TestTranscribeAudio(t *testing.T) {
 func TestPostFailures(t *testing.T) {
 	isolate(t)
 	setPaths(t.TempDir(), "/bridge")
-	if r := post("last_seen", nil); r.Success || r.Message != "WhatsApp bridge is down (localhost:8080). Start it with `cd /bridge && ./whatsapp-bridge`." {
+	if r := post("last_seen", nil); r.Success || r.Message != "WhatsApp bridge is down (127.0.0.1:8080). Start it with `cd /bridge && ./whatsapp-bridge`." {
 		t.Errorf("down: %+v", r)
 	}
 	cases := []struct {
 		contentType, body, want string
 		status                  int
 	}{
-		{"text/plain", "unauthorized\n", "Error: HTTP 401 - unauthorized", 401},
+		{"text/plain", "unauthorized\n", "Error: HTTP 401 - unauthorized (the bridge token is read from /bridge/store/api_token: is --bridge-dir the bridge's folder?)", 401},
 		{"application/json", `not json`, "Request error: invalid character 'o' in literal null (expecting 'u')", 200},
 	}
 	for _, c := range cases {
