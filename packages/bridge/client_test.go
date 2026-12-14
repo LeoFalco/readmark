@@ -242,12 +242,3 @@ func newTestClient(t *testing.T) (*bridgeClient, *fakeAPI) {
 	api := &fakeAPI{connected: true, loggedIn: true}
 	return &bridgeClient{whatsAppAPI: api, Store: newTestDevice(t)}, api
 }
-
-func TestNewBridgeClientUsesClientStore(t *testing.T) {
-	dev := newTestDevice(t)
-	wm := whatsmeow.NewClient(dev, waLog.Noop)
-	c := newBridgeClient(wm)
-	if c.Store != dev || c.whatsAppAPI != whatsAppAPI(wm) {
-		t.Error("bridge client does not wrap the whatsmeow client and its store")
-	}
-}

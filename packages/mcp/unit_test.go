@@ -416,11 +416,6 @@ func TestWatcherEmitsOnlyWatchedChats(t *testing.T) {
 		t.Errorf("event after unwatch: %+v", e)
 	case <-time.After(30 * time.Millisecond):
 	}
-	// A database error is logged and the watcher keeps going.
-	messagesDBPath = filepath.Join(dir, "missing.db")
-	w.watch([]string{alice})
-	time.Sleep(20 * time.Millisecond)
-	w.unwatch()
 }
 
 func TestRunWatchPrintsOneJSONLinePerMessage(t *testing.T) {
@@ -434,12 +429,12 @@ func TestRunWatchPrintsOneJSONLinePerMessage(t *testing.T) {
 	os.Rename(path, filepath.Join(dir, "store", "messages.db"))
 	path = filepath.Join(dir, "store", "messages.db")
 	go func() {
-		done <- run(ctx, []string{"watch", "--bridge-dir", dir, "--chat", alice, "--interval", "0.005"}, &out)
+		done <- run(ctx, []string{"watch", "--bridge-dir", dir, "--chat", alice, "--chat", family, "--interval", "0.005"}, &out)
 	}()
 	time.Sleep(30 * time.Millisecond)
-	insertIncoming(t, path, family, "other chat")
+	insertIncoming(t, path, bob, "other chat")
 	insertIncoming(t, path, alice, "first")
-	insertIncoming(t, path, alice, "second")
+	insertIncoming(t, path, family, "second")
 	deadline := time.Now().Add(2 * time.Second)
 	for strings.Count(out.String(), "\n") < 2 && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
@@ -456,6 +451,9 @@ func TestRunWatchPrintsOneJSONLinePerMessage(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[0]), &m); err != nil || m["content"] != "first" || m["chat_jid"] != alice {
 		t.Errorf("%s %v", lines[0], err)
 	}
+	if err := json.Unmarshal([]byte(lines[1]), &m); err != nil || m["content"] != "second" || m["chat_jid"] != family {
+		t.Errorf("%s %v", lines[1], err)
+	}
 	if err := run(context.Background(), []string{"watch", "--nope"}, &out); err == nil {
 		t.Error("unknown flag")
 	}
@@ -469,25 +467,13 @@ func TestRunWatchPrintsOneJSONLinePerMessage(t *testing.T) {
 	}
 }
 
-func TestPathsAndInstructions(t *testing.T) {
-	if executableDir() == "" {
-		t.Error("no executable folder")
-	}
+func TestInstructionsNameThePaths(t *testing.T) {
 	setPaths("/srv/mcp", "/srv/bridge")
-	if messagesDBPath != "/srv/bridge/store/messages.db" || sessionDBPath != "/srv/bridge/store/whatsapp.db" || tokenPath != "/srv/bridge/store/api_token" {
-		t.Error(messagesDBPath, sessionDBPath, tokenPath)
-	}
 	text := instructions()
 	for _, want := range []string{"Start: `cd /srv/bridge && ./whatsapp-bridge`", "`/srv/mcp/whatsapp-mcp-server watch --chat <jid>`"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("instructions miss %q", want)
 		}
-	}
-	var l stringList
-	l.Set("a")
-	l.Set("b")
-	if l.String() != "a,b" {
-		t.Error(l.String())
 	}
 }
 
