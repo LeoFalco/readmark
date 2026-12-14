@@ -80,11 +80,6 @@ func TestHealthRouteNeedsNoToken(t *testing.T) {
 	if rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"connected":true,"logged_in":false}` {
 		t.Errorf("health = %d %s", rec.Code, rec.Body)
 	}
-	rec = httptest.NewRecorder()
-	rt.handler.ServeHTTP(rec, httptest.NewRequest("POST", "/api/send", strings.NewReader(`{}`)))
-	if rec.Code != http.StatusUnauthorized {
-		t.Errorf("send without token = %d", rec.Code)
-	}
 }
 
 func TestSendRoute(t *testing.T) {

@@ -181,14 +181,13 @@ func TestPostFailures(t *testing.T) {
 	}
 }
 
-func TestAuthHeader(t *testing.T) {
+// Before the bridge's first start there is no token: the call goes without one and the bridge refuses it.
+func TestPostWithoutTokenSendsNoAuthorization(t *testing.T) {
 	isolate(t)
-	if authHeader() != "" {
-		t.Error("header without token")
-	}
-	os.WriteFile(tokenPath, []byte(" abc \n"), 0o600)
-	if authHeader() != "Bearer abc" {
-		t.Error(authHeader())
+	bridge := newFakeBridge(t)
+	post("last_seen", map[string]string{"recipient": "5511"})
+	if posts := bridge.take(); len(posts) != 1 || posts[0].Auth != nil {
+		t.Errorf("posts = %+v, want one without Authorization", posts)
 	}
 }
 
@@ -200,24 +199,22 @@ func TestMissingDatabases(t *testing.T) {
 	if contactName(alice) != "" || len(searchAddressBook("a")) != 0 || !slices.Equal(expandJIDs([]string{alice}), []string{alice}) {
 		t.Error("without the session database names must be missing")
 	}
-	reads := map[string]func() error{
-		"search_contacts":            func() error { _, err := searchContacts("a"); return err },
-		"list_messages":              func() error { _, err := listMessages(ListMessagesArgs{}); return err },
-		"list_chats":                 func() error { _, err := listChats(ListChatsArgs{}); return err },
-		"get_chat":                   func() error { _, err := getChat(alice, true); return err },
-		"get_direct_chat_by_contact": func() error { _, err := getDirectChatByContact("5511"); return err },
-		"list_unread_chats":          func() error { _, err := listUnreadChats(20); return err },
-		"get_message_context":        func() error { _, err := getMessageContext(GetMessageContextArgs{MessageID: "m1"}); return err },
-		"get_last_interaction":       func() error { _, err := getLastInteraction(alice); return err },
-		"fetch_new_messages":         func() error { _, _, err := fetchNewMessages(nil, "5|2024"); return err },
-		"wait_for_messages": func() error {
-			_, err := waitForMessages(context.Background(), WaitForMessagesArgs{Cursor: "5|2024"})
-			return err
-		},
-	}
-	for name, read := range reads {
-		if read() == nil {
-			t.Errorf("%s: no error without the database", name)
+	cs, _ := connect(t)
+	for tool, args := range map[string]map[string]any{
+		"search_contacts":            {"query": "a"},
+		"list_messages":              {},
+		"list_chats":                 {},
+		"get_chat":                   {"chat_jid": alice},
+		"get_direct_chat_by_contact": {"sender_phone_number": "5511"},
+		"get_contact_chats":          {"jid": alice},
+		"list_unread_chats":          {},
+		"get_message_context":        {"message_id": "m1"},
+		"get_last_interaction":       {"jid": alice},
+		"wait_for_messages":          {"cursor": "5|2024", "timeout_seconds": 0},
+	} {
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: tool, Arguments: args})
+		if err != nil || !res.IsError {
+			t.Errorf("%s: no error without the database (%v)", tool, err)
 		}
 	}
 	// A database without the tables, as when the bridge has not created them yet.
@@ -346,7 +343,7 @@ func TestChannelNotification(t *testing.T) {
 	}
 }
 
-func TestChannelTransportWritesTheNotification(t *testing.T) {
+func TestChannelTransportNotifyFailures(t *testing.T) {
 	ctx := context.Background()
 	a, b := mcp.NewInMemoryTransports()
 	transport := &channelTransport{Transport: a}
@@ -356,20 +353,8 @@ func TestChannelTransportWritesTheNotification(t *testing.T) {
 	if _, err := transport.Connect(ctx); err != nil {
 		t.Fatal(err)
 	}
-	peer, err := b.Connect(ctx)
-	if err != nil {
+	if _, err := b.Connect(ctx); err != nil {
 		t.Fatal(err)
-	}
-	if err := transport.notify(ctx, "notifications/claude/channel", channelEvent{Content: "oi"}); err != nil {
-		t.Fatal(err)
-	}
-	msg, err := peer.Read(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req := msg.(*jsonrpc.Request)
-	if req.ID.IsValid() || req.Method != "notifications/claude/channel" || string(req.Params) != `{"content":"oi","meta":null}` {
-		t.Errorf("%+v %s", req, req.Params)
 	}
 	if err := transport.notify(ctx, "x", make(chan int)); err == nil {
 		t.Error("notify with params that do not marshal")

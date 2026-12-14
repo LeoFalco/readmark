@@ -170,17 +170,6 @@ func TestEventHandler(t *testing.T) {
 		}
 	}
 
-	// A media retry goes to the download waiting for it, and is dropped when nobody waits.
-	ch := make(chan *events.MediaRetry, 1)
-	mediaRetryWaiters.Store("waiting", ch)
-	defer mediaRetryWaiters.Delete("waiting")
-	handle(&events.MediaRetry{MessageID: "waiting"})
-	handle(&events.MediaRetry{MessageID: "waiting"}) // the buffer is full, so this one is dropped instead of blocking
-	handle(&events.MediaRetry{MessageID: "nobody"})
-	if got := <-ch; got.MessageID != "waiting" {
-		t.Errorf("waiter got %q", got.MessageID)
-	}
-
 	ms.db.Exec("DROP TABLE chats")
 	handle(&events.GroupInfo{JID: groupJID, Name: &types.GroupName{Name: "X"}})
 	handle(&events.Receipt{MessageSource: types.MessageSource{Chat: groupJID, IsFromMe: true}, Type: types.ReceiptTypeReadSelf, Timestamp: readAt})

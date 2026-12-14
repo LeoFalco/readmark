@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,9 +49,11 @@ func TestRequestHistoryRoute(t *testing.T) {
 	rt.api.onPeerSend = nil
 	rt.api.sendErr = errors.New("offline")
 	rt.expect("/api/request_history", `{"chat_jid":"`+chat+`","count":10}`, false, "error sending history request: offline")
-	if _, ok := historyWaiters.Load(chat); ok {
-		t.Error("waiter left behind after a failed send")
-	}
+	// The failed request does not keep the chat busy.
+	defer func(d time.Duration) { historyAnswerTimeout = d }(historyAnswerTimeout)
+	historyAnswerTimeout = time.Millisecond
+	rt.api.sendErr = nil
+	rt.expect("/api/request_history", `{"chat_jid":"`+chat+`"}`, true, "did not answer")
 }
 
 func TestRequestChatHistoryLIDChat(t *testing.T) {
@@ -84,7 +87,7 @@ func TestRequestChatHistoryLIDChat(t *testing.T) {
 }
 
 func TestRequestChatHistoryWithoutAnswer(t *testing.T) {
-	client, _ := newTestClient(t)
+	client, api := newTestClient(t)
 	ms := newTestStore(t)
 	chat := types.JID{User: "120", Server: types.GroupServer}
 	ms.StoreChat(chat.String(), "Group", time.Now())
@@ -103,27 +106,42 @@ func TestRequestChatHistoryWithoutAnswer(t *testing.T) {
 		t.Errorf("canceled result = %v", err)
 	}
 
-	historyWaiters.Store(chat.String(), &historyWaiter{})
-	defer historyWaiters.Delete(chat.String())
+	sent, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	api.onPeerSend = func() { close(sent); <-release }
+	go func() {
+		defer close(done)
+		requestChatHistory(context.Background(), client, ms, req)
+	}()
+	<-sent
 	if _, err := requestChatHistory(context.Background(), client, ms, req); err == nil || err.Error() != "a history request for 120@g.us is already waiting for the phone" {
 		t.Errorf("busy result = %v", err)
 	}
+	close(release)
+	<-done
 }
 
-// A sync that is not an answer to a request keeps the chat it names, even while a request waits.
-func TestHistorySyncIgnoresWaiterOutsideOnDemand(t *testing.T) {
+// A sync that is not an answer to a request keeps the chat it names and does not answer the request,
+// even when it names the phone number a LID chat's request was sent under.
+func TestHistorySyncIgnoresRequestOutsideOnDemand(t *testing.T) {
+	client, api := newTestClient(t)
 	ms := newTestStore(t)
-	const chat = "5511999@s.whatsapp.net"
-	ms.StoreChat(chat, "Ana", time.Unix(1, 0))
-	waiter := &historyWaiter{chatJID: "other@lid", done: make(chan struct{}, 1)}
-	historyWaiters.Store(chat, waiter)
-	defer historyWaiters.Delete(chat)
+	lid := types.JID{User: "777", Server: types.HiddenUserServer}
+	pn := types.JID{User: "5511777", Server: types.DefaultUserServer}
+	if err := client.Store.LIDs.PutLIDMapping(context.Background(), lid, pn); err != nil {
+		t.Fatal(err)
+	}
+	ms.StoreChat(lid.String(), "Eve", time.Now())
+	putMessage(ms.db, storedMessage{ID: "anchor", ChatJID: lid.String(), Sender: "777", Content: "a", Timestamp: time.Now(), IsFromMe: false})
+	defer func(d time.Duration) { historyAnswerTimeout = d }(historyAnswerTimeout)
+	historyAnswerTimeout = 50 * time.Millisecond
+	api.onPeerSend = func() {
+		handleHistorySync(client, ms, &events.HistorySync{Data: historySync(pn.String(), historyMsg("a", 1700000000))})
+	}
 
-	handleHistorySync(nil, ms, &events.HistorySync{Data: historySync(chat, historyMsg("a", 1700000000))})
-
+	msg, err := requestChatHistory(context.Background(), client, ms, historyRequest{ChatJID: lid.String()})
 	var n int
-	ms.db.QueryRow("SELECT COUNT(*) FROM messages WHERE chat_jid = ?", chat).Scan(&n)
-	if n != 1 || len(waiter.done) != 0 {
-		t.Errorf("stored %d under %s, waiter signaled %d, want 1 and 0", n, chat, len(waiter.done))
+	ms.db.QueryRow("SELECT COUNT(*) FROM messages WHERE chat_jid = ? AND id = 'a'", pn.String()).Scan(&n)
+	if err != nil || !strings.Contains(msg, "did not answer") || n != 1 {
+		t.Errorf("result %q %v, stored under %s: %d; want no answer and the message under the phone number", msg, err, pn, n)
 	}
 }

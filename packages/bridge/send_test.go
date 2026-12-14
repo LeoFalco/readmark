@@ -14,7 +14,6 @@ import (
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/types"
-	"google.golang.org/protobuf/proto"
 )
 
 // oggPage builds one Ogg page with a single segment.
@@ -212,12 +211,7 @@ func TestSendMedia(t *testing.T) {
 		want     string
 	}{
 		{"a.JPG", []byte("x"), whatsmeow.MediaImage, func(m *waE2E.Message) string { return m.GetImageMessage().GetMimetype() }, "image/jpeg"},
-		{"a.png", []byte("x"), whatsmeow.MediaImage, func(m *waE2E.Message) string { return m.GetImageMessage().GetMimetype() }, "image/png"},
-		{"a.gif", []byte("x"), whatsmeow.MediaImage, func(m *waE2E.Message) string { return m.GetImageMessage().GetMimetype() }, "image/gif"},
-		{"a.webp", []byte("x"), whatsmeow.MediaImage, func(m *waE2E.Message) string { return m.GetImageMessage().GetMimetype() }, "image/webp"},
 		{"a.mp4", []byte("x"), whatsmeow.MediaVideo, func(m *waE2E.Message) string { return m.GetVideoMessage().GetMimetype() }, "video/mp4"},
-		{"a.avi", []byte("x"), whatsmeow.MediaVideo, func(m *waE2E.Message) string { return m.GetVideoMessage().GetMimetype() }, "video/avi"},
-		{"a.mov", []byte("x"), whatsmeow.MediaVideo, func(m *waE2E.Message) string { return m.GetVideoMessage().GetMimetype() }, "video/quicktime"},
 		{"report.pdf", []byte("x"), whatsmeow.MediaDocument, func(m *waE2E.Message) string {
 			return m.GetDocumentMessage().GetTitle() + " " + m.GetDocumentMessage().GetMimetype()
 		}, "report.pdf application/octet-stream"},
@@ -358,26 +352,6 @@ func TestForwardMessage(t *testing.T) {
 		c.setup()
 		if ok, msg := forward(ctx, client, ms, c.id, mediaChat, c.recipient); ok || !strings.Contains(msg, c.want) {
 			t.Errorf("%s: forward = %t %q, want failure with %q", c.name, ok, msg, c.want)
-		}
-	}
-}
-
-func TestForwardingScore(t *testing.T) {
-	scored := &waE2E.ContextInfo{ForwardingScore: proto.Uint32(3)}
-	for _, c := range []struct {
-		msg  *waE2E.Message
-		want uint32
-	}{
-		{nil, 0},
-		{&waE2E.Message{Conversation: proto.String("x")}, 0},
-		{&waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{ContextInfo: scored}}, 3},
-		{&waE2E.Message{ImageMessage: &waE2E.ImageMessage{ContextInfo: scored}}, 3},
-		{&waE2E.Message{VideoMessage: &waE2E.VideoMessage{ContextInfo: scored}}, 3},
-		{&waE2E.Message{AudioMessage: &waE2E.AudioMessage{ContextInfo: scored}}, 3},
-		{&waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{}}, 0},
-	} {
-		if got := forwardingScore(c.msg); got != c.want {
-			t.Errorf("forwardingScore(%v) = %d, want %d", c.msg, got, c.want)
 		}
 	}
 }

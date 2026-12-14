@@ -170,9 +170,6 @@ func TestDownloadMediaRetriesExpiredURL(t *testing.T) {
 	if url != "https://mmg.whatsapp.net/v/t62/new.enc?oh=x" {
 		t.Errorf("stored url = %q", url)
 	}
-	if _, ok := mediaRetryWaiters.Load("exp"); ok {
-		t.Error("retry waiter left registered")
-	}
 }
 
 func TestRetryMediaDownloadErrors(t *testing.T) {
