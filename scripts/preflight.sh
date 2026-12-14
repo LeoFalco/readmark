@@ -26,12 +26,12 @@ go_checks() {
 }
 
 bridge() {
-  echo "== bridge (Go)"
+  echo "== bridge"
   go_checks packages/bridge
 }
 
 server() {
-  echo "== MCP server (Go)"
+  echo "== MCP server"
   go_checks packages/mcp-server
 }
 
