@@ -3,6 +3,7 @@
 
 CREATE TABLE IF NOT EXISTS chats (
 	jid TEXT PRIMARY KEY,
+	-- A name of digits only is the number, stored until a real name is known; readers replace it with the address book name.
 	name TEXT,
 	last_message_time TIMESTAMP,
 	-- When the owner last read the chat, on the phone or another device.

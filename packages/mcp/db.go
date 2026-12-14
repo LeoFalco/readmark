@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"time"
 
-	_ "github.com/mattn/go-sqlite3"
+	"github.com/mattn/go-sqlite3"
 )
 
 // queryAll opens the file for one query, as the bridge may create it after this server starts.
@@ -50,7 +50,7 @@ func scanString(rows *sql.Rows) (string, error) {
 	return s, rows.Scan(&s)
 }
 
-// storedTime is the text form the bridge stores times in (local time with offset); SQL compares times as text.
+// storedTime is the text form the bridge's SQLite driver writes a local time in; SQL compares times as text.
 func storedTime(moment time.Time) string {
-	return moment.Local().Format("2006-01-02 15:04:05-07:00")
+	return moment.Local().Format(sqlite3.SQLiteTimestampFormats[0])
 }

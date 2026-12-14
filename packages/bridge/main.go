@@ -54,6 +54,7 @@ func main() {
 
 	exitChan := make(chan os.Signal, 1)
 	signal.Notify(exitChan, syscall.SIGINT, syscall.SIGTERM)
+	// The MCP server expects this port (bridgeAddr in packages/mcp/config.go).
 	if err := serve(client, messageStore, 8080, exitChan, logger); err != nil {
 		logger.Errorf("%v", err)
 	}
