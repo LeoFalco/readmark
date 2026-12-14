@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// requestDeadline bounds every request. The MCP server waits longer (TIMEOUT in bridge.py), so it
+// requestDeadline bounds every request. The MCP server waits longer (httpClient in its bridge.go), so it
 // always gets the answer.
 const requestDeadline = 3 * time.Minute
 

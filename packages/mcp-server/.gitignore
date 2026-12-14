@@ -1,13 +1,2 @@
-# Python-generated files
-__pycache__/
-*.py[oc]
-build/
-dist/
-wheels/
-*.egg-info
-
-# Virtual environments
-.venv
-
-# Coverage
-.coverage
+# The binary built by go build; the MCP client runs it from here.
+/whatsapp-mcp-server

@@ -15,7 +15,7 @@ What it does, in order:
 
 1. Refuses to run unless the main checkout is on `main` with no uncommitted changes.
 2. Fetches `origin/main` and fast-forwards `main` to it.
-3. Builds `packages/bridge/whatsapp-bridge.new`. If the build fails, the running bridge is left alone.
+3. Builds `packages/bridge/whatsapp-bridge.new` and the MCP server binary `packages/mcp-server/whatsapp-mcp-server`. If either build fails, the running bridge is left alone.
 4. Stops the process listening on port 8080 with SIGTERM (SIGKILL after 20 s). It refuses if that process is not the bridge.
 5. Replaces the binary and starts it from `packages/bridge` in the background, with output appended to `packages/bridge/logs/stdout.log`.
 6. Waits up to 60 s for `GET /api/health` to report `"connected":true`.

@@ -12,28 +12,27 @@ lint() {
   npm run -s lint:md
 }
 
-bridge() {
-  echo "== bridge (Go)"
+# go_checks <dir>: vet, tests with the race detector and at least 90% coverage, staticcheck.
+go_checks() {
   (
-    cd packages/bridge
+    cd "$1"
     go vet ./...
     go test -race -coverprofile=coverage.out ./...
-    go tool cover -func=coverage.out | awk '/^total:/ { sub("%", "", $3); print "coverage " $3 "%"; if ($3 + 0 < 90) { print "bridge coverage below 90%"; exit 1 } }'
+    go tool cover -func=coverage.out | awk -v pkg="$1" '/^total:/ { sub("%", "", $3); print "coverage " $3 "%"; if ($3 + 0 < 90) { print pkg " coverage below 90%"; exit 1 } }'
     rm coverage.out
     # Pinned version, so a new linter release cannot break the preflight without notice.
     go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
   )
 }
 
+bridge() {
+  echo "== bridge (Go)"
+  go_checks packages/bridge
+}
+
 server() {
-  echo "== MCP server (Python)"
-  python3 -m compileall -q -l packages/mcp-server
-  (
-    cd packages/mcp-server
-    uv sync -q
-    uvx -q pyright@1.1.414
-    uv run -q pytest -q --cov
-  )
+  echo "== MCP server (Go)"
+  go_checks packages/mcp-server
 }
 
 steps=("$@")
