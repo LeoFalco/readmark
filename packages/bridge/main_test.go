@@ -18,13 +18,11 @@ import (
 	waLog "go.mau.fi/whatsmeow/util/log"
 )
 
-// captureLogger returns a dateLogger that writes into the returned buffer.
 func captureLogger() (dateLogger, *bytes.Buffer) {
 	var buf bytes.Buffer
 	return dateLogger{module: "Test", out: log.New(&buf, "", 0)}, &buf
 }
 
-// captureAppLog sends the bridge log to a buffer for the rest of the test.
 func captureAppLog(t *testing.T) *bytes.Buffer {
 	logger, buf := captureLogger()
 	prev := appLog

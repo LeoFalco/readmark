@@ -185,7 +185,7 @@ func newFakeBridge(t *testing.T) *fakeBridge {
 	return f
 }
 
-// connect runs the server in memory and returns a client session, plus the server's channel transport.
+// connect runs the server in memory and returns a client session and the server's channel watcher.
 func connect(t *testing.T) (*mcp.ClientSession, *channelWatcher) {
 	t.Helper()
 	ctx := context.Background()

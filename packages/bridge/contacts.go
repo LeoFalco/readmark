@@ -120,7 +120,6 @@ func chatName(client *bridgeClient, messageStore *MessageStore, jid types.JID, h
 	return name
 }
 
-// renameGroup stores a group's new name when WhatsApp reports a rename.
 func renameGroup(messageStore *MessageStore, evt *events.GroupInfo) {
 	if evt.Name == nil {
 		return
@@ -130,7 +129,6 @@ func renameGroup(messageStore *MessageStore, evt *events.GroupInfo) {
 	}
 }
 
-// phoneFormatting strips what people type around the digits of a phone number.
 var phoneFormatting = strings.NewReplacer("+", "", " ", "", "-", "", "(", "", ")", "")
 
 type checkNumbersRequest struct {

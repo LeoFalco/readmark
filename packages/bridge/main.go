@@ -88,7 +88,6 @@ func openDevice(logger, dbLog waLog.Logger) (*store.Device, error) {
 		return nil, fmt.Errorf("failed to connect to database: %w", err)
 	}
 
-	// Without a saved device this returns a new, unpaired one.
 	deviceStore, err := container.GetFirstDevice(context.Background())
 	if err != nil {
 		return nil, fmt.Errorf("failed to get device: %w", err)

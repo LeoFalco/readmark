@@ -3,7 +3,7 @@
 version: 2
 updates:
   - package-ecosystem: gomod
-    directories: [/packages/bridge, /packages/mcp-server]
+    directories: [/packages/bridge, /packages/mcp]
     schedule:
       interval: weekly
     # 0 turns off routine version updates. Security updates still run.

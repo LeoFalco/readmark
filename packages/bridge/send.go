@@ -26,7 +26,6 @@ func connectionProblem(client *bridgeClient) error {
 	return nil
 }
 
-// buildContextInfo builds the quote (replyTo) and the mentions of a text message.
 func buildContextInfo(client *bridgeClient, messageStore *MessageStore, replyTo string, mentions []string) (*waE2E.ContextInfo, error) {
 	info := &waE2E.ContextInfo{}
 	for _, m := range mentions {
@@ -114,7 +113,6 @@ var fileMedia = map[string]struct {
 	"mov":  {whatsmeow.MediaVideo, "video/quicktime"},
 }
 
-// mediaForPath returns the kind and mimetype a file is sent with, by its extension.
 func mediaForPath(path string) (whatsmeow.MediaType, string) {
 	if m, ok := fileMedia[strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))]; ok {
 		return m.kind, m.mime

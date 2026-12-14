@@ -35,7 +35,6 @@ func newRouteTester(t *testing.T) *routeTester {
 	return &routeTester{t: t, handler: newRESTHandler(client, ms, testToken), ms: ms, client: client, api: api}
 }
 
-// call sends an authorized request and returns the status and the body.
 func (rt *routeTester) call(method, path, body string) (int, string) {
 	rt.t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))

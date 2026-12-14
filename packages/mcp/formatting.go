@@ -6,7 +6,6 @@ import (
 	"strings"
 )
 
-// formatMessage formats a single message as one line of text.
 func formatMessage(m Message) string {
 	out := fmt.Sprintf("[%s] ", m.Timestamp.Format("2006-01-02 15:04:05"))
 	if m.ChatName != "" {

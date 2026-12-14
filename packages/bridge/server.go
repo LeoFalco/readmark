@@ -83,7 +83,6 @@ func loadAPIToken() (string, error) {
 	return token, os.WriteFile(path, []byte(token), 0600)
 }
 
-// newRESTHandler builds the API routes behind the token check and the body size limit.
 func newRESTHandler(client *bridgeClient, messageStore *MessageStore, token string) http.Handler {
 	mux := http.NewServeMux()
 

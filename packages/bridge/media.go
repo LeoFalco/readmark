@@ -16,7 +16,6 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 )
 
-// mediaTypes maps the stored media_type to the whatsmeow kind.
 var mediaTypes = map[string]whatsmeow.MediaType{
 	"image":    whatsmeow.MediaImage,
 	"video":    whatsmeow.MediaVideo,
@@ -88,7 +87,7 @@ func downloadMedia(ctx context.Context, client *bridgeClient, messageStore *Mess
 	if errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith403) ||
 		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith404) ||
 		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith410) {
-		// The CDN URL expired: ask the phone to upload the media again and download from the new path.
+		// 403, 404 and 410 mean the CDN URL expired.
 		appLog.Infof("Media URL expired for %s (%v), requesting media retry from phone", req.MessageID, err)
 		data, err = retryMediaDownload(ctx, client, messageStore, m)
 	}

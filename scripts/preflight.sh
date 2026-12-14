@@ -32,7 +32,7 @@ bridge() {
 
 server() {
   echo "== MCP server"
-  go_checks packages/mcp-server
+  go_checks packages/mcp
 }
 
 steps=("$@")

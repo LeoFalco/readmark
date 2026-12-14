@@ -66,7 +66,6 @@ type typingRequest struct {
 	State   string `json:"state"`
 }
 
-// typingMedia lists the states of setTyping, with the chat state media each one shows.
 var typingMedia = map[string]types.ChatPresenceMedia{"typing": types.ChatPresenceMediaText, "recording": types.ChatPresenceMediaAudio, "paused": ""}
 
 // setTyping shows "typing…" or "recording audio…" in a chat, or stops it with state "paused".

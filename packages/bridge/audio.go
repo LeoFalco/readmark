@@ -76,7 +76,7 @@ func analyzeOggOpus(data []byte) (duration uint32, waveform []byte, err error) {
 		duration = uint32(math.Ceil(durationSeconds))
 	} else {
 		appLog.Warnf("No valid granule position found, using estimation")
-		durationEstimate := float64(len(data)) / 2000.0 // rough estimate, used only when no granule was found
+		durationEstimate := float64(len(data)) / 2000.0 // rough estimate
 		duration = uint32(durationEstimate)
 	}
 
@@ -92,8 +92,7 @@ func analyzeOggOpus(data []byte) (duration uint32, waveform []byte, err error) {
 	return duration, waveform, nil
 }
 
-// placeholderWaveform generates a synthetic waveform. The file is not decoded, so the waveform
-// only imitates speech, with a variation that depends on the duration.
+// placeholderWaveform only imitates speech, because the file is not decoded.
 func placeholderWaveform(duration uint32) []byte {
 	// WhatsApp expects a 64-byte waveform for voice messages
 	const waveformLength = 64
@@ -103,14 +102,12 @@ func placeholderWaveform(duration uint32) []byte {
 	// The global rand.Seed is ignored from Go 1.24 on.
 	rng := rand.New(rand.NewSource(int64(duration)))
 
-	// Longer messages get a higher frequency.
 	baseAmplitude := 35.0
 	frequencyFactor := float64(min(int(duration), 120)) / 30.0
 
 	for i := range waveform {
 		pos := float64(i) / float64(waveformLength)
 
-		// The sum of sine waves with different frequencies imitates the variation of speech.
 		val := baseAmplitude * math.Sin(pos*math.Pi*frequencyFactor*8)
 		val += (baseAmplitude / 2) * math.Sin(pos*math.Pi*frequencyFactor*16)
 

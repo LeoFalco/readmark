@@ -82,7 +82,7 @@ func TestSenderJID(t *testing.T) {
 	}
 }
 
-// result turns a feature's answer into the success flag and text the HTTP result carries.
+// outcome turns a feature's answer into the success flag and text the HTTP result carries.
 func outcome(msg string, err error) (bool, string) {
 	if err != nil {
 		return false, err.Error()

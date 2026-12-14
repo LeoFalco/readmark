@@ -45,7 +45,7 @@ func markRead(ctx context.Context, client *bridgeClient, messageStore *MessageSt
 
 	total := 0
 	for sender, ids := range bySender {
-		// In a group the receipt needs the sender. In a direct chat it is empty.
+		// In a group the receipt needs the sender.
 		receiptSender := types.EmptyJID
 		if chat.Server == types.GroupServer {
 			receiptSender = senderJID(client, sender, false)
