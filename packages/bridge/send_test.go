@@ -95,7 +95,7 @@ func send(client *bridgeClient, ms *MessageStore, recipient, message, mediaPath,
 }
 
 func forward(ctx context.Context, client *bridgeClient, ms *MessageStore, id, chat, recipient string) (bool, string) {
-	return outcome(forwardMessage(ctx, client, ms, forwardRequest{id, chat, recipient}))
+	return outcome(forwardMessage(ctx, client, ms, forwardRequest{messageRef{ChatJID: chat, MessageID: id}, recipient}))
 }
 
 func TestSendTextMessage(t *testing.T) {

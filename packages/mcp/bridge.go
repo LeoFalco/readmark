@@ -55,7 +55,7 @@ func post(path string, payload any) Result {
 		if err := json.Unmarshal(data, &answer); err != nil {
 			return Result{Message: fmt.Sprintf("Request error: %v", err)}
 		}
-		return Result{Success: answer.Success, Message: answer.Message}
+		return answer
 	}
 	return Result{Message: fmt.Sprintf("Error: HTTP %d - %s", resp.StatusCode, strings.TrimSpace(string(data)))}
 }

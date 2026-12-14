@@ -97,8 +97,8 @@ func newRESTHandler(client *bridgeClient, messageStore *MessageStore, token stri
 			return forwardMessage(ctx, client, messageStore, r)
 		})
 	route(mux, "/api/download", "POST with message_id and chat_jid is required",
-		func(r downloadRequest) bool { return r.MessageID != "" && r.ChatJID != "" },
-		func(ctx context.Context, r downloadRequest) (string, error) {
+		func(r messageRef) bool { return r.MessageID != "" && r.ChatJID != "" },
+		func(ctx context.Context, r messageRef) (string, error) {
 			return downloadMedia(ctx, client, messageStore, r)
 		})
 	route(mux, "/api/react", "POST with chat_jid and message_id is required",

@@ -49,14 +49,9 @@ func mediaFileName(messageID, filename string) string {
 	return filepath.Base(messageID + "_" + filename)
 }
 
-type downloadRequest struct {
-	MessageID string `json:"message_id"`
-	ChatJID   string `json:"chat_jid"`
-}
-
 // downloadMedia saves the media of a stored message under store/<chat>/ and returns its absolute path.
 // A file already downloaded is not fetched again.
-func downloadMedia(ctx context.Context, client *bridgeClient, messageStore *MessageStore, req downloadRequest) (string, error) {
+func downloadMedia(ctx context.Context, client *bridgeClient, messageStore *MessageStore, req messageRef) (string, error) {
 	m, err := messageStore.Message(req.ChatJID, req.MessageID)
 	if err != nil {
 		return "", fmt.Errorf("failed to find message: %w", err)

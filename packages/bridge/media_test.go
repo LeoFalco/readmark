@@ -64,7 +64,7 @@ func TestDownloadMedia(t *testing.T) {
 		return []byte("jpg"), nil
 	}
 	download := func(id string) (string, error) {
-		return downloadMedia(context.Background(), client, ms, downloadRequest{MessageID: id, ChatJID: mediaChat})
+		return downloadMedia(context.Background(), client, ms, messageRef{MessageID: id, ChatJID: mediaChat})
 	}
 
 	path, err := download("img1")
@@ -119,7 +119,7 @@ func TestDownloadMediaErrors(t *testing.T) {
 		{"img", mediaChat, "failed to download media: network down"},
 		{"blocked", blocked, "failed to create chat directory"},
 	} {
-		_, err := downloadMedia(context.Background(), client, ms, downloadRequest{MessageID: c.id, ChatJID: c.chat})
+		_, err := downloadMedia(context.Background(), client, ms, messageRef{MessageID: c.id, ChatJID: c.chat})
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", c.id, err, c.want)
 		}
@@ -132,7 +132,7 @@ func TestDownloadMediaErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Chmod(dir, 0700)
-	if _, err := downloadMedia(context.Background(), client, ms, downloadRequest{MessageID: "img", ChatJID: mediaChat}); err == nil || !strings.Contains(err.Error(), "failed to save media file") {
+	if _, err := downloadMedia(context.Background(), client, ms, messageRef{MessageID: "img", ChatJID: mediaChat}); err == nil || !strings.Contains(err.Error(), "failed to save media file") {
 		t.Errorf("err = %v, want a save error", err)
 	}
 }
@@ -155,7 +155,7 @@ func TestDownloadMediaRetriesExpiredURL(t *testing.T) {
 		handle(retryNotification(t, "exp", waMmsRetry.MediaRetryNotification_SUCCESS, "/v/t62/new.enc?oh=x"))
 	}
 
-	path, err := downloadMedia(context.Background(), client, ms, downloadRequest{MessageID: "exp", ChatJID: mediaChat})
+	path, err := downloadMedia(context.Background(), client, ms, messageRef{MessageID: "exp", ChatJID: mediaChat})
 	if err != nil {
 		t.Fatal(err)
 	}

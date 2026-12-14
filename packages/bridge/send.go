@@ -251,8 +251,7 @@ func forwardingScore(msg *waE2E.Message) uint32 {
 }
 
 type forwardRequest struct {
-	MessageID string `json:"message_id"`
-	ChatJID   string `json:"chat_jid"`
+	messageRef
 	Recipient string `json:"recipient"`
 }
 
@@ -278,7 +277,7 @@ func forwardMessage(ctx context.Context, client *bridgeClient, messageStore *Mes
 
 	msg := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(original.Content)}}
 	if original.Type != "" {
-		path, err := downloadMedia(ctx, client, messageStore, downloadRequest{MessageID: req.MessageID, ChatJID: req.ChatJID})
+		path, err := downloadMedia(ctx, client, messageStore, req.messageRef)
 		if err != nil {
 			return "", fmt.Errorf("error downloading media to forward: %v", err)
 		}

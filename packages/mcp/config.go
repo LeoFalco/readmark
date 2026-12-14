@@ -20,8 +20,11 @@ var (
 	readOnly = os.Getenv("WHATSAPP_MCP_READ_ONLY") == "1"
 )
 
-// bridgeAddr is where the bridge serves its REST API (the port in its main.go).
-const bridgeAddr = "localhost:8080"
+// bridgePort is where the bridge serves its REST API (the port in its main.go).
+const (
+	bridgePort = "8080"
+	bridgeAddr = "localhost:" + bridgePort
+)
 
 const readOnlyMsg = "WhatsApp MCP is in read-only mode (WHATSAPP_MCP_READ_ONLY=1): nothing was sent."
 
