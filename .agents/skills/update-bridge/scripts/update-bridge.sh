@@ -28,7 +28,7 @@ new=$(git rev-parse HEAD)
 # Build next to the running binary first, so a broken build leaves the bridge untouched.
 (cd "$BRIDGE" && go build -o whatsapp-bridge.new .) || fail "go build failed; the running bridge was not touched"
 # Running MCP servers keep their old binary until they are reconnected; go build replaces the file, not them.
-(cd "$ROOT/packages/mcp-server" && go build -o whatsapp-mcp-server .) || fail "MCP server build failed; the running bridge was not touched"
+(cd "$ROOT/packages/mcp" && go build -o whatsapp-mcp-server .) || fail "MCP server build failed; the running bridge was not touched"
 
 pids=$(lsof -nP -t -iTCP:"$PORT" -sTCP:LISTEN 2>/dev/null || true)
 for pid in $pids; do
@@ -79,7 +79,7 @@ fi
 echo "update-bridge: running $(git rev-parse --short HEAD), pid $bridge_pid"
 if [ "$old" != "$new" ]; then
   git log --oneline "$old..$new"
-  if ! git diff --quiet "$old" "$new" -- packages/mcp-server; then
+  if ! git diff --quiet "$old" "$new" -- packages/mcp; then
     echo "update-bridge: the MCP server changed; reconnect it (/mcp in Claude Code) to load the new tools"
   fi
 else
