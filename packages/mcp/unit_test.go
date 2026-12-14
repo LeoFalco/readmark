@@ -321,6 +321,12 @@ func TestWaitForMessagesWaitsForANewOne(t *testing.T) {
 	if err != nil || !r.TimedOut || len(r.Messages) != 0 {
 		t.Errorf("%+v %v", r, err)
 	}
+	// An empty list of chats, as a model may send, means all chats.
+	insertIncoming(t, path, alice, "any chat")
+	r, err = waitForMessages(context.Background(), WaitForMessagesArgs{ChatJIDs: []string{}, Cursor: r.Cursor, TimeoutSeconds: 1})
+	if err != nil || len(r.Messages) != 1 || r.Messages[0].Content != "any chat" {
+		t.Errorf("empty chat list: %+v %v", r, err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if _, err := waitForMessages(ctx, WaitForMessagesArgs{TimeoutSeconds: 5}); err != context.Canceled {

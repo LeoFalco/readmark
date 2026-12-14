@@ -114,13 +114,13 @@ func mediaForPath(path string) (whatsmeow.MediaType, string) {
 func buildMediaMessage(ctx context.Context, client *bridgeClient, caption, path string, kind whatsmeow.MediaType, title string) (*waE2E.Message, error) {
 	data, err := readMediaFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("error reading media file: %v", err)
+		return nil, fmt.Errorf("error reading media file: %w", err)
 	}
 	_, mime := mediaForPath(path)
 
 	resp, err := client.Upload(ctx, data, kind)
 	if err != nil {
-		return nil, fmt.Errorf("error uploading media: %v", err)
+		return nil, fmt.Errorf("error uploading media: %w", err)
 	}
 
 	switch kind {
@@ -133,7 +133,7 @@ func buildMediaMessage(ctx context.Context, client *bridgeClient, caption, path 
 	case whatsmeow.MediaAudio:
 		seconds, waveform, err := analyzeOggOpus(data)
 		if err != nil {
-			return nil, fmt.Errorf("failed to analyze Ogg Opus file: %v", err)
+			return nil, fmt.Errorf("failed to analyze Ogg Opus file: %w", err)
 		}
 		return &waE2E.Message{AudioMessage: &waE2E.AudioMessage{
 			Mimetype: proto.String(mime),
@@ -168,7 +168,7 @@ type sendRequest struct {
 func sendMessage(ctx context.Context, client *bridgeClient, messageStore *MessageStore, req sendRequest) (string, error) {
 	recipientJID, err := toJID(req.Recipient)
 	if err != nil {
-		return "", fmt.Errorf("error parsing JID: %v", err)
+		return "", fmt.Errorf("error parsing JID: %w", err)
 	}
 
 	msg := &waE2E.Message{}
@@ -191,7 +191,7 @@ func sendMessage(ctx context.Context, client *bridgeClient, messageStore *Messag
 
 	resp, err := client.SendMessage(ctx, recipientJID, msg)
 	if err != nil {
-		return "", fmt.Errorf("error sending message: %v", err)
+		return "", fmt.Errorf("error sending message: %w", err)
 	}
 	appLog.Infof("Sent %s to %s", resp.ID, req.Recipient)
 	storeSent(client, messageStore, recipientJID, resp, msg)
@@ -247,7 +247,7 @@ type forwardRequest struct {
 func forwardMessage(ctx context.Context, client *bridgeClient, messageStore *MessageStore, req forwardRequest) (string, error) {
 	recipientJID, err := toJID(req.Recipient)
 	if err != nil {
-		return "", fmt.Errorf("error parsing JID: %v", err)
+		return "", fmt.Errorf("error parsing JID: %w", err)
 	}
 
 	original, _, err := storedInChat(messageStore, req.messageRef)
@@ -259,7 +259,7 @@ func forwardMessage(ctx context.Context, client *bridgeClient, messageStore *Mes
 	if original.Type != "" {
 		path, err := saveMedia(ctx, client, messageStore, original)
 		if err != nil {
-			return "", fmt.Errorf("error downloading media to forward: %v", err)
+			return "", fmt.Errorf("error downloading media to forward: %w", err)
 		}
 		// The stored kind and name, not the downloaded copy's: its name starts with the message ID.
 		if msg, err = buildMediaMessage(ctx, client, original.Content, path, mediaTypes[original.Type], original.Filename); err != nil {
@@ -270,7 +270,7 @@ func forwardMessage(ctx context.Context, client *bridgeClient, messageStore *Mes
 
 	resp, err := client.SendMessage(ctx, recipientJID, msg)
 	if err != nil {
-		return "", fmt.Errorf("error sending message: %v", err)
+		return "", fmt.Errorf("error sending message: %w", err)
 	}
 	appLog.Infof("Forwarded %s to %s", req.MessageID, req.Recipient)
 	storeSent(client, messageStore, recipientJID, resp, msg)

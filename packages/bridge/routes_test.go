@@ -125,6 +125,9 @@ func TestReactRoute(t *testing.T) {
 	rt.expect("/api/react", `{"chat_jid":"`+chat+`","message_id":"m1","emoji":""}`, false, "error sending reaction: offline")
 	rt.api.sendErr, rt.api.connected = nil, false
 	rt.expect("/api/react", `{"chat_jid":"`+chat+`","message_id":"m1","emoji":""}`, false, "not connected to WhatsApp")
+	if _, out := rt.call("POST", "/api/react", `{"chat_jid":"`+chat+`","message_id":"nope","emoji":""}`); strings.Contains(out, "not connected") {
+		t.Errorf("a failure unrelated to the connection blames it: %s", out)
+	}
 }
 
 // The MCP server posts its tool arguments as they are, so every body it recorded must decode here.

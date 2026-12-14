@@ -13,6 +13,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"go.mau.fi/whatsmeow"
 )
 
 // requestDeadline bounds every request. The MCP server waits longer (httpClient in its bridge.go), so it
@@ -45,6 +47,12 @@ func connectionProblem(client *bridgeClient) error {
 	return nil
 }
 
+// lostConnection tells an error whatsmeow gives because the connection or the session is gone.
+func lostConnection(err error) bool {
+	var disconnected *whatsmeow.DisconnectedError
+	return errors.Is(err, whatsmeow.ErrNotConnected) || errors.Is(err, whatsmeow.ErrNotLoggedIn) || errors.As(err, &disconnected)
+}
+
 // route registers a POST endpoint. A body that does not decode into T gets 400, and so does one that
 // valid rejects, with usage; otherwise fn's answer becomes the result. Unknown fields are refused, so a
 // field the MCP server renames fails loudly instead of being dropped.
@@ -64,7 +72,7 @@ func route[T any](mux *http.ServeMux, client *bridgeClient, path, usage string, 
 		ctx, cancel := context.WithTimeout(r.Context(), requestDeadline)
 		defer cancel()
 		message, err := fn(ctx, req)
-		if problem := connectionProblem(client); err != nil && problem != nil {
+		if problem := connectionProblem(client); problem != nil && lostConnection(err) {
 			err = fmt.Errorf("%w: %v", problem, err)
 		}
 		if err != nil {

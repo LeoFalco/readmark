@@ -297,7 +297,7 @@ func startCursor() string {
 }
 
 // fetchNewMessages returns the incoming messages after the cursor, optionally limited to chats
-// (a person's phone/@lid pair counts as one; nil means all chats).
+// (a person's phone/@lid pair counts as one; none means all chats).
 func fetchNewMessages(chatJIDs []string, cursor string) ([]Message, string, error) {
 	rowidText, since, ok := strings.Cut(cursor, "|")
 	lastRowid, err := strconv.ParseInt(strings.TrimSpace(rowidText), 10, 64)
@@ -306,7 +306,7 @@ func fetchNewMessages(chatJIDs []string, cursor string) ([]Message, string, erro
 	}
 	query := messageSelect + " WHERE m.rowid > ? AND m.timestamp >= ? AND m.is_from_me = 0 AND m.deleted_at IS NULL"
 	params := []any{lastRowid, since}
-	if chatJIDs != nil {
+	if len(chatJIDs) > 0 {
 		wanted := expandJIDs(chatJIDs)
 		query += " AND m.chat_jid IN (" + strings.TrimSuffix(strings.Repeat("?,", len(wanted)), ",") + ")"
 		for _, jid := range wanted {
