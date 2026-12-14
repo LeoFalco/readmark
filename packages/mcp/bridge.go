@@ -26,8 +26,8 @@ func authHeader() string {
 	return "Bearer " + strings.TrimSpace(string(token))
 }
 
-// post sends to the bridge with the token; the answer is {"success": bool, "message": str}.
-func post(path string, payload map[string]any) Result {
+// post sends the payload as JSON to the bridge with the token; the answer is {"success": bool, "message": str}.
+func post(path string, payload any) Result {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return Result{Message: fmt.Sprintf("Request error: %v", err)}
@@ -51,17 +51,11 @@ func post(path string, payload map[string]any) Result {
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(resp.Body)
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
-		answer := struct {
-			Success bool    `json:"success"`
-			Message *string `json:"message"`
-		}{}
+		var answer Result
 		if err := json.Unmarshal(data, &answer); err != nil {
 			return Result{Message: fmt.Sprintf("Request error: %v", err)}
 		}
-		if answer.Message == nil {
-			return Result{Success: answer.Success, Message: "Unknown response"}
-		}
-		return Result{Success: answer.Success, Message: *answer.Message}
+		return Result{Success: answer.Success, Message: answer.Message}
 	}
 	return Result{Message: fmt.Sprintf("Error: HTTP %d - %s", resp.StatusCode, strings.TrimSpace(string(data)))}
 }
@@ -71,7 +65,7 @@ func writeRefused() (Result, bool) {
 	return Result{Message: readOnlyMsg}, readOnly
 }
 
-func write(path string, payload map[string]any) Result {
+func write(path string, payload any) Result {
 	if refused, ok := writeRefused(); ok {
 		return refused
 	}
@@ -85,23 +79,18 @@ type SendMessageArgs struct {
 	Mentions  []string `json:"mentions,omitempty"`
 }
 
-func sendMessage(a SendMessageArgs) Result {
-	payload := map[string]any{"recipient": a.Recipient, "message": a.Message}
-	if a.ReplyTo != "" {
-		payload["reply_to"] = a.ReplyTo
-	}
-	if len(a.Mentions) > 0 {
-		payload["mentions"] = a.Mentions
-	}
-	return write("send", payload)
+type mediaArgs struct {
+	Recipient string `json:"recipient"`
+	MediaPath string `json:"media_path"`
 }
 
-func sendFile(recipient, mediaPath string) Result {
-	return write("send", map[string]any{"recipient": recipient, "media_path": mediaPath})
+type messageRef struct {
+	MessageID string `json:"message_id"`
+	ChatJID   string `json:"chat_jid"`
 }
 
-func downloadMedia(messageID, chatJID string) Result {
-	result := post("download", map[string]any{"message_id": messageID, "chat_jid": chatJID})
+func downloadMedia(ref messageRef) Result {
+	result := post("download", ref)
 	if !result.Success {
 		return Result{Message: "Failed to download media: " + result.Message}
 	}

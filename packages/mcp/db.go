@@ -50,15 +50,6 @@ func scanString(rows *sql.Rows) (string, error) {
 	return s, rows.Scan(&s)
 }
 
-func scanNullString(rows *sql.Rows) (*string, error) {
-	var s sql.NullString
-	err := rows.Scan(&s)
-	if !s.Valid {
-		return nil, err
-	}
-	return &s.String, err
-}
-
 // storedTime is the text form the bridge stores times in (local time with offset); SQL compares times as text.
 func storedTime(moment time.Time) string {
 	return moment.Local().Format("2006-01-02 15:04:05-07:00")

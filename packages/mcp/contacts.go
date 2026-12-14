@@ -29,19 +29,19 @@ func counterparts(jid string) []string {
 }
 
 // contactName is the name in the synced address book for a person JID, resolving the @lid through the phone number.
-func contactName(jid string) *string {
+func contactName(jid string) string {
 	if strings.HasSuffix(jid, "@lid") {
 		phones := counterparts(jid)
 		if len(phones) == 0 {
-			return nil
+			return ""
 		}
 		jid = phones[0]
 	} else if !strings.HasSuffix(jid, "@s.whatsapp.net") {
-		return nil
+		return ""
 	}
-	rows := sessionQuery("SELECT "+contactNameSQL+" FROM whatsmeow_contacts c WHERE c.their_jid = ?", scanNullString, jid)
+	rows := sessionQuery("SELECT COALESCE("+contactNameSQL+", '') FROM whatsmeow_contacts c WHERE c.their_jid = ?", scanString, jid)
 	if len(rows) == 0 {
-		return nil
+		return ""
 	}
 	return rows[0]
 }
@@ -49,8 +49,8 @@ func contactName(jid string) *string {
 // senderName is the name for a message sender, which the bridge stores without the "@..." (number or LID).
 func senderName(sender string) string {
 	for _, jid := range []string{sender + "@lid", sender + "@s.whatsapp.net"} {
-		if name := contactName(jid); name != nil && *name != "" {
-			return *name
+		if name := contactName(jid); name != "" {
+			return name
 		}
 	}
 	rows, _ := messagesQuery(`
@@ -68,16 +68,15 @@ func isDigits(s string) bool {
 }
 
 // chatName is the stored chat name, unless the bridge only had the number for it; then the address book name or the JID.
-func chatName(jid string, stored *string) string {
-	user, _, _ := strings.Cut(jid, "@")
-	if stored != nil && *stored != "" && !isDigits(*stored) && *stored != user {
-		return *stored
+func chatName(jid, stored string) string {
+	if stored != "" && !isDigits(stored) {
+		return stored
 	}
-	if name := contactName(jid); name != nil && *name != "" {
-		return *name
+	if name := contactName(jid); name != "" {
+		return name
 	}
-	if stored != nil && *stored != "" {
-		return *stored
+	if stored != "" {
+		return stored
 	}
 	return jid
 }

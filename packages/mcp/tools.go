@@ -105,7 +105,7 @@ func toolResult(name string, value any, err error) *mcp.CallToolResult {
 	return res
 }
 
-// Arguments of the tools without a function of their own in messages.go and bridge.go.
+// Arguments of the tools without a function of their own in messages.go, bridge.go and audio.go.
 type (
 	queryArgs struct {
 		Query string `json:"query"`
@@ -132,18 +132,6 @@ type (
 	}
 	phoneArgs struct {
 		SenderPhoneNumber string `json:"sender_phone_number"`
-	}
-	mediaArgs struct {
-		Recipient string `json:"recipient"`
-		MediaPath string `json:"media_path"`
-	}
-	messageRef struct {
-		MessageID string `json:"message_id"`
-		ChatJID   string `json:"chat_jid"`
-	}
-	chatMessageArgs struct {
-		ChatJID   string `json:"chat_jid"`
-		MessageID string `json:"message_id"`
 	}
 	reactionArgs struct {
 		ChatJID   string `json:"chat_jid"`
@@ -199,13 +187,10 @@ func withErr[In any, Out any](fn func(In) (Out, error)) func(context.Context, In
 	return func(_ context.Context, in In) (any, error) { return fn(in) }
 }
 
-func bridgeTool[In any](path string, payload func(In) map[string]any, onlyRead bool) func(context.Context, In) (any, error) {
-	return noErr(func(in In) Result {
-		if onlyRead {
-			return post(path, payload(in))
-		}
-		return write(path, payload(in))
-	})
+// bridgeTool posts the arguments as they are to a bridge route, with post for lookups and write for
+// anything that changes WhatsApp, which read-only mode refuses.
+func bridgeTool[In any](send func(string, any) Result, path string) func(context.Context, In) (any, error) {
+	return noErr(func(in In) Result { return send(path, in) })
 }
 
 func newServer(watcher *channelWatcher) *mcp.Server {
@@ -230,52 +215,26 @@ func newServer(watcher *channelWatcher) *mcp.Server {
 	addTool(s, "list_unread_chats", withErr(func(a limitArgs) ([]UnreadChat, error) { return listUnreadChats(a.Limit) }),
 		defaults(map[string]any{"limit": 20}))
 
-	addTool(s, "send_message", noErr(sendMessage))
-	addTool(s, "send_file", noErr(func(a mediaArgs) Result { return sendFile(a.Recipient, a.MediaPath) }))
-	addTool(s, "download_media", noErr(func(a messageRef) Result { return downloadMedia(a.MessageID, a.ChatJID) }))
-	addTool(s, "mark_chat_read", bridgeTool("mark_read", func(a chatJIDArgs) map[string]any {
-		return map[string]any{"chat_jid": a.ChatJID}
-	}, false))
-	addTool(s, "send_reaction", bridgeTool("react", func(a reactionArgs) map[string]any {
-		return map[string]any{"chat_jid": a.ChatJID, "message_id": a.MessageID, "emoji": a.Emoji}
-	}, false))
-	addTool(s, "edit_message", bridgeTool("edit", func(a editArgs) map[string]any {
-		return map[string]any{"chat_jid": a.ChatJID, "message_id": a.MessageID, "message": a.Message}
-	}, false))
-	addTool(s, "delete_message", bridgeTool("delete", func(a chatMessageArgs) map[string]any {
-		return map[string]any{"chat_jid": a.ChatJID, "message_id": a.MessageID}
-	}, false))
-	addTool(s, "set_typing", bridgeTool("typing", func(a typingArgs) map[string]any {
-		return map[string]any{"chat_jid": a.ChatJID, "state": a.State}
-	}, false), defaults(map[string]any{"state": "typing"}), enum("state", "typing", "recording", "paused"))
-	addTool(s, "get_last_seen", bridgeTool("last_seen", func(a recipientArgs) map[string]any {
-		return map[string]any{"recipient": a.Recipient}
-	}, true))
-	addTool(s, "forward_message", bridgeTool("forward", func(a forwardArgs) map[string]any {
-		return map[string]any{"chat_jid": a.ChatJID, "message_id": a.MessageID, "recipient": a.Recipient}
-	}, false))
-	addTool(s, "add_group_participants", bridgeTool("group_add", func(a groupAddArgs) map[string]any {
-		return map[string]any{"group_jid": a.GroupJID, "participants": a.Participants}
-	}, false))
-	addTool(s, "send_poll", bridgeTool("poll", func(a pollArgs) map[string]any {
-		return map[string]any{"chat_jid": a.ChatJID, "question": a.Question, "options": a.Options,
-			"selectable_count": a.SelectableCount}
-	}, false), defaults(map[string]any{"selectable_count": 1}))
-	addTool(s, "get_poll_votes", bridgeTool("poll_votes", func(a pollVotesArgs) map[string]any {
-		return map[string]any{"chat_jid": a.ChatJID, "poll_id": a.PollID}
-	}, true), defaults(map[string]any{"chat_jid": "", "poll_id": ""}))
-	addTool(s, "get_group_participants", bridgeTool("group_info", func(a groupArgs) map[string]any {
-		return map[string]any{"group_jid": a.GroupJID}
-	}, true))
-	addTool(s, "check_whatsapp_numbers", bridgeTool("check_numbers", func(a phonesArgs) map[string]any {
-		return map[string]any{"phones": a.Phones}
-	}, true))
-	addTool(s, "request_chat_history", bridgeTool("request_history", func(a historyArgs) map[string]any {
-		return map[string]any{"chat_jid": a.ChatJID, "count": a.Count}
-	}, true), defaults(map[string]any{"count": 50}))
+	addTool(s, "send_message", bridgeTool[SendMessageArgs](write, "send"))
+	addTool(s, "send_file", bridgeTool[mediaArgs](write, "send"))
+	addTool(s, "download_media", noErr(downloadMedia))
+	addTool(s, "mark_chat_read", bridgeTool[chatJIDArgs](write, "mark_read"))
+	addTool(s, "send_reaction", bridgeTool[reactionArgs](write, "react"))
+	addTool(s, "edit_message", bridgeTool[editArgs](write, "edit"))
+	addTool(s, "delete_message", bridgeTool[messageRef](write, "delete"))
+	addTool(s, "set_typing", bridgeTool[typingArgs](write, "typing"),
+		defaults(map[string]any{"state": "typing"}), enum("state", "typing", "recording", "paused"))
+	addTool(s, "get_last_seen", bridgeTool[recipientArgs](post, "last_seen"))
+	addTool(s, "forward_message", bridgeTool[forwardArgs](write, "forward"))
+	addTool(s, "add_group_participants", bridgeTool[groupAddArgs](write, "group_add"))
+	addTool(s, "send_poll", bridgeTool[pollArgs](write, "poll"), defaults(map[string]any{"selectable_count": 1}))
+	addTool(s, "get_poll_votes", bridgeTool[pollVotesArgs](post, "poll_votes"), defaults(map[string]any{"chat_jid": "", "poll_id": ""}))
+	addTool(s, "get_group_participants", bridgeTool[groupArgs](post, "group_info"))
+	addTool(s, "check_whatsapp_numbers", bridgeTool[phonesArgs](post, "check_numbers"))
+	addTool(s, "request_chat_history", bridgeTool[historyArgs](post, "request_history"), defaults(map[string]any{"count": 50}))
 
-	addTool(s, "send_audio_message", noErr(func(a mediaArgs) Result { return sendAudioMessage(a.Recipient, a.MediaPath) }))
-	addTool(s, "transcribe_audio", noErr(func(a messageRef) Result { return transcribeAudio(a.MessageID, a.ChatJID) }))
+	addTool(s, "send_audio_message", noErr(sendAudioMessage))
+	addTool(s, "transcribe_audio", noErr(transcribeAudio))
 	addTool(s, "watch_chats", noErr(func(a watchArgs) WatchResult { return watchChats(watcher, a.ChatJIDs) }))
 	addTool(s, "unwatch_chats", noErr(func(noArgs) WatchResult { watcher.unwatch(); return WatchResult{Success: true} }))
 	addTool(s, "wait_for_messages", func(ctx context.Context, a WaitForMessagesArgs) (any, error) {

@@ -20,11 +20,7 @@ func eventHandler(client *bridgeClient, messageStore *MessageStore) func(any) {
 		case *events.HistorySync:
 			handleHistorySync(client, messageStore, v)
 		case *events.GroupInfo:
-			if v.Name != nil {
-				if _, err := messageStore.db.Exec("UPDATE chats SET name = ? WHERE jid = ?", v.Name.Name, v.JID.String()); err != nil {
-					appLog.Warnf("Failed to update group name: %v", err)
-				}
-			}
+			renameGroup(messageStore, v)
 		case *events.Receipt:
 			// A read receipt from the account owner means the owner read the chat on the phone or on another device.
 			if v.IsFromMe && (v.Type == types.ReceiptTypeRead || v.Type == types.ReceiptTypeReadSelf) {

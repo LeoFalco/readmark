@@ -1429,10 +1429,7 @@
     "posts": [
       {
         "auth": "Bearer secret",
-        "json": {
-          "chat_jid": "",
-          "poll_id": ""
-        },
+        "json": {},
         "path": "poll_votes"
       }
     ],

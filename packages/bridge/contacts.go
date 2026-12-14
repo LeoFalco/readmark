@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
 )
 
 // toJID accepts a full JID or only a phone number.
@@ -117,6 +118,16 @@ func chatName(client *bridgeClient, messageStore *MessageStore, jid types.JID, h
 		name = fmt.Sprintf("Group %s", jid.User)
 	}
 	return name
+}
+
+// renameGroup stores a group's new name when WhatsApp reports a rename.
+func renameGroup(messageStore *MessageStore, evt *events.GroupInfo) {
+	if evt.Name == nil {
+		return
+	}
+	if _, err := messageStore.db.Exec("UPDATE chats SET name = ? WHERE jid = ?", evt.Name.Name, evt.JID.String()); err != nil {
+		appLog.Warnf("Failed to update group name: %v", err)
+	}
 }
 
 // phoneFormatting strips what people type around the digits of a phone number.

@@ -44,11 +44,7 @@ func scanMessage(rows *sql.Rows) (messageRow, error) {
 	if mediaType.Valid {
 		r.MediaType = &mediaType.String
 	}
-	var stored *string
-	if storedChatName.Valid {
-		stored = &storedChatName.String
-	}
-	r.ChatName = chatName(r.ChatJID, stored)
+	r.ChatName = chatName(r.ChatJID, storedChatName.String)
 	if !r.IsFromMe {
 		name := senderName(r.Sender)
 		r.SenderName = &name
@@ -77,11 +73,7 @@ func chatScanner(includeLastMessage bool) func(*sql.Rows) (Chat, error) {
 		if err := rows.Scan(&c.JID, &name, &lastTime, &lastMessage, &lastSender, &lastIsFromMe); err != nil {
 			return c, err
 		}
-		var stored *string
-		if name.Valid {
-			stored = &name.String
-		}
-		c.Name = chatName(c.JID, stored)
+		c.Name = chatName(c.JID, name.String)
 		if lastTime.Valid {
 			c.LastMessageTime = &isoTime{lastTime.Time}
 		}
@@ -283,11 +275,7 @@ func listUnreadChats(limit int) ([]UnreadChat, error) {
 		var u UnreadChat
 		var name sql.NullString
 		err := rows.Scan(&u.JID, &name, &u.UnreadCount, &u.LastMessageTime)
-		var stored *string
-		if name.Valid {
-			stored = &name.String
-		}
-		u.Name = chatName(u.JID, stored)
+		u.Name = chatName(u.JID, name.String)
 		return u, err
 	}, limit)
 }

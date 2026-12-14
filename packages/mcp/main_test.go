@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -378,14 +379,14 @@ func TestToolListMatchesPythonServer(t *testing.T) {
 				t.Errorf("%s.%s enum %v, want %v", w.Name, name, gp["enum"], p.Enum)
 			}
 		}
-		required := normalize(t, schema["required"])
-		if w.InputSchema.Required == nil {
-			w.InputSchema.Required = []string{}
+		// Order carries no meaning in "required".
+		var required []string
+		names, _ := schema["required"].([]any)
+		for _, name := range names {
+			required = append(required, name.(string))
 		}
-		if required == nil {
-			required = []any{}
-		}
-		if !jsonEqual(required, w.InputSchema.Required) {
+		slices.Sort(required)
+		if want := slices.Sorted(slices.Values(w.InputSchema.Required)); !slices.Equal(required, want) {
 			t.Errorf("%s required %v, want %v", w.Name, required, w.InputSchema.Required)
 		}
 	}

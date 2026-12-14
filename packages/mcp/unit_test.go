@@ -96,7 +96,7 @@ func TestSendAudioConvertsAndRemovesTemp(t *testing.T) {
 	fakeFFmpeg(t)
 	input := filepath.Join(t.TempDir(), "voice.m4a")
 	os.WriteFile(input, []byte("x"), 0o600)
-	if r := sendAudioMessage("1", input); !r.Success {
+	if r := sendAudioMessage(mediaArgs{Recipient: "1", MediaPath: input}); !r.Success {
 		t.Fatal(r)
 	}
 	sent := bridge.take()[0].JSON["media_path"].(string)
@@ -106,7 +106,7 @@ func TestSendAudioConvertsAndRemovesTemp(t *testing.T) {
 	if _, err := os.Stat(sent); !os.IsNotExist(err) {
 		t.Errorf("temporary file %s was not removed", sent)
 	}
-	if r := sendAudioMessage("1", filepath.Join(t.TempDir(), "missing.mp3")); r.Success ||
+	if r := sendAudioMessage(mediaArgs{Recipient: "1", MediaPath: filepath.Join(t.TempDir(), "missing.mp3")}); r.Success ||
 		!strings.HasPrefix(r.Message, "Error converting file to opus ogg: input file not found") {
 		t.Errorf("conversion failure: %+v", r)
 	}
@@ -121,7 +121,7 @@ func TestTranscribeAudio(t *testing.T) {
 	bridge.reply = map[string]any{"success": true, "message": audio}
 	swap(t, &whisperCLI, fakeCommand(t, "whisper-cli", `echo "$@" > "$(dirname "$0")/args"; printf ' Olá, all good?\n And you\n'`))
 
-	r := transcribeAudio("m1", alice)
+	r := transcribeAudio(messageRef{MessageID: "m1", ChatJID: alice})
 	if !r.Success || *r.Text != "Olá, all good? And you" || r.FilePath != audio {
 		t.Fatalf("%+v", r)
 	}
@@ -130,27 +130,20 @@ func TestTranscribeAudio(t *testing.T) {
 	}
 
 	swap(t, &whisperCLI, fakeCommand(t, "whisper-cli", "echo no model >&2; exit 2"))
-	if r := transcribeAudio("m1", alice); r.Success || r.Message != "Transcription failed: exit status 2: no model" || r.FilePath != audio {
+	if r := transcribeAudio(messageRef{MessageID: "m1", ChatJID: alice}); r.Success || r.Message != "Transcription failed: exit status 2: no model" || r.FilePath != audio {
 		t.Errorf("whisper failure: %+v", r)
 	}
 	swap(t, &whisperCLI, filepath.Join(t.TempDir(), "no-whisper"))
-	if r := transcribeAudio("m1", alice); !strings.Contains(r.Message, "is not installed (brew install whisper-cpp)") {
+	if r := transcribeAudio(messageRef{MessageID: "m1", ChatJID: alice}); !strings.Contains(r.Message, "is not installed (brew install whisper-cpp)") {
 		t.Errorf("without whisper-cli: %+v", r)
 	}
 	swap(t, &ffmpegPath, filepath.Join(t.TempDir(), "no-ffmpeg"))
-	if r := transcribeAudio("m1", alice); r.Message != "Transcription failed: ffmpeg is not installed" {
+	if r := transcribeAudio(messageRef{MessageID: "m1", ChatJID: alice}); r.Message != "Transcription failed: ffmpeg is not installed" {
 		t.Errorf("without ffmpeg: %+v", r)
 	}
 	bridge.reply = map[string]any{"success": false, "message": "expired"}
-	if r := transcribeAudio("m1", alice); r.Success || r.Message != "Failed to download media: expired" || r.FilePath != "" {
+	if r := transcribeAudio(messageRef{MessageID: "m1", ChatJID: alice}); r.Success || r.Message != "Failed to download media: expired" || r.FilePath != "" {
 		t.Errorf("download failure: %+v", r)
-	}
-}
-
-func TestEnvOr(t *testing.T) {
-	t.Setenv("WHATSAPP_TEST_VAR", "set")
-	if envOr("WHATSAPP_TEST_VAR", "x") != "set" || envOr("WHATSAPP_TEST_UNSET", "x") != "x" {
-		t.Error("envOr")
 	}
 }
 
@@ -165,7 +158,6 @@ func TestPostFailures(t *testing.T) {
 		status                  int
 	}{
 		{"text/plain", "unauthorized\n", "Error: HTTP 401 - unauthorized", 401},
-		{"application/json", `{"success": true}`, "Unknown response", 200},
 		{"application/json", `not json`, "Request error: invalid character 'o' in literal null (expecting 'u')", 200},
 	}
 	for _, c := range cases {
@@ -205,7 +197,7 @@ func TestMissingDatabases(t *testing.T) {
 	if c := startCursor(); !strings.HasPrefix(c, "0|") {
 		t.Errorf("cursor %s", c)
 	}
-	if contactName(alice) != nil || len(searchAddressBook("a")) != 0 || !slices.Equal(expandJIDs([]string{alice}), []string{alice}) {
+	if contactName(alice) != "" || len(searchAddressBook("a")) != 0 || !slices.Equal(expandJIDs([]string{alice}), []string{alice}) {
 		t.Error("without the session database names must be missing")
 	}
 	reads := map[string]func() error{
@@ -243,13 +235,12 @@ func TestMissingDatabases(t *testing.T) {
 func TestChatNameReplacesTheNumberOnly(t *testing.T) {
 	dir := isolate(t)
 	messagesDB(t, dir)
-	str := func(s string) *string { return &s }
-	if chatName(alice, str("Alice")) != "Alice" || chatName(alice, str("5511999990001")) != "5511999990001" ||
-		chatName(lidChat, nil) != lidChat {
+	if chatName(alice, "Alice") != "Alice" || chatName(alice, "5511999990001") != "5511999990001" ||
+		chatName(lidChat, "") != lidChat {
 		t.Error("chat names")
 	}
 	sessionDB(t, dir)
-	if chatName(lidChat, nil) != "Eve Shop" || chatName("5511999990003@s.whatsapp.net", str("5511999990003")) != "Carol Smith" {
+	if chatName(lidChat, "") != "Eve Shop" || chatName("5511999990003@s.whatsapp.net", "5511999990003") != "Carol Smith" {
 		t.Error("address book names")
 	}
 	if senderName("5511999990002") != "Bob" || senderName("999") != "999" {

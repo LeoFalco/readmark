@@ -1,4 +1,4 @@
--- messages.db: written by the bridge, read by the MCP server (packages/mcp-server) and its tests.
+-- messages.db: written by the bridge, read by the MCP server (packages/mcp) and its tests.
 -- Times are stored as text in local time with the offset, and SQL compares them as text.
 
 CREATE TABLE IF NOT EXISTS chats (

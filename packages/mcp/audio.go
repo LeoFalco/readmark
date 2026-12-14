@@ -58,17 +58,18 @@ func convertToOpusOgg(input string) (string, error) {
 		"-vbr", "on", "-compression_level", "10", "-frame_duration", "60")
 }
 
-func sendAudioMessage(recipient, mediaPath string) Result {
+func sendAudioMessage(a mediaArgs) Result {
 	// Nothing to convert when the file is already Ogg Opus, or when read-only mode will refuse the send.
-	if _, refused := writeRefused(); refused || strings.HasSuffix(mediaPath, ".ogg") {
-		return sendFile(recipient, mediaPath)
+	if _, refused := writeRefused(); refused || strings.HasSuffix(a.MediaPath, ".ogg") {
+		return write("send", a)
 	}
-	path, err := convertToOpusOgg(mediaPath)
+	path, err := convertToOpusOgg(a.MediaPath)
 	if err != nil {
 		return Result{Message: fmt.Sprintf("Error converting file to opus ogg: %v", err)}
 	}
 	defer os.Remove(path)
-	return sendFile(recipient, path)
+	a.MediaPath = path
+	return write("send", a)
 }
 
 // transcribe runs whisper.cpp, which reads WAV but not the Opus of WhatsApp voice notes.
@@ -92,8 +93,8 @@ func transcribe(audioPath string) (string, error) {
 	return strings.Join(strings.Fields(string(out)), " "), nil
 }
 
-func transcribeAudio(messageID, chatJID string) Result {
-	download := downloadMedia(messageID, chatJID)
+func transcribeAudio(ref messageRef) Result {
+	download := downloadMedia(ref)
 	if !download.Success {
 		return download
 	}
