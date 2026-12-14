@@ -2,21 +2,11 @@
 # the same lockfile, so separate PRs go stale after every merge.
 version: 2
 updates:
-  - package-ecosystem: uv
-    directory: /packages/mcp-server
+  - package-ecosystem: gomod
+    directories: [/packages/bridge, /packages/mcp-server]
     schedule:
       interval: weekly
     # 0 turns off routine version updates. Security updates still run.
-    open-pull-requests-limit: 0
-    groups:
-      python:
-        applies-to: security-updates
-        patterns: ["*"]
-
-  - package-ecosystem: gomod
-    directory: /packages/bridge
-    schedule:
-      interval: weekly
     open-pull-requests-limit: 0
     groups:
       go:
