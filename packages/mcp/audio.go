@@ -60,7 +60,7 @@ func convertToOpusOgg(input string) (string, error) {
 
 func sendAudioMessage(a mediaArgs) Result {
 	// Nothing to convert when the file is already Ogg Opus, or when read-only mode will refuse the send.
-	if _, refused := writeRefused(); refused || strings.HasSuffix(a.MediaPath, ".ogg") {
+	if readOnly || strings.HasSuffix(a.MediaPath, ".ogg") {
 		return write("send", a)
 	}
 	path, err := convertToOpusOgg(a.MediaPath)

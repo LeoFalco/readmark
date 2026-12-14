@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -473,6 +474,46 @@ func TestInstructionsNameThePaths(t *testing.T) {
 	for _, want := range []string{"Start: `cd /srv/bridge && ./whatsapp-bridge`", "`/srv/mcp/whatsapp-mcp-server watch --chat <jid>`"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("instructions miss %q", want)
+		}
+	}
+}
+
+// The Args section of each description is what the model reads about the arguments, so it must name
+// every argument of the schema, and only those, with the schema's default.
+func TestDescriptionsMatchTheSchemas(t *testing.T) {
+	isolate(t)
+	cs, _ := connect(t)
+	got, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arg := regexp.MustCompile(`^    (\w+): .*?(?:\(default (.+)\))?$`)
+	pythonJSON := strings.NewReplacer("True", "true", "False", "false")
+	for _, tool := range got.Tools {
+		props, _ := normalize(t, tool.InputSchema).(map[string]any)["properties"].(map[string]any)
+		_, args, _ := strings.Cut(tool.Description, "Args:\n")
+		args, _, _ = strings.Cut(args, "\n\n")
+		described := map[string]bool{}
+		for _, line := range strings.Split(args, "\n") {
+			m := arg.FindStringSubmatch(line)
+			if m == nil {
+				continue
+			}
+			described[m[1]] = true
+			prop, ok := props[m[1]].(map[string]any)
+			if !ok {
+				t.Errorf("%s describes %s, which is not an argument", tool.Name, m[1])
+				continue
+			}
+			var want any
+			if m[2] != "" && (json.Unmarshal([]byte(pythonJSON.Replace(m[2])), &want) != nil || !jsonEqual(want, prop["default"])) {
+				t.Errorf("%s.%s: described default %s, schema default %v", tool.Name, m[1], m[2], prop["default"])
+			}
+		}
+		for name := range props {
+			if !described[name] {
+				t.Errorf("%s does not describe argument %s", tool.Name, name)
+			}
 		}
 	}
 }

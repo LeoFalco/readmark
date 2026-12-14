@@ -60,14 +60,10 @@ func post(path string, payload any) Result {
 	return Result{Message: fmt.Sprintf("Error: HTTP %d - %s", resp.StatusCode, strings.TrimSpace(string(data)))}
 }
 
-// writeRefused is the answer to anything that would send on WhatsApp in read-only mode.
-func writeRefused() (Result, bool) {
-	return Result{Message: readOnlyMsg}, readOnly
-}
-
+// write posts a call that changes WhatsApp, which read-only mode refuses.
 func write(path string, payload any) Result {
-	if refused, ok := writeRefused(); ok {
-		return refused
+	if readOnly {
+		return Result{Message: readOnlyMsg}
 	}
 	return post(path, payload)
 }

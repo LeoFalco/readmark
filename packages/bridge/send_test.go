@@ -135,7 +135,6 @@ func TestSendTextMessage(t *testing.T) {
 		recipient string
 		want      string
 	}{
-		{"offline", func() { api.connected = false }, "5511999", "not connected to WhatsApp"},
 		{"bad recipient", func() {}, "1:x@s.whatsapp.net", "error parsing JID"},
 		{"send error", func() { api.sendErr = errors.New("timeout") }, "5511999", "error sending message: timeout"},
 	} {
@@ -346,7 +345,6 @@ func TestForwardMessage(t *testing.T) {
 		setup               func()
 		want                string
 	}{
-		{"offline", "t1", "5511888", func() { api.connected = false }, "not connected to WhatsApp"},
 		{"bad recipient", "t1", "1:x@s.whatsapp.net", func() {}, "error parsing JID"},
 		{"missing", "nope", "5511888", func() {}, "message to forward not found: nope"},
 		{"download error", "aud1", "5511888", func() {

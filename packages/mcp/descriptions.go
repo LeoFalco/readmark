@@ -1,4 +1,5 @@
-// Tool descriptions, which clients show to the model: keep the Args sections in step with the argument structs.
+// Tool descriptions, which clients show to the model. TestDescriptionsMatchTheSchemas checks the Args
+// sections against the argument structs.
 package main
 
 var toolDescriptions = map[string]string{

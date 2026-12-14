@@ -21,7 +21,8 @@ type historyWaiter struct {
 // historyWaiters maps the chat JID named in a request, which the phone's answer carries, to its waiter.
 var historyWaiters sync.Map
 
-// historyAnswerTimeout leaves room within requestDeadline to count the stored messages.
+// historyAnswerTimeout leaves room within requestDeadline to count the stored messages. The
+// request_chat_history description in packages/mcp/descriptions.go states it.
 var historyAnswerTimeout = 45 * time.Second
 
 type historyRequest struct {
@@ -32,7 +33,7 @@ type historyRequest struct {
 // requestChatHistory asks the phone for up to count messages older than the oldest stored message of
 // the chat and waits for the answer, which handleHistorySync stores.
 func requestChatHistory(ctx context.Context, client *bridgeClient, messageStore *MessageStore, req historyRequest) (string, error) {
-	chat, err := parseJIDParam(req.ChatJID, false)
+	chat, err := parseChatJID(req.ChatJID)
 	if err != nil {
 		return "", fmt.Errorf("invalid chat_jid: %w", err)
 	}

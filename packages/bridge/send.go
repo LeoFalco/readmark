@@ -15,17 +15,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// connectionProblem explains why nothing can be sent now, or returns nil when the bridge is connected.
-func connectionProblem(client *bridgeClient) error {
-	switch {
-	case client.Store.ID == nil:
-		return errors.New("the WhatsApp session was logged out: the QR code must be scanned again")
-	case !client.IsConnected():
-		return errors.New("not connected to WhatsApp right now (reconnecting)")
-	}
-	return nil
-}
-
 func buildContextInfo(client *bridgeClient, messageStore *MessageStore, replyTo string, mentions []string) (*waE2E.ContextInfo, error) {
 	info := &waE2E.ContextInfo{}
 	for _, m := range mentions {
@@ -177,9 +166,6 @@ type sendRequest struct {
 }
 
 func sendMessage(ctx context.Context, client *bridgeClient, messageStore *MessageStore, req sendRequest) (string, error) {
-	if err := connectionProblem(client); err != nil {
-		return "", err
-	}
 	recipientJID, err := toJID(req.Recipient)
 	if err != nil {
 		return "", fmt.Errorf("error parsing JID: %v", err)
@@ -259,9 +245,6 @@ type forwardRequest struct {
 // and uploaded again: the store lacks the mimetype, duration and dimensions a reused upload needs, and the
 // download asks the phone for a new copy when the stored one expired.
 func forwardMessage(ctx context.Context, client *bridgeClient, messageStore *MessageStore, req forwardRequest) (string, error) {
-	if err := connectionProblem(client); err != nil {
-		return "", err
-	}
 	recipientJID, err := toJID(req.Recipient)
 	if err != nil {
 		return "", fmt.Errorf("error parsing JID: %v", err)

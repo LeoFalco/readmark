@@ -23,7 +23,7 @@ type groupRequest struct {
 
 // groupInfo lists the members of a group, one per line, with the address book name when there is one.
 func groupInfo(ctx context.Context, client *bridgeClient, req groupRequest) (string, error) {
-	group, err := parseJIDParam(req.GroupJID, true)
+	group, err := parseGroupJID(req.GroupJID)
 	if err != nil {
 		return "", fmt.Errorf("invalid group_jid: %w", err)
 	}
@@ -46,7 +46,7 @@ type groupAddRequest struct {
 
 // addParticipants adds people to a group. It works only if the session owner is a group admin.
 func addParticipants(ctx context.Context, client *bridgeClient, req groupAddRequest) (string, error) {
-	group, err := parseJIDParam(req.GroupJID, true)
+	group, err := parseGroupJID(req.GroupJID)
 	if err != nil {
 		return "", fmt.Errorf("invalid group_jid: %w", err)
 	}

@@ -120,7 +120,7 @@ func TestStartRESTServerFailsWithoutToken(t *testing.T) {
 	}
 }
 
-func TestParseJIDParam(t *testing.T) {
+func TestParseChatAndGroupJID(t *testing.T) {
 	for _, c := range []struct {
 		in    string
 		group bool
@@ -131,8 +131,12 @@ func TestParseJIDParam(t *testing.T) {
 		{"5511999@s.whatsapp.net", true, false},
 		{"@s.whatsapp.net", false, false},
 	} {
-		if _, err := parseJIDParam(c.in, c.group); (err == nil) != c.ok {
-			t.Errorf("parseJIDParam(%q, %t) err = %v, want ok=%t", c.in, c.group, err, c.ok)
+		parse := parseChatJID
+		if c.group {
+			parse = parseGroupJID
+		}
+		if _, err := parse(c.in); (err == nil) != c.ok {
+			t.Errorf("parse(%q, group=%t) err = %v, want ok=%t", c.in, c.group, err, c.ok)
 		}
 	}
 }

@@ -12,7 +12,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// How long after sending WhatsApp still applies an edit and a delete for everyone.
+// How long after sending WhatsApp still applies an edit and a delete for everyone. The MCP tool
+// descriptions (packages/mcp/descriptions.go) state these limits too.
 const (
 	editWindow   = 15 * time.Minute
 	deleteWindow = 60 * time.Hour
@@ -61,7 +62,7 @@ func storedInChat(messageStore *MessageStore, ref messageRef) (storedMessage, ty
 	if err != nil {
 		return m, types.JID{}, fmt.Errorf("message not found: %s", ref.MessageID)
 	}
-	chat, err := parseJIDParam(ref.ChatJID, false)
+	chat, err := parseChatJID(ref.ChatJID)
 	if err != nil {
 		return m, chat, fmt.Errorf("invalid chat_jid: %w", err)
 	}

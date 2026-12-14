@@ -14,7 +14,7 @@ type chatRequest struct {
 
 // markRead marks the chat's unread incoming messages as read (the other people see the blue ticks).
 func markRead(ctx context.Context, client *bridgeClient, messageStore *MessageStore, req chatRequest) (string, error) {
-	chat, err := parseJIDParam(req.ChatJID, false)
+	chat, err := parseChatJID(req.ChatJID)
 	if err != nil {
 		return "", fmt.Errorf("invalid chat_jid: %w", err)
 	}

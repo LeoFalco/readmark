@@ -94,7 +94,12 @@ func (w *channelWatcher) watch(chatJIDs []string) {
 	cursor := startCursor()
 	go func() {
 		defer close(done)
-		w.run(ctx, chatJIDs, cursor)
+		follow(ctx, chatJIDs, cursor, w.interval, func(m Message) error {
+			if err := w.send(ctx, "notifications/claude/channel", channelNotification(m)); err != nil {
+				fmt.Fprintf(os.Stderr, "Channel watcher could not deliver %s: %v\n", m.ID, err)
+			}
+			return nil
+		})
 	}()
 }
 
@@ -108,26 +113,6 @@ func (w *channelWatcher) unwatch() {
 		w.cancel = nil
 	}
 	w.chatJIDs = nil
-}
-
-func (w *channelWatcher) run(ctx context.Context, chatJIDs []string, cursor string) {
-	for {
-		found, next, err := fetchNewMessages(chatJIDs, cursor)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Channel watcher error: %v\n", err)
-		}
-		cursor = next
-		for _, m := range found {
-			if err := w.send(ctx, "notifications/claude/channel", channelNotification(m)); err != nil {
-				fmt.Fprintf(os.Stderr, "Channel watcher could not deliver %s: %v\n", m.ID, err)
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(w.interval):
-		}
-	}
 }
 
 func watchChats(w *channelWatcher, chatJIDs []string) WatchResult {

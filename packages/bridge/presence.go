@@ -66,6 +66,7 @@ type typingRequest struct {
 	State   string `json:"state"`
 }
 
+// The MCP server offers the same states (set_typing in packages/mcp/tools.go).
 var typingMedia = map[string]types.ChatPresenceMedia{"typing": types.ChatPresenceMediaText, "recording": types.ChatPresenceMediaAudio, "paused": ""}
 
 // setTyping shows "typing…" or "recording audio…" in a chat, or stops it with state "paused".

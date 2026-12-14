@@ -55,11 +55,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	setPaths(exeDir, filepath.Clean(*bridge))
 
 	if watch {
-		var chatJIDs []string // nil follows all chats
-		if len(chats) > 0 {
-			chatJIDs = chats
-		}
-		return runWatch(ctx, chatJIDs, time.Duration(interval*float64(time.Second)), stdout)
+		return runWatch(ctx, chats, time.Duration(interval*float64(time.Second)), stdout)
 	}
 	transport := &channelTransport{Transport: &mcp.StdioTransport{}}
 	watcher := &channelWatcher{send: transport.notify, interval: time.Second}
@@ -71,23 +67,5 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 func runWatch(ctx context.Context, chatJIDs []string, interval time.Duration, out io.Writer) error {
 	enc := json.NewEncoder(out)
 	enc.SetEscapeHTML(false)
-	cursor := startCursor()
-	for {
-		found, next, err := fetchNewMessages(chatJIDs, cursor)
-		if err != nil {
-			// stdout carries only messages; a failed poll is retried on the next one.
-			fmt.Fprintf(os.Stderr, "Watch error: %v\n", err)
-		}
-		cursor = next
-		for _, m := range found {
-			if err := enc.Encode(m); err != nil {
-				return err
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-time.After(interval):
-		}
-	}
+	return follow(ctx, chatJIDs, startCursor(), interval, func(m Message) error { return enc.Encode(m) })
 }

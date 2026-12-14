@@ -188,7 +188,8 @@ func withErr[In any, Out any](fn func(In) (Out, error)) func(context.Context, In
 }
 
 // bridgeTool posts the arguments as they are to a bridge route, with post for lookups and write for
-// anything that changes WhatsApp, which read-only mode refuses.
+// anything that changes WhatsApp, which read-only mode refuses. The bridge refuses fields it does not
+// know, and its TestDecodesEveryRequestOfTheMCPServer replays the posts in testdata/golden.
 func bridgeTool[In any](send func(string, any) Result, path string) func(context.Context, In) (any, error) {
 	return noErr(func(in In) Result { return send(path, in) })
 }

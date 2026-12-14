@@ -19,18 +19,21 @@ func toJID(recipient string) (types.JID, error) {
 	return types.JID{User: recipient, Server: types.DefaultUserServer}, nil
 }
 
-// parseJIDParam validates a JID from a request: a group JID when group is true, otherwise a person's JID.
-func parseJIDParam(s string, group bool) (types.JID, error) {
+// parseChatJID validates the full JID of a chat from a request.
+func parseChatJID(s string) (types.JID, error) {
 	jid, err := types.ParseJID(s)
-	switch {
-	case err != nil:
-		return jid, err
-	case group && jid.Server != types.GroupServer:
-		return jid, errors.New("not a group JID")
-	case jid.User == "":
-		return jid, errors.New("missing user")
+	if err == nil && jid.User == "" {
+		err = errors.New("missing user")
 	}
-	return jid, nil
+	return jid, err
+}
+
+func parseGroupJID(s string) (types.JID, error) {
+	jid, err := parseChatJID(s)
+	if err == nil && jid.Server != types.GroupServer {
+		err = errors.New("not a group JID")
+	}
+	return jid, err
 }
 
 // senderJID returns the full JID of a sender from messages.db, which stores only the user part.

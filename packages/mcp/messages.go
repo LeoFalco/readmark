@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -320,6 +321,28 @@ func fetchNewMessages(chatJIDs []string, cursor string) ([]Message, string, erro
 		lastRowid = rows[len(rows)-1].rowid
 	}
 	return plain(rows), fmt.Sprintf("%d|%s", lastRowid, since), nil
+}
+
+// follow hands each new incoming message to deliver until the context ends or deliver fails. A failed
+// poll is reported on stderr, which never carries messages, and retried on the next one.
+func follow(ctx context.Context, chatJIDs []string, cursor string, interval time.Duration, deliver func(Message) error) error {
+	for {
+		found, next, err := fetchNewMessages(chatJIDs, cursor)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Watch error: %v\n", err)
+		}
+		cursor = next
+		for _, m := range found {
+			if err := deliver(m); err != nil {
+				return err
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(interval):
+		}
+	}
 }
 
 var pollInterval = time.Second

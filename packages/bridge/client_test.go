@@ -191,6 +191,9 @@ func (f *fakeAPI) SendMediaRetryReceipt(ctx context.Context, info *types.Message
 }
 
 func (f *fakeAPI) SendMessage(ctx context.Context, to types.JID, msg *waE2E.Message, extra ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error) {
+	if !f.connected {
+		return whatsmeow.SendResponse{}, whatsmeow.ErrNotConnected
+	}
 	if f.sendErr != nil {
 		return whatsmeow.SendResponse{}, f.sendErr
 	}

@@ -128,6 +128,40 @@ func TestReactRoute(t *testing.T) {
 	}
 	rt.api.sendErr = errors.New("offline")
 	rt.expect("/api/react", `{"chat_jid":"`+chat+`","message_id":"m1","emoji":""}`, false, "error sending reaction: offline")
+	rt.api.sendErr, rt.api.connected = nil, false
+	rt.expect("/api/react", `{"chat_jid":"`+chat+`","message_id":"m1","emoji":""}`, false, "not connected to WhatsApp")
+}
+
+// The MCP server posts its tool arguments as they are, so every body it recorded must decode here.
+func TestDecodesEveryRequestOfTheMCPServer(t *testing.T) {
+	raw, err := os.ReadFile("../mcp/testdata/golden/calls.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls []struct {
+		Posts []struct {
+			Path string          `json:"path"`
+			JSON json.RawMessage `json:"json"`
+		} `json:"posts"`
+	}
+	if err := json.Unmarshal(raw, &calls); err != nil {
+		t.Fatal(err)
+	}
+	defer func(p, h time.Duration) { presenceWait, historyAnswerTimeout = p, h }(presenceWait, historyAnswerTimeout)
+	presenceWait, historyAnswerTimeout = time.Millisecond, time.Millisecond
+	rt := newRouteTester(t)
+	posts := 0
+	for _, c := range calls {
+		for _, p := range c.Posts {
+			posts++
+			if code, out := rt.call("POST", "/api/"+p.Path, string(p.JSON)); code == http.StatusNotFound || strings.Contains(out, "Invalid request format") {
+				t.Errorf("/api/%s %s: %d %q", p.Path, p.JSON, code, out)
+			}
+		}
+	}
+	if posts == 0 {
+		t.Fatal("no recorded posts")
+	}
 }
 
 func TestMarkReadRoute(t *testing.T) {
@@ -366,6 +400,7 @@ func TestEditAndDeleteRoutes(t *testing.T) {
 	body := func(id, text string) string {
 		return `{"chat_jid":"` + chat + `","message_id":"` + id + `","message":"` + text + `"}`
 	}
+	ref := func(id string) string { return `{"chat_jid":"` + chat + `","message_id":"` + id + `"}` }
 	stored := func(id string) (content string, edited, deleted bool) {
 		rt.ms.db.QueryRow("SELECT content, edited_at IS NOT NULL, deleted_at IS NOT NULL FROM messages WHERE id = ?", id).Scan(&content, &edited, &deleted)
 		return
@@ -386,24 +421,24 @@ func TestEditAndDeleteRoutes(t *testing.T) {
 	}
 
 	rt.expectBadRequest("/api/delete", `{`, `{"chat_jid":"`+chat+`"}`, `{"message_id":"own"}`)
-	rt.expect("/api/delete", body("theirs", ""), false, "only your own messages")
-	rt.expect("/api/delete", body("ancient", ""), false, "older than 60 hours")
-	rt.expect("/api/delete", body("hour", ""), true, "message deleted")
+	rt.expect("/api/delete", ref("theirs"), false, "only your own messages")
+	rt.expect("/api/delete", ref("ancient"), false, "older than 60 hours")
+	rt.expect("/api/delete", ref("hour"), true, "message deleted")
 	if pm := rt.api.sent[1].msg.GetProtocolMessage(); pm.GetType() != waE2E.ProtocolMessage_REVOKE || pm.GetKey().GetID() != "hour" {
 		t.Errorf("revoke = %v", pm)
 	}
 	if content, _, deleted := stored("hour"); content != "" || !deleted {
 		t.Errorf("deleted row = %q deleted=%t", content, deleted)
 	}
-	rt.expect("/api/delete", body("hour", ""), false, "already deleted")
+	rt.expect("/api/delete", ref("hour"), false, "already deleted")
 	rt.expect("/api/edit", body("hour", "x"), false, "already deleted")
 
 	// Saving the change can fail after WhatsApp accepted it: the caller must know the store is behind.
 	rt.ms.db.Exec("CREATE TRIGGER no_update BEFORE UPDATE ON messages BEGIN SELECT RAISE(ABORT, 'read only'); END")
 	rt.expect("/api/edit", body("own2", "x"), false, "edited on WhatsApp but failed to save")
-	rt.expect("/api/delete", body("own2", ""), false, "deleted on WhatsApp but failed to save")
+	rt.expect("/api/delete", ref("own2"), false, "deleted on WhatsApp but failed to save")
 
 	rt.api.sendErr = errors.New("offline")
 	rt.expect("/api/edit", body("own2", "x"), false, "error sending edit: offline")
-	rt.expect("/api/delete", body("own2", ""), false, "error sending delete: offline")
+	rt.expect("/api/delete", ref("own2"), false, "error sending delete: offline")
 }
