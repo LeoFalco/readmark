@@ -5,20 +5,18 @@ import (
 	"fmt"
 	"time"
 
+	"whatsapp-mcp/bridgeapi"
+
 	"go.mau.fi/whatsmeow/types"
 )
 
-type chatRequest struct {
-	ChatJID string `json:"chat_jid"`
-}
-
 // markRead marks the chat's unread incoming messages as read (the other people see the blue ticks).
-func markRead(ctx context.Context, client *bridgeClient, messageStore *MessageStore, req chatRequest) (string, error) {
+func markRead(ctx context.Context, client *bridgeClient, req bridgeapi.ChatRequest) (string, error) {
 	chat, err := parseChatJID(req.ChatJID)
 	if err != nil {
 		return "", fmt.Errorf("invalid chat_jid: %w", err)
 	}
-	rows, err := messageStore.db.Query("SELECT id, sender, timestamp FROM unread_messages WHERE chat_jid = ?", req.ChatJID)
+	rows, err := client.Messages.db.Query("SELECT id, sender, timestamp FROM unread_messages WHERE chat_jid = ?", req.ChatJID)
 	if err != nil {
 		return "", fmt.Errorf("database error: %w", err)
 	}
@@ -56,7 +54,7 @@ func markRead(ctx context.Context, client *bridgeClient, messageStore *MessageSt
 		total += len(ids)
 	}
 	if total > 0 {
-		if err := messageStore.MarkChatRead(req.ChatJID, newest); err != nil {
+		if err := client.Messages.MarkChatRead(req.ChatJID, newest); err != nil {
 			return "", fmt.Errorf("marked %d message(s) on WhatsApp but failed to save read state: %w", total, err)
 		}
 	}

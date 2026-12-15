@@ -243,5 +243,5 @@ func newTestDevice(t *testing.T) *store.Device {
 func newTestClient(t *testing.T) (*bridgeClient, *fakeAPI) {
 	t.Helper()
 	api := &fakeAPI{connected: true, loggedIn: true}
-	return &bridgeClient{whatsAppAPI: api, Store: newTestDevice(t)}, api
+	return &bridgeClient{whatsAppAPI: api, Store: newTestDevice(t), Messages: newTestStore(t)}, api
 }

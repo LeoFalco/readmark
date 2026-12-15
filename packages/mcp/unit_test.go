@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"whatsapp-mcp/bridgeapi"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -69,6 +71,8 @@ func TestConvertRunsFFmpegToTempOgg(t *testing.T) {
 }
 
 func TestConvertFailures(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
 	input := filepath.Join(t.TempDir(), "voice.m4a")
 	os.WriteFile(input, []byte("x"), 0o600)
 	if _, err := convertToOpusOgg(filepath.Join(t.TempDir(), "missing.m4a")); err == nil || !strings.Contains(err.Error(), "input file not found") {
@@ -82,11 +86,8 @@ func TestConvertFailures(t *testing.T) {
 	if _, err := convertToOpusOgg(input); err == nil || err.Error() != "ffmpeg is not installed" {
 		t.Errorf("without ffmpeg: %v", err)
 	}
-	leftovers, _ := filepath.Glob(filepath.Join(os.TempDir(), "whatsapp-*.ogg"))
-	for _, f := range leftovers {
-		if info, err := os.Stat(f); err == nil && time.Since(info.ModTime()) < time.Minute {
-			t.Errorf("temporary file left behind: %s", f)
-		}
+	if leftovers, _ := os.ReadDir(tmp); len(leftovers) != 0 {
+		t.Errorf("temporary files left behind: %v", leftovers)
 	}
 }
 
@@ -96,7 +97,7 @@ func TestSendAudioConvertsAndRemovesTemp(t *testing.T) {
 	fakeFFmpeg(t)
 	input := filepath.Join(t.TempDir(), "voice.m4a")
 	os.WriteFile(input, []byte("x"), 0o600)
-	if r := sendAudioMessage(mediaArgs{Recipient: "1", MediaPath: input}); !r.Success {
+	if r := sendAudioMessage(bridgeapi.SendFileRequest{Recipient: "1", MediaPath: input}); !r.Success {
 		t.Fatal(r)
 	}
 	sent := bridge.take()[0].JSON["media_path"].(string)
@@ -106,7 +107,7 @@ func TestSendAudioConvertsAndRemovesTemp(t *testing.T) {
 	if _, err := os.Stat(sent); !os.IsNotExist(err) {
 		t.Errorf("temporary file %s was not removed", sent)
 	}
-	if r := sendAudioMessage(mediaArgs{Recipient: "1", MediaPath: filepath.Join(t.TempDir(), "missing.mp3")}); r.Success ||
+	if r := sendAudioMessage(bridgeapi.SendFileRequest{Recipient: "1", MediaPath: filepath.Join(t.TempDir(), "missing.mp3")}); r.Success ||
 		!strings.HasPrefix(r.Message, "Error converting file to opus ogg: input file not found") {
 		t.Errorf("conversion failure: %+v", r)
 	}
@@ -121,7 +122,7 @@ func TestTranscribeAudio(t *testing.T) {
 	bridge.reply = map[string]any{"success": true, "message": audio}
 	swap(t, &whisperCLI, fakeCommand(t, "whisper-cli", `echo "$@" > "$(dirname "$0")/args"; printf ' Olá, all good?\n And you\n'`))
 
-	r := transcribeAudio(messageRef{MessageID: "m1", ChatJID: alice})
+	r := transcribeAudio(bridgeapi.MessageRef{MessageID: "m1", ChatJID: alice})
 	if !r.Success || *r.Text != "Olá, all good? And you" || r.FilePath != audio {
 		t.Fatalf("%+v", r)
 	}
@@ -130,19 +131,19 @@ func TestTranscribeAudio(t *testing.T) {
 	}
 
 	swap(t, &whisperCLI, fakeCommand(t, "whisper-cli", "echo no model >&2; exit 2"))
-	if r := transcribeAudio(messageRef{MessageID: "m1", ChatJID: alice}); r.Success || r.Message != "Transcription failed: exit status 2: no model" || r.FilePath != audio {
+	if r := transcribeAudio(bridgeapi.MessageRef{MessageID: "m1", ChatJID: alice}); r.Success || r.Message != "Transcription failed: exit status 2: no model" || r.FilePath != audio {
 		t.Errorf("whisper failure: %+v", r)
 	}
 	swap(t, &whisperCLI, filepath.Join(t.TempDir(), "no-whisper"))
-	if r := transcribeAudio(messageRef{MessageID: "m1", ChatJID: alice}); !strings.Contains(r.Message, "is not installed (brew install whisper-cpp)") {
+	if r := transcribeAudio(bridgeapi.MessageRef{MessageID: "m1", ChatJID: alice}); !strings.Contains(r.Message, "is not installed (brew install whisper-cpp)") {
 		t.Errorf("without whisper-cli: %+v", r)
 	}
 	swap(t, &ffmpegPath, filepath.Join(t.TempDir(), "no-ffmpeg"))
-	if r := transcribeAudio(messageRef{MessageID: "m1", ChatJID: alice}); r.Message != "Transcription failed: ffmpeg is not installed" {
+	if r := transcribeAudio(bridgeapi.MessageRef{MessageID: "m1", ChatJID: alice}); r.Message != "Transcription failed: ffmpeg is not installed" {
 		t.Errorf("without ffmpeg: %+v", r)
 	}
 	bridge.reply = map[string]any{"success": false, "message": "expired"}
-	if r := transcribeAudio(messageRef{MessageID: "m1", ChatJID: alice}); r.Success || r.Message != "Failed to download media: expired" || r.FilePath != "" {
+	if r := transcribeAudio(bridgeapi.MessageRef{MessageID: "m1", ChatJID: alice}); r.Success || r.Message != "Failed to download media: expired" || r.FilePath != "" {
 		t.Errorf("download failure: %+v", r)
 	}
 }
@@ -150,7 +151,7 @@ func TestTranscribeAudio(t *testing.T) {
 func TestPostFailures(t *testing.T) {
 	isolate(t)
 	setPaths(t.TempDir(), "/bridge")
-	if r := post("last_seen", nil); r.Success || r.Message != "WhatsApp bridge is down (127.0.0.1:8080). Start it with `cd /bridge && ./whatsapp-bridge`." {
+	if r := post(bridgeapi.LastSeen, bridgeapi.LastSeenRequest{}); r.Success || r.Message != "WhatsApp bridge is down (127.0.0.1:8080). Start it with `cd /bridge && ./whatsapp-bridge`." {
 		t.Errorf("down: %+v", r)
 	}
 	cases := []struct {
@@ -166,17 +167,17 @@ func TestPostFailures(t *testing.T) {
 			w.WriteHeader(c.status)
 			w.Write([]byte(c.body))
 		}))
-		bridgeAPIBaseURL = srv.URL
-		if r := post("last_seen", nil); r.Message != c.want {
+		bridgeURL = srv.URL
+		if r := post(bridgeapi.LastSeen, bridgeapi.LastSeenRequest{}); r.Message != c.want {
 			t.Errorf("%s %q: %+v", c.contentType, c.body, r)
 		}
 		srv.Close()
 	}
-	bridgeAPIBaseURL = "http://[::1"
-	if r := post("x", nil); !strings.HasPrefix(r.Message, "Request error: ") {
+	bridgeURL = "http://[::1"
+	if r := post(bridgeapi.LastSeen, bridgeapi.LastSeenRequest{}); !strings.HasPrefix(r.Message, "Request error: ") {
 		t.Errorf("bad URL: %+v", r)
 	}
-	if r := post("x", map[string]any{"bad": make(chan int)}); !strings.HasPrefix(r.Message, "Request error: ") {
+	if r := post(bridgeapi.Route[any]("x"), any(make(chan int))); !strings.HasPrefix(r.Message, "Request error: ") {
 		t.Errorf("bad payload: %+v", r)
 	}
 }
@@ -185,7 +186,7 @@ func TestPostFailures(t *testing.T) {
 func TestPostWithoutTokenSendsNoAuthorization(t *testing.T) {
 	isolate(t)
 	bridge := newFakeBridge(t)
-	post("last_seen", map[string]string{"recipient": "5511"})
+	post(bridgeapi.LastSeen, bridgeapi.LastSeenRequest{Recipient: "5511"})
 	if posts := bridge.take(); len(posts) != 1 || posts[0].Auth != nil {
 		t.Errorf("posts = %+v, want one without Authorization", posts)
 	}
@@ -396,7 +397,6 @@ func TestWatcherEmitsOnlyWatchedChats(t *testing.T) {
 	}
 	// Watching again replaces the chats.
 	watchChats(w, []string{alice})
-	time.Sleep(20 * time.Millisecond)
 	insertIncoming(t, path, alice, "now watched")
 	if e := <-events; e.Content != "now watched" {
 		t.Errorf("%+v", e)
@@ -423,12 +423,17 @@ func TestRunWatchPrintsOneJSONLinePerMessage(t *testing.T) {
 	go func() {
 		done <- run(ctx, []string{"watch", "--bridge-dir", dir, "--chat", alice, "--chat", family, "--interval", "0.005"}, &out)
 	}()
-	time.Sleep(30 * time.Millisecond)
+	// The watch only sees what arrives after it started, so probe until it prints something.
+	// Lines come out in arrival order, so every probe is printed before "first".
+	deadline := time.Now().Add(2 * time.Second)
+	for i := 0; out.String() == "" && time.Now().Before(deadline); i++ {
+		insertIncoming(t, path, alice, fmt.Sprintf("probe %d", i))
+		time.Sleep(5 * time.Millisecond)
+	}
 	insertIncoming(t, path, bob, "other chat")
 	insertIncoming(t, path, alice, "first")
 	insertIncoming(t, path, family, "second")
-	deadline := time.Now().Add(2 * time.Second)
-	for strings.Count(out.String(), "\n") < 2 && time.Now().Before(deadline) {
+	for !strings.Contains(out.String(), `"second"`) && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	cancel()
@@ -436,6 +441,7 @@ func TestRunWatchPrintsOneJSONLinePerMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	lines = slices.DeleteFunc(lines, func(l string) bool { return strings.Contains(l, `"content":"probe `) })
 	if len(lines) != 2 {
 		t.Fatalf("%q", out.String())
 	}

@@ -132,10 +132,10 @@ func TestOpenDeviceErrors(t *testing.T) {
 }
 
 func TestEventHandler(t *testing.T) {
-	ms := newTestStore(t)
 	client, _ := newTestClient(t)
+	ms := client.Messages
 	buf := captureAppLog(t)
-	handle := eventHandler(client, ms)
+	handle := eventHandler(client)
 	const group = "123-456@g.us"
 	if err := ms.StoreChat(group, "Old", time.Unix(1, 0)); err != nil {
 		t.Fatal(err)
@@ -181,9 +181,9 @@ func TestEventHandler(t *testing.T) {
 }
 
 func TestEventHandlerStoresMessagesAndHistory(t *testing.T) {
-	ms := newTestStore(t)
 	client, _ := newTestClient(t)
-	handle := eventHandler(client, ms)
+	ms := client.Messages
+	handle := eventHandler(client)
 	handle(textMessage("m1", "5511999", "hello"))
 	handle(&events.HistorySync{Data: historySync("5511888@s.whatsapp.net", historyMsg("h1", 1700000000))})
 	var n int
@@ -257,23 +257,12 @@ func TestLoginPairsWithQRCode(t *testing.T) {
 	}
 }
 
-func freePort(t *testing.T) int {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	return ln.Addr().(*net.TCPAddr).Port
-}
-
 func TestServeStopsOnSignal(t *testing.T) {
-	ms := newTestStore(t)
 	client, api := newTestClient(t)
 	logger, buf := captureLogger()
 	stop := make(chan os.Signal, 1)
 	stop <- syscall.SIGTERM
-	if err := serve(client, ms, freePort(t), stop, logger); err != nil {
+	if err := serve(client, "127.0.0.1:0", stop, logger); err != nil {
 		t.Fatal(err)
 	}
 	if api.disconnects != 1 || !strings.Contains(buf.String(), "Disconnecting") {
@@ -282,14 +271,13 @@ func TestServeStopsOnSignal(t *testing.T) {
 }
 
 func TestServeFailsWhenPortIsBusy(t *testing.T) {
-	ms := newTestStore(t)
 	client, api := newTestClient(t)
 	busy, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer busy.Close()
-	err = serve(client, ms, busy.Addr().(*net.TCPAddr).Port, make(chan os.Signal), waLog.Noop)
+	err = serve(client, busy.Addr().String(), make(chan os.Signal), waLog.Noop)
 	if err == nil || api.disconnects != 1 {
 		t.Errorf("err = %v, disconnects = %d; want an error and a disconnect", err, api.disconnects)
 	}

@@ -7,8 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
+
+	"whatsapp-mcp/bridgeapi"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waMmsRetry"
@@ -49,22 +50,22 @@ func mediaFileName(messageID, filename string) string {
 	return filepath.Base(messageID + "_" + filename)
 }
 
-func downloadMedia(ctx context.Context, client *bridgeClient, messageStore *MessageStore, req messageRef) (string, error) {
-	m, _, err := storedInChat(messageStore, req)
+func downloadMedia(ctx context.Context, client *bridgeClient, req bridgeapi.MessageRef) (string, error) {
+	m, _, err := storedInChat(client.Messages, req.ChatJID, req.MessageID)
 	if err != nil {
 		return "", err
 	}
-	return saveMedia(ctx, client, messageStore, m)
+	return saveMedia(ctx, client, m)
 }
 
 // saveMedia saves the media of a stored message under store/<chat>/ and returns its absolute path.
 // A file already downloaded is not fetched again.
-func saveMedia(ctx context.Context, client *bridgeClient, messageStore *MessageStore, m storedMessage) (string, error) {
+func saveMedia(ctx context.Context, client *bridgeClient, m storedMessage) (string, error) {
 	if m.Type == "" {
 		return "", errors.New("not a media message")
 	}
 
-	chatDir := "store/" + strings.ReplaceAll(m.ChatJID, ":", "_")
+	chatDir := bridgeapi.StoreDir + "/" + strings.ReplaceAll(m.ChatJID, ":", "_")
 	if err := os.MkdirAll(chatDir, 0700); err != nil {
 		return "", fmt.Errorf("failed to create chat directory: %w", err)
 	}
@@ -88,7 +89,7 @@ func saveMedia(ctx context.Context, client *bridgeClient, messageStore *MessageS
 		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith410) {
 		// 403, 404 and 410 mean the CDN URL expired.
 		appLog.Infof("Media URL expired for %s (%v), requesting media retry from phone", m.ID, err)
-		data, err = retryMediaDownload(ctx, client, messageStore, m)
+		data, err = retryMediaDownload(ctx, client, m)
 	}
 	if err != nil {
 		return "", fmt.Errorf("failed to download media: %w", err)
@@ -102,7 +103,6 @@ func saveMedia(ctx context.Context, client *bridgeClient, messageStore *MessageS
 	return localPath, nil
 }
 
-// writeFileAtomic puts the file at path only after the whole content is on disk.
 func writeFileAtomic(path string, data []byte) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".download-*")
 	if err != nil {
@@ -119,12 +119,8 @@ func writeFileAtomic(path string, data []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// mediaRetryWaiters maps a message ID to the channel that waits for the phone's *events.MediaRetry.
-var mediaRetryWaiters sync.Map
-
-// deliverMediaRetry hands the phone's answer to the download waiting for it, if any.
-func deliverMediaRetry(evt *events.MediaRetry) {
-	if ch, ok := mediaRetryWaiters.Load(evt.MessageID); ok {
+func deliverMediaRetry(client *bridgeClient, evt *events.MediaRetry) {
+	if ch, ok := client.mediaRetryWaiters.Load(evt.MessageID); ok {
 		select {
 		case ch.(chan *events.MediaRetry) <- evt:
 		default:
@@ -136,7 +132,7 @@ const mediaRetryTimeout = 60 * time.Second
 
 // retryMediaDownload follows the whatsmeow SendMediaRetryReceipt flow: it asks the phone to upload the
 // media again, waits for the notification, replaces the stored direct path and downloads again.
-func retryMediaDownload(ctx context.Context, client *bridgeClient, messageStore *MessageStore, m storedMessage) ([]byte, error) {
+func retryMediaDownload(ctx context.Context, client *bridgeClient, m storedMessage) ([]byte, error) {
 	chat, err := types.ParseJID(m.ChatJID)
 	if err != nil {
 		return nil, fmt.Errorf("invalid chat JID: %w", err)
@@ -152,8 +148,8 @@ func retryMediaDownload(ctx context.Context, client *bridgeClient, messageStore 
 	}
 
 	ch := make(chan *events.MediaRetry, 1)
-	mediaRetryWaiters.Store(m.ID, ch)
-	defer mediaRetryWaiters.Delete(m.ID)
+	client.mediaRetryWaiters.Store(m.ID, ch)
+	defer client.mediaRetryWaiters.Delete(m.ID)
 
 	// The deadline applies only to the phone's answer. The download after it uses the full request ctx.
 	waitCtx, cancel := context.WithTimeout(ctx, mediaRetryTimeout)
@@ -177,7 +173,7 @@ func retryMediaDownload(ctx context.Context, client *bridgeClient, messageStore 
 	}
 
 	m.URL = "https://mmg.whatsapp.net" + retryData.GetDirectPath()
-	if _, err := messageStore.db.Exec("UPDATE messages SET url = ? WHERE id = ? AND chat_jid = ?", m.URL, m.ID, m.ChatJID); err != nil {
+	if _, err := client.Messages.db.Exec("UPDATE messages SET url = ? WHERE id = ? AND chat_jid = ?", m.URL, m.ID, m.ChatJID); err != nil {
 		appLog.Warnf("Failed to store new media path for %s: %v", m.ID, err)
 	}
 	return client.Download(ctx, m.mediaInfo)

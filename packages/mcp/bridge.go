@@ -12,12 +12,14 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"whatsapp-mcp/bridgeapi"
 )
 
-// Longer than requestDeadline in the bridge's server.go, so the bridge always answers before this gives up.
-var httpClient = &http.Client{Timeout: 200 * time.Second}
+// Longer than the bridge's deadline, so the bridge always answers before this gives up.
+var httpClient = &http.Client{Timeout: bridgeapi.RequestDeadline + 20*time.Second}
 
-// authHeader is the token the bridge creates in store/api_token on its first start.
+// authHeader is the token the bridge creates on its first start.
 func authHeader() string {
 	token, err := os.ReadFile(tokenPath)
 	if err != nil {
@@ -26,13 +28,12 @@ func authHeader() string {
 	return "Bearer " + strings.TrimSpace(string(token))
 }
 
-// post sends the payload as JSON to the bridge with the token; the answer is {"success": bool, "message": str}.
-func post(path string, payload any) Result {
+func post[Req any](route bridgeapi.Route[Req], payload Req) Result {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return Result{Message: fmt.Sprintf("Request error: %v", err)}
 	}
-	req, err := http.NewRequest(http.MethodPost, bridgeAPIBaseURL+"/"+path, bytes.NewReader(body))
+	req, err := http.NewRequest(http.MethodPost, bridgeURL+route.Path(), bytes.NewReader(body))
 	if err != nil {
 		return Result{Message: fmt.Sprintf("Request error: %v", err)}
 	}
@@ -51,11 +52,11 @@ func post(path string, payload any) Result {
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(resp.Body)
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
-		var answer Result
+		var answer bridgeapi.Result
 		if err := json.Unmarshal(data, &answer); err != nil {
 			return Result{Message: fmt.Sprintf("Request error: %v", err)}
 		}
-		return answer
+		return Result{Success: answer.Success, Message: answer.Message}
 	}
 	message := fmt.Sprintf("Error: HTTP %d - %s", resp.StatusCode, strings.TrimSpace(string(data)))
 	if resp.StatusCode == http.StatusUnauthorized {
@@ -64,33 +65,16 @@ func post(path string, payload any) Result {
 	return Result{Message: message}
 }
 
-// write posts a call that changes WhatsApp, which read-only mode refuses.
-func write(path string, payload any) Result {
+// write posts a call that changes WhatsApp.
+func write[Req any](route bridgeapi.Route[Req], payload Req) Result {
 	if readOnly {
 		return Result{Message: readOnlyMsg}
 	}
-	return post(path, payload)
+	return post(route, payload)
 }
 
-type SendMessageArgs struct {
-	Recipient string   `json:"recipient"`
-	Message   string   `json:"message"`
-	ReplyTo   string   `json:"reply_to,omitempty"`
-	Mentions  []string `json:"mentions,omitempty"`
-}
-
-type mediaArgs struct {
-	Recipient string `json:"recipient"`
-	MediaPath string `json:"media_path"`
-}
-
-type messageRef struct {
-	MessageID string `json:"message_id"`
-	ChatJID   string `json:"chat_jid"`
-}
-
-func downloadMedia(ref messageRef) Result {
-	result := post("download", ref)
+func downloadMedia(ref bridgeapi.MessageRef) Result {
+	result := post(bridgeapi.Download, ref)
 	if !result.Success {
 		return Result{Message: "Failed to download media: " + result.Message}
 	}

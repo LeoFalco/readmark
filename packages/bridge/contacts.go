@@ -5,7 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
+
+	"whatsapp-mcp/bridgeapi"
 
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -19,7 +20,6 @@ func toJID(recipient string) (types.JID, error) {
 	return types.JID{User: recipient, Server: types.DefaultUserServer}, nil
 }
 
-// parseChatJID validates the full JID of a chat from a request.
 func parseChatJID(s string) (types.JID, error) {
 	jid, err := types.ParseJID(s)
 	if err == nil && jid.User == "" {
@@ -36,15 +36,20 @@ func parseGroupJID(s string) (types.JID, error) {
 	return jid, err
 }
 
+// ownJID is empty after a logout, when the ID is nil. The send that follows fails with an error
+// instead of a panic here.
+func ownJID(client *bridgeClient) types.JID {
+	if id := client.Store.ID; id != nil {
+		return id.ToNonAD()
+	}
+	return types.EmptyJID
+}
+
 // senderJID returns the full JID of a sender from messages.db, which stores only the user part.
 // The server (@lid or phone number) comes from the session's LID map.
 func senderJID(client *bridgeClient, sender string, isFromMe bool) types.JID {
 	if isFromMe {
-		// After a logout the ID is nil. The send that follows fails with an error instead of a panic here.
-		if id := client.Store.ID; id != nil {
-			return id.ToNonAD()
-		}
-		return types.EmptyJID
+		return ownJID(client)
 	}
 	lid := types.JID{User: sender, Server: types.HiddenUserServer}
 	if !counterpart(client, lid).IsEmpty() {
@@ -79,9 +84,6 @@ func contactName(client *bridgeClient, jid types.JID) string {
 	return c.PushName
 }
 
-// groupInfoTried marks the groups whose name was already requested from the network in this run.
-var groupInfoTried sync.Map
-
 // isFallbackName tells a name the bridge made up from a real one, so a real name replaces it when one
 // appears: "Group <id>" for a group, a number (the chat's or the sender's) for a person.
 func isFallbackName(name string, jid types.JID) bool {
@@ -93,9 +95,9 @@ func isFallbackName(name string, jid types.JID) bool {
 
 // chatName picks the chat name: the stored one, the group name a history sync carries (historyName),
 // the group name from the network, or the contact name, with the number as the last resort.
-func chatName(client *bridgeClient, messageStore *MessageStore, jid types.JID, historyName string) string {
+func chatName(client *bridgeClient, jid types.JID, historyName string) string {
 	var existing string
-	if messageStore.db.QueryRow("SELECT name FROM chats WHERE jid = ?", jid.String()).Scan(&existing) == nil && !isFallbackName(existing, jid) {
+	if client.Messages.db.QueryRow("SELECT name FROM chats WHERE jid = ?", jid.String()).Scan(&existing) == nil && !isFallbackName(existing, jid) {
 		return existing
 	}
 
@@ -112,7 +114,7 @@ func chatName(client *bridgeClient, messageStore *MessageStore, jid types.JID, h
 	name := historyName
 	// One network lookup per group per run: a group that kept the fallback name does not repeat
 	// the lookup on every message, and events.GroupInfo delivers renames.
-	if _, tried := groupInfoTried.LoadOrStore(jid.String(), true); name == "" && !tried {
+	if _, tried := client.groupInfoTried.LoadOrStore(jid.String(), true); name == "" && !tried {
 		if info, err := client.GetGroupInfo(context.Background(), jid); err == nil {
 			name = info.Name
 		}
@@ -134,13 +136,9 @@ func renameGroup(messageStore *MessageStore, evt *events.GroupInfo) {
 
 var phoneFormatting = strings.NewReplacer("+", "", " ", "", "-", "", "(", "", ")", "")
 
-type checkNumbersRequest struct {
-	Phones []string `json:"phones"`
-}
-
 // checkNumbers reports, one line per number, whether it is on WhatsApp and the JID WhatsApp resolved
 // for it, which can differ from the number typed (for example a Brazilian mobile with or without the ninth digit).
-func checkNumbers(ctx context.Context, client *bridgeClient, req checkNumbersRequest) (string, error) {
+func checkNumbers(ctx context.Context, client *bridgeClient, req bridgeapi.CheckNumbersRequest) (string, error) {
 	queries := make([]string, len(req.Phones))
 	for i, phone := range req.Phones {
 		digits := phoneFormatting.Replace(phone)

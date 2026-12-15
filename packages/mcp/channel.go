@@ -82,7 +82,6 @@ type channelWatcher struct {
 	done   chan struct{}
 }
 
-// watch starts following these chats, replacing any earlier watch.
 func (w *channelWatcher) watch(chatJIDs []string) {
 	w.unwatch()
 	ctx, cancel := context.WithCancel(context.Background())

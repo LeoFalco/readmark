@@ -32,12 +32,14 @@ type webhook struct {
 	client      *http.Client
 }
 
-var messageWebhook = webhook{
-	url:      os.Getenv("WHATSAPP_WEBHOOK_URL"),
-	secret:   os.Getenv("WHATSAPP_WEBHOOK_SECRET"),
-	attempts: 3,
-	backoff:  time.Second,
-	client:   &http.Client{Timeout: 5 * time.Second},
+func webhookFromEnv() webhook {
+	return webhook{
+		url:      os.Getenv("WHATSAPP_WEBHOOK_URL"),
+		secret:   os.Getenv("WHATSAPP_WEBHOOK_SECRET"),
+		attempts: 3,
+		backoff:  time.Second,
+		client:   &http.Client{Timeout: 5 * time.Second},
+	}
 }
 
 // send posts the event in the background, so a slow receiver never blocks the whatsmeow event handler.

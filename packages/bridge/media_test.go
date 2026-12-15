@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"whatsapp-mcp/bridgeapi"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waMmsRetry"
@@ -53,8 +54,8 @@ func retryNotification(t *testing.T, messageID string, result waMmsRetry.MediaRe
 }
 
 func TestDownloadMedia(t *testing.T) {
-	ms := newTestStore(t)
 	client, api := newTestClient(t)
+	ms := client.Messages
 	storeMedia(t, ms, "img1", mediaChat, "image")
 	var got mediaInfo
 	var calls int
@@ -64,7 +65,7 @@ func TestDownloadMedia(t *testing.T) {
 		return []byte("jpg"), nil
 	}
 	download := func(id string) (string, error) {
-		return downloadMedia(context.Background(), client, ms, messageRef{MessageID: id, ChatJID: mediaChat})
+		return downloadMedia(context.Background(), client, bridgeapi.MessageRef{MessageID: id, ChatJID: mediaChat})
 	}
 
 	path, err := download("img1")
@@ -94,8 +95,8 @@ func TestDownloadMedia(t *testing.T) {
 }
 
 func TestDownloadMediaErrors(t *testing.T) {
-	ms := newTestStore(t)
 	client, api := newTestClient(t)
+	ms := client.Messages
 	api.download = func(whatsmeow.DownloadableMessage) ([]byte, error) { return nil, errors.New("network down") }
 	storeMedia(t, ms, "img", mediaChat, "image")
 	if err := putMessage(ms.db, storedMessage{ID: "text", ChatJID: mediaChat, Sender: "5511999", Content: "hi", Timestamp: time.Now(), IsFromMe: false}); err != nil {
@@ -119,28 +120,28 @@ func TestDownloadMediaErrors(t *testing.T) {
 		{"img", mediaChat, "failed to download media: network down"},
 		{"blocked", blocked, "failed to create chat directory"},
 	} {
-		_, err := downloadMedia(context.Background(), client, ms, messageRef{MessageID: c.id, ChatJID: c.chat})
+		_, err := downloadMedia(context.Background(), client, bridgeapi.MessageRef{MessageID: c.id, ChatJID: c.chat})
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", c.id, err, c.want)
 		}
 	}
 
-	// A chat directory that cannot be written fails the save, and leaves no partial file behind.
+	// A chat directory that cannot be written fails the save.
 	api.download = func(whatsmeow.DownloadableMessage) ([]byte, error) { return []byte("x"), nil }
 	dir := filepath.Join("store", mediaChat)
 	if err := os.Chmod(dir, 0500); err != nil {
 		t.Fatal(err)
 	}
 	defer os.Chmod(dir, 0700)
-	if _, err := downloadMedia(context.Background(), client, ms, messageRef{MessageID: "img", ChatJID: mediaChat}); err == nil || !strings.Contains(err.Error(), "failed to save media file") {
+	if _, err := downloadMedia(context.Background(), client, bridgeapi.MessageRef{MessageID: "img", ChatJID: mediaChat}); err == nil || !strings.Contains(err.Error(), "failed to save media file") {
 		t.Errorf("err = %v, want a save error", err)
 	}
 }
 
 // An expired CDN URL asks the phone to upload the media again and downloads from the new path.
 func TestDownloadMediaRetriesExpiredURL(t *testing.T) {
-	ms := newTestStore(t)
 	client, api := newTestClient(t)
+	ms := client.Messages
 	storeMedia(t, ms, "exp", mediaChat, "image")
 	var paths []string
 	api.download = func(msg whatsmeow.DownloadableMessage) ([]byte, error) {
@@ -150,12 +151,12 @@ func TestDownloadMediaRetriesExpiredURL(t *testing.T) {
 		}
 		return []byte("fresh"), nil
 	}
-	handle := eventHandler(client, ms)
+	handle := eventHandler(client)
 	api.onRetryDone = func() {
 		handle(retryNotification(t, "exp", waMmsRetry.MediaRetryNotification_SUCCESS, "/v/t62/new.enc?oh=x"))
 	}
 
-	path, err := downloadMedia(context.Background(), client, ms, messageRef{MessageID: "exp", ChatJID: mediaChat})
+	path, err := downloadMedia(context.Background(), client, bridgeapi.MessageRef{MessageID: "exp", ChatJID: mediaChat})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,9 +174,9 @@ func TestDownloadMediaRetriesExpiredURL(t *testing.T) {
 }
 
 func TestRetryMediaDownloadErrors(t *testing.T) {
-	ms := newTestStore(t)
 	client, api := newTestClient(t)
-	handle := eventHandler(client, ms)
+	ms := client.Messages
+	handle := eventHandler(client)
 	storeMedia(t, ms, "m", mediaChat, "image")
 	storeMedia(t, ms, "bad-chat", "1:x@s.whatsapp.net", "image")
 	retry := func(ctx context.Context, id, chat string) error {
@@ -183,7 +184,7 @@ func TestRetryMediaDownloadErrors(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = retryMediaDownload(ctx, client, ms, m)
+		_, err = retryMediaDownload(ctx, client, m)
 		return err
 	}
 	answer := func(evt *events.MediaRetry) { api.onRetryDone = func() { handle(evt) } }
@@ -219,7 +220,7 @@ func TestRetryMediaDownloadErrors(t *testing.T) {
 	answer(retryNotification(t, "m", waMmsRetry.MediaRetryNotification_SUCCESS, "/new"))
 	m, _ := ms.Message(mediaChat, "m")
 	ms.db.Exec("DROP TABLE messages")
-	data, err := retryMediaDownload(context.Background(), client, ms, m)
+	data, err := retryMediaDownload(context.Background(), client, m)
 	if err != nil || string(data) != "/new" {
 		t.Errorf("download after unsaved path = %q, %v", data, err)
 	}

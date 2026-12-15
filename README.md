@@ -32,6 +32,7 @@ by following the "Installation" section of its README:
 
 - **Bridge** (`packages/bridge/`, Go): logs in with a QR code, keeps the SQLite database in `packages/bridge/store/` up to date and serves a REST API on `127.0.0.1:8080` for sending, downloading media and other actions that need WhatsApp.
 - **MCP server** (`packages/mcp/`, Go): exposes the tools. Reads come straight from SQLite and work with the bridge stopped; everything else goes through the bridge.
+- **Contract** (`packages/bridgeapi/`, Go): the routes, request bodies, limits and file names the two programs share.
 
 ## Tools
 
@@ -50,7 +51,7 @@ Your MCP client lists each tool's arguments once connected; the descriptions liv
 
 ### Prerequisites
 
-- Go (version in [`go.mod`](packages/bridge/go.mod))
+- Go (version in [`go.mod`](packages/go.mod))
 - FFmpeg, _optional_: to send audio that isn't already `.ogg` Opus as a voice message, and to transcribe voice notes
 - [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a model, _optional_: only to transcribe voice notes (see [Media](#media))
 

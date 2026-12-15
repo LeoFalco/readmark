@@ -7,21 +7,16 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
+
+	"whatsapp-mcp/bridgeapi"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
 
-type pollRequest struct {
-	ChatJID         string   `json:"chat_jid"`
-	Question        string   `json:"question"`
-	Options         []string `json:"options"`
-	SelectableCount int      `json:"selectable_count"`
-}
-
-// sendPoll creates a native poll. selectable_count 0 allows several answers, 1 allows only one.
-func sendPoll(ctx context.Context, client *bridgeClient, messageStore *MessageStore, req pollRequest) (string, error) {
+func sendPoll(ctx context.Context, client *bridgeClient, req bridgeapi.PollRequest) (string, error) {
 	chat, err := toJID(req.ChatJID)
 	if err != nil {
 		return "", fmt.Errorf("invalid chat_jid: %w", err)
@@ -31,7 +26,7 @@ func sendPoll(ctx context.Context, client *bridgeClient, messageStore *MessageSt
 		return "", fmt.Errorf("error sending poll: %w", err)
 	}
 	opts, _ := json.Marshal(req.Options)
-	if _, err := messageStore.db.Exec("INSERT OR REPLACE INTO polls (id, chat_jid, question, options, created_at) VALUES (?, ?, ?, ?, ?)",
+	if _, err := client.Messages.db.Exec("INSERT OR REPLACE INTO polls (id, chat_jid, question, options, created_at) VALUES (?, ?, ?, ?, ?)",
 		resp.ID, chat.String(), req.Question, string(opts), resp.Timestamp.Local()); err != nil {
 		return "", fmt.Errorf("poll sent (id %s) but not saved, votes will not be readable: %w", resp.ID, err)
 	}
@@ -39,7 +34,7 @@ func sendPoll(ctx context.Context, client *bridgeClient, messageStore *MessageSt
 }
 
 // storePollVote stores the decrypted vote. Each new vote carries the full selection and replaces the previous one.
-func storePollVote(client *bridgeClient, messageStore *MessageStore, msg *events.Message) {
+func storePollVote(client *bridgeClient, msg *events.Message) {
 	vote, err := client.DecryptPollVote(context.Background(), msg)
 	if err != nil {
 		appLog.Warnf("Failed to decrypt poll vote %s: %v", msg.Info.ID, err)
@@ -48,7 +43,7 @@ func storePollVote(client *bridgeClient, messageStore *MessageStore, msg *events
 	pollID := msg.Message.GetPollUpdateMessage().GetPollCreationMessageKey().GetID()
 	var options []string
 	var raw string
-	if messageStore.db.QueryRow("SELECT options FROM polls WHERE id = ?", pollID).Scan(&raw) == nil {
+	if client.Messages.db.QueryRow("SELECT options FROM polls WHERE id = ?", pollID).Scan(&raw) == nil {
 		var names []string
 		if err := json.Unmarshal([]byte(raw), &names); err != nil {
 			appLog.Warnf("Stored options of poll %s are unreadable, the vote is stored without choices: %v", pollID, err)
@@ -63,31 +58,26 @@ func storePollVote(client *bridgeClient, messageStore *MessageStore, msg *events
 		}
 	}
 	chosen, _ := json.Marshal(options)
-	_, err = messageStore.db.Exec(`INSERT INTO poll_votes (poll_id, voter, voter_alt, options, voted_at) VALUES (?, ?, ?, ?, ?)
+	_, err = client.Messages.db.Exec(`INSERT INTO poll_votes (poll_id, voter, voter_alt, options, voted_at) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT (poll_id, voter) DO UPDATE SET options = excluded.options, voted_at = excluded.voted_at WHERE excluded.voted_at >= poll_votes.voted_at`,
 		pollID, msg.Info.Sender.User, msg.Info.SenderAlt.User, string(chosen), msg.Info.Timestamp.Local())
 	if err != nil {
 		appLog.Warnf("Failed to store poll vote: %v", err)
 		return
 	}
-	appLog.Infof("[%s] poll vote %s by %s: %s", msg.Info.Timestamp.Format("2006-01-02 15:04:05"), pollID, msg.Info.Sender.User, chosen)
-}
-
-type pollVotesRequest struct {
-	ChatJID string `json:"chat_jid"`
-	PollID  string `json:"poll_id"`
+	appLog.Infof("[%s] poll vote %s by %s: %s", msg.Info.Timestamp.Format(time.DateTime), pollID, msg.Info.Sender.User, chosen)
 }
 
 // pollVotes lists the votes of a poll sent by the bridge (the chat's latest poll if poll_id is empty)
 // and, in a group, who has not voted yet.
-func pollVotes(ctx context.Context, client *bridgeClient, messageStore *MessageStore, req pollVotesRequest) (string, error) {
+func pollVotes(ctx context.Context, client *bridgeClient, req bridgeapi.PollVotesRequest) (string, error) {
 	var pollID, chatJID, question string
-	err := messageStore.db.QueryRow(`SELECT id, chat_jid, question FROM polls WHERE (? != '' AND id = ?) OR (? = '' AND chat_jid = ?) ORDER BY created_at DESC LIMIT 1`,
+	err := client.Messages.db.QueryRow(`SELECT id, chat_jid, question FROM polls WHERE (? != '' AND id = ?) OR (? = '' AND chat_jid = ?) ORDER BY created_at DESC LIMIT 1`,
 		req.PollID, req.PollID, req.PollID, req.ChatJID).Scan(&pollID, &chatJID, &question)
 	if err != nil {
 		return "", errors.New("no poll sent by the bridge was found")
 	}
-	rows, err := messageStore.db.Query("SELECT voter, voter_alt, options FROM poll_votes WHERE poll_id = ? ORDER BY voted_at", pollID)
+	rows, err := client.Messages.db.Query("SELECT voter, voter_alt, options FROM poll_votes WHERE poll_id = ? ORDER BY voted_at", pollID)
 	if err != nil {
 		return "", fmt.Errorf("error reading votes: %w", err)
 	}

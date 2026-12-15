@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"go.mau.fi/whatsmeow"
@@ -39,12 +40,29 @@ type whatsAppAPI interface {
 	Upload(ctx context.Context, plaintext []byte, appInfo whatsmeow.MediaType) (whatsmeow.UploadResponse, error)
 }
 
-// bridgeClient pairs the network calls with the session store, which the bridge reads directly.
+// bridgeClient is everything the event handler and the REST routes share: the network calls, the
+// session store, which the bridge reads directly, the message store, and what a request waits for
+// from an event.
 type bridgeClient struct {
 	whatsAppAPI
-	Store *store.Device
+	Store    *store.Device
+	Messages *MessageStore
+	webhook  webhook
+
+	// historyWaiters maps the chat JID named in a history request, which the phone's answer carries,
+	// to its *historyWaiter.
+	historyWaiters sync.Map
+	// mediaRetryWaiters maps a message ID to the channel that waits for the phone's *events.MediaRetry.
+	mediaRetryWaiters sync.Map
+	// lastPresence keeps the newest knownPresence per contact JID, because WhatsApp answers a
+	// subscription once and later only on change, so a repeated lookup may get no new event.
+	lastPresence sync.Map
+	// presenceWaiters maps a contact JID to the channel of the lookup waiting for its presence.
+	presenceWaiters sync.Map
+	// groupInfoTried marks the groups whose name was already requested from the network in this run.
+	groupInfoTried sync.Map
 }
 
-func newBridgeClient(client *whatsmeow.Client) *bridgeClient {
-	return &bridgeClient{whatsAppAPI: client, Store: client.Store}
+func newBridgeClient(client *whatsmeow.Client, messages *MessageStore) *bridgeClient {
+	return &bridgeClient{whatsAppAPI: client, Store: client.Store, Messages: messages, webhook: webhookFromEnv()}
 }

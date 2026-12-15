@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -20,15 +19,15 @@ func TestStartRESTServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer busy.Close()
-	port := busy.Addr().(*net.TCPAddr).Port
+	addr := busy.Addr().String()
 
 	// Port in use: fail at once instead of running without an API.
-	if _, err := startRESTServer(nil, nil, port, make(chan error, 1)); err == nil {
+	if _, err := startRESTServer(nil, addr, make(chan error, 1)); err == nil {
 		t.Fatal("expected an error with the port in use")
 	}
 
 	busy.Close()
-	srv, err := startRESTServer(nil, nil, port, make(chan error, 1))
+	srv, err := startRESTServer(nil, addr, make(chan error, 1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +39,7 @@ func TestStartRESTServer(t *testing.T) {
 
 	// A body over 1 MiB is refused before it is decoded as JSON.
 	big := `{"recipient":"` + strings.Repeat("x", 2<<20) + `"}`
-	req, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/api/send", port), strings.NewReader(big))
+	req, _ := http.NewRequest("POST", "http://"+addr+"/api/send", strings.NewReader(big))
 	req.Header.Set("Authorization", "Bearer "+string(token))
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -56,7 +55,7 @@ func TestStartRESTServer(t *testing.T) {
 	// The token check comes before the method check: without a token, any protected route answers 401.
 	status := func(method, path, tok string) int {
 		t.Helper()
-		req, _ := http.NewRequest(method, fmt.Sprintf("http://127.0.0.1:%d%s", port, path), nil)
+		req, _ := http.NewRequest(method, "http://"+addr+path, nil)
 		if tok != "" {
 			req.Header.Set("Authorization", "Bearer "+tok)
 		}
@@ -106,37 +105,16 @@ func TestStartRESTServerFailsWithoutToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	port := ln.Addr().(*net.TCPAddr).Port
+	addr := ln.Addr().String()
 	ln.Close()
-	if _, err := startRESTServer(nil, nil, port, make(chan error, 1)); err == nil || !strings.Contains(err.Error(), "API token") {
+	if _, err := startRESTServer(nil, addr, make(chan error, 1)); err == nil || !strings.Contains(err.Error(), "API token") {
 		t.Fatalf("err = %v, want a token error", err)
 	}
 	// The port is released, so a later start can bind it.
-	ln, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	ln, err = net.Listen("tcp", addr)
 	if err != nil {
 		t.Errorf("port still bound: %v", err)
 	} else {
 		ln.Close()
-	}
-}
-
-func TestParseChatAndGroupJID(t *testing.T) {
-	for _, c := range []struct {
-		in    string
-		group bool
-		ok    bool
-	}{
-		{"5511999@s.whatsapp.net", false, true},
-		{"123-456@g.us", true, true},
-		{"5511999@s.whatsapp.net", true, false},
-		{"@s.whatsapp.net", false, false},
-	} {
-		parse := parseChatJID
-		if c.group {
-			parse = parseGroupJID
-		}
-		if _, err := parse(c.in); (err == nil) != c.ok {
-			t.Errorf("parse(%q, group=%t) err = %v, want ok=%t", c.in, c.group, err, c.ok)
-		}
 	}
 }

@@ -8,23 +8,23 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 )
 
-func eventHandler(client *bridgeClient, messageStore *MessageStore) func(any) {
+func eventHandler(client *bridgeClient) func(any) {
 	return func(evt any) {
 		switch v := evt.(type) {
 		case *events.Message:
-			handleMessage(client, messageStore, v)
+			handleMessage(client, v)
 		case *events.MediaRetry:
-			deliverMediaRetry(v)
+			deliverMediaRetry(client, v)
 		case *events.Presence:
-			recordPresence(v)
+			recordPresence(client, v)
 		case *events.HistorySync:
-			handleHistorySync(client, messageStore, v)
+			handleHistorySync(client, v)
 		case *events.GroupInfo:
-			renameGroup(messageStore, v)
+			renameGroup(client.Messages, v)
 		case *events.Receipt:
 			// A read receipt from the account owner means the owner read the chat on the phone or on another device.
 			if v.IsFromMe && (v.Type == types.ReceiptTypeRead || v.Type == types.ReceiptTypeReadSelf) {
-				if err := messageStore.MarkChatRead(v.Chat.String(), v.Timestamp); err != nil {
+				if err := client.Messages.MarkChatRead(v.Chat.String(), v.Timestamp); err != nil {
 					appLog.Warnf("Failed to store read receipt: %v", err)
 				}
 			}
@@ -58,31 +58,37 @@ func extractTextContent(msg *waE2E.Message) string {
 	return ""
 }
 
+// remoteMedia is what the media messages have in common: where the file is and how to decrypt it.
+type remoteMedia interface {
+	GetURL() string
+	GetMediaKey() []byte
+	GetFileSHA256() []byte
+	GetFileEncSHA256() []byte
+	GetFileLength() uint64
+}
+
 // extractMediaInfo names the file after the message time, so a message delivered again keeps the name
 // of the file already downloaded.
 func extractMediaInfo(msg *waE2E.Message, sent time.Time) mediaInfo {
 	stamp := sent.Local().Format("20060102_150405")
-	if img := msg.GetImageMessage(); img != nil {
-		return mediaInfo{"image", "image_" + stamp + ".jpg",
-			img.GetURL(), img.GetMediaKey(), img.GetFileSHA256(), img.GetFileEncSHA256(), img.GetFileLength()}
-	}
-	if vid := msg.GetVideoMessage(); vid != nil {
-		return mediaInfo{"video", "video_" + stamp + ".mp4",
-			vid.GetURL(), vid.GetMediaKey(), vid.GetFileSHA256(), vid.GetFileEncSHA256(), vid.GetFileLength()}
-	}
-	if aud := msg.GetAudioMessage(); aud != nil {
-		return mediaInfo{"audio", "audio_" + stamp + ".ogg",
-			aud.GetURL(), aud.GetMediaKey(), aud.GetFileSHA256(), aud.GetFileEncSHA256(), aud.GetFileLength()}
-	}
-	if doc := msg.GetDocumentMessage(); doc != nil {
-		filename := doc.GetFileName()
+	var kind, filename string
+	var media remoteMedia
+	switch {
+	case msg.GetImageMessage() != nil:
+		kind, filename, media = "image", "image_"+stamp+".jpg", msg.GetImageMessage()
+	case msg.GetVideoMessage() != nil:
+		kind, filename, media = "video", "video_"+stamp+".mp4", msg.GetVideoMessage()
+	case msg.GetAudioMessage() != nil:
+		kind, filename, media = "audio", "audio_"+stamp+".ogg", msg.GetAudioMessage()
+	case msg.GetDocumentMessage() != nil:
+		kind, filename, media = "document", msg.GetDocumentMessage().GetFileName(), msg.GetDocumentMessage()
 		if filename == "" {
 			filename = "document_" + stamp
 		}
-		return mediaInfo{"document", filename,
-			doc.GetURL(), doc.GetMediaKey(), doc.GetFileSHA256(), doc.GetFileEncSHA256(), doc.GetFileLength()}
+	default:
+		return mediaInfo{}
 	}
-	return mediaInfo{}
+	return mediaInfo{kind, filename, media.GetURL(), media.GetMediaKey(), media.GetFileSHA256(), media.GetFileEncSHA256(), media.GetFileLength()}
 }
 
 // newStoredMessage turns a WhatsApp message into a messages row. ok is false when it has neither
@@ -95,22 +101,22 @@ func newStoredMessage(id, chatJID, sender string, timestamp time.Time, isFromMe 
 	return m, m.Content != "" || m.Type != ""
 }
 
-func handleMessage(client *bridgeClient, messageStore *MessageStore, msg *events.Message) {
+func handleMessage(client *bridgeClient, msg *events.Message) {
 	// An edit or a delete changes an existing message: it is not a new one and does not move the chat's last message time.
 	if pm := msg.Message.GetProtocolMessage(); pm != nil &&
 		(pm.GetType() == waE2E.ProtocolMessage_MESSAGE_EDIT || pm.GetType() == waE2E.ProtocolMessage_REVOKE) {
-		applyEditOrRevoke(client, messageStore, msg, pm)
+		applyEditOrRevoke(client, msg, pm)
 		return
 	}
 
 	chatJID := msg.Info.Chat.String()
-	name := chatName(client, messageStore, msg.Info.Chat, "")
-	if err := messageStore.StoreChat(chatJID, name, msg.Info.Timestamp); err != nil {
+	name := chatName(client, msg.Info.Chat, "")
+	if err := client.Messages.StoreChat(chatJID, name, msg.Info.Timestamp); err != nil {
 		appLog.Warnf("Failed to store chat: %v", err)
 	}
 
 	if msg.Message.GetPollUpdateMessage() != nil {
-		storePollVote(client, messageStore, msg)
+		storePollVote(client, msg)
 		return
 	}
 
@@ -118,12 +124,12 @@ func handleMessage(client *bridgeClient, messageStore *MessageStore, msg *events
 	if !ok {
 		return
 	}
-	if err := putMessage(messageStore.db, m); err != nil {
+	if err := putMessage(client.Messages.db, m); err != nil {
 		appLog.Warnf("Failed to store message: %v", err)
 		return
 	}
 
-	messageWebhook.send(webhookEvent{
+	client.webhook.send(webhookEvent{
 		ID: m.ID, ChatJID: chatJID, ChatName: name,
 		SenderJID: msg.Info.Sender.String(), SenderName: msg.Info.PushName,
 		Timestamp: m.Timestamp, Content: m.Content, IsFromMe: m.IsFromMe, MediaType: m.Type,
@@ -137,5 +143,5 @@ func handleMessage(client *bridgeClient, messageStore *MessageStore, msg *events
 	if m.Type != "" {
 		media = "[" + m.Type + ": " + m.Filename + "] "
 	}
-	appLog.Infof("[%s] %s %s: %s%d chars", m.Timestamp.Format("2006-01-02 15:04:05"), direction, m.Sender, media, len(m.Content))
+	appLog.Infof("[%s] %s %s: %s%d chars", m.Timestamp.Format(time.DateTime), direction, m.Sender, media, len(m.Content))
 }

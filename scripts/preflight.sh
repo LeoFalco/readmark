@@ -13,15 +13,16 @@ lint() {
 }
 
 # go_checks <dir>: vet, tests with the race detector and at least 90% coverage, staticcheck.
+# The contract package both programs import has no tests of its own, so each program's checks cover it.
 go_checks() {
   (
     cd "$1"
-    go vet ./...
+    go vet ./... ../bridgeapi
     go test -race -coverprofile=coverage.out ./...
     go tool cover -func=coverage.out | awk -v pkg="$1" '/^total:/ { sub("%", "", $3); print "coverage " $3 "%"; if ($3 + 0 < 90) { print pkg " coverage below 90%"; exit 1 } }'
     rm coverage.out
     # Pinned version, so a new linter release cannot break the preflight without notice.
-    go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+    go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./... ../bridgeapi
   )
 }
 

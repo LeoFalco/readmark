@@ -9,13 +9,15 @@ import (
 	"path/filepath"
 	"strings"
 
+	"whatsapp-mcp/bridgeapi"
+
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
 )
 
-func buildContextInfo(client *bridgeClient, messageStore *MessageStore, replyTo string, mentions []string) (*waE2E.ContextInfo, error) {
+func buildContextInfo(client *bridgeClient, replyTo string, mentions []string) (*waE2E.ContextInfo, error) {
 	info := &waE2E.ContextInfo{}
 	for _, m := range mentions {
 		jid, err := toJID(m)
@@ -28,7 +30,7 @@ func buildContextInfo(client *bridgeClient, messageStore *MessageStore, replyTo 
 		return info, nil
 	}
 
-	quoted, err := messageStore.MessageByID(replyTo)
+	quoted, err := client.Messages.MessageByID(replyTo)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("message to reply not found: %s", replyTo)
 	}
@@ -53,7 +55,7 @@ func readMediaFile(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if store, err := resolvePath("store"); err == nil {
+	if store, err := resolvePath(bridgeapi.StoreDir); err == nil {
 		// The databases and the token are at the root of store/. Downloaded media, in subdirectories, can be sent again.
 		if rel, err := filepath.Rel(store, real); err == nil && filepath.IsLocal(rel) && filepath.Dir(rel) == "." {
 			return nil, errors.New("bridge database and token files cannot be sent")
@@ -155,56 +157,52 @@ func buildMediaMessage(ctx context.Context, client *bridgeClient, caption, path 
 	}}, nil
 }
 
-type sendRequest struct {
-	Recipient string `json:"recipient"`
-	Message   string `json:"message"`
-	MediaPath string `json:"media_path,omitempty"`
-	// ID of a message stored in messages.db, to reply with a quote.
-	ReplyTo string `json:"reply_to,omitempty"`
-	// Phone numbers or JIDs to mention. The text must contain "@<number>" for the mention to show.
-	Mentions []string `json:"mentions,omitempty"`
-}
-
-func sendMessage(ctx context.Context, client *bridgeClient, messageStore *MessageStore, req sendRequest) (string, error) {
+func sendMessage(ctx context.Context, client *bridgeClient, req bridgeapi.SendRequest) (string, error) {
 	recipientJID, err := toJID(req.Recipient)
 	if err != nil {
 		return "", fmt.Errorf("error parsing JID: %w", err)
 	}
-
-	msg := &waE2E.Message{}
-	switch {
-	case req.MediaPath != "":
-		kind, _ := mediaForPath(req.MediaPath)
-		if msg, err = buildMediaMessage(ctx, client, req.Message, req.MediaPath, kind, filepath.Base(req.MediaPath)); err != nil {
-			return "", err
-		}
-	case req.ReplyTo != "" || len(req.Mentions) > 0:
-		// shortcut: quotes and mentions only on text messages; media has no ContextInfo until someone needs it.
-		ctxInfo, err := buildContextInfo(client, messageStore, req.ReplyTo, req.Mentions)
+	msg := &waE2E.Message{Conversation: proto.String(req.Message)}
+	if req.ReplyTo != "" || len(req.Mentions) > 0 {
+		ctxInfo, err := buildContextInfo(client, req.ReplyTo, req.Mentions)
 		if err != nil {
 			return "", err
 		}
-		msg.ExtendedTextMessage = &waE2E.ExtendedTextMessage{Text: proto.String(req.Message), ContextInfo: ctxInfo}
-	default:
-		msg.Conversation = proto.String(req.Message)
+		msg = &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(req.Message), ContextInfo: ctxInfo}}
 	}
+	return deliver(ctx, client, req.Recipient, recipientJID, msg)
+}
 
-	resp, err := client.SendMessage(ctx, recipientJID, msg)
+func sendFile(ctx context.Context, client *bridgeClient, req bridgeapi.SendFileRequest) (string, error) {
+	recipientJID, err := toJID(req.Recipient)
+	if err != nil {
+		return "", fmt.Errorf("error parsing JID: %w", err)
+	}
+	kind, _ := mediaForPath(req.MediaPath)
+	msg, err := buildMediaMessage(ctx, client, "", req.MediaPath, kind, filepath.Base(req.MediaPath))
+	if err != nil {
+		return "", err
+	}
+	return deliver(ctx, client, req.Recipient, recipientJID, msg)
+}
+
+func deliver(ctx context.Context, client *bridgeClient, recipient string, to types.JID, msg *waE2E.Message) (string, error) {
+	resp, err := client.SendMessage(ctx, to, msg)
 	if err != nil {
 		return "", fmt.Errorf("error sending message: %w", err)
 	}
-	appLog.Infof("Sent %s to %s", resp.ID, req.Recipient)
-	storeSent(client, messageStore, recipientJID, resp, msg)
-	return fmt.Sprintf("Message sent to %s (ID: %s)", req.Recipient, resp.ID), nil
+	appLog.Infof("Sent %s to %s", resp.ID, recipient)
+	storeSent(client, to, resp, msg)
+	return fmt.Sprintf("Message sent to %s (ID: %s)", recipient, resp.ID), nil
 }
 
 // storeSent stores a message the bridge sent. The sending device gets no copy of its own message, so
 // without this it could not be listed, edited or deleted later.
-func storeSent(client *bridgeClient, messageStore *MessageStore, chat types.JID, resp whatsmeow.SendResponse, msg *waE2E.Message) {
-	sent, _ := newStoredMessage(resp.ID, chat.String(), senderJID(client, "", true).User, resp.Timestamp, true, msg)
-	if err := messageStore.StoreChat(chat.String(), chatName(client, messageStore, chat, ""), resp.Timestamp); err != nil {
+func storeSent(client *bridgeClient, chat types.JID, resp whatsmeow.SendResponse, msg *waE2E.Message) {
+	sent, _ := newStoredMessage(resp.ID, chat.String(), ownJID(client).User, resp.Timestamp, true, msg)
+	if err := client.Messages.StoreChat(chat.String(), chatName(client, chat, ""), resp.Timestamp); err != nil {
 		appLog.Warnf("Failed to store chat of sent message %s: %v", resp.ID, err)
-	} else if err := putMessage(messageStore.db, sent); err != nil {
+	} else if err := putMessage(client.Messages.db, sent); err != nil {
 		appLog.Warnf("Failed to store sent message %s: %v", resp.ID, err)
 	}
 }
@@ -236,28 +234,23 @@ func forwardingScore(msg *waE2E.Message) uint32 {
 	return 0
 }
 
-type forwardRequest struct {
-	messageRef
-	Recipient string `json:"recipient"`
-}
-
 // forwardMessage sends a stored message to recipient with WhatsApp's "Forwarded" label. Media is downloaded
 // and uploaded again: the store lacks the mimetype, duration and dimensions a reused upload needs, and the
 // download asks the phone for a new copy when the stored one expired.
-func forwardMessage(ctx context.Context, client *bridgeClient, messageStore *MessageStore, req forwardRequest) (string, error) {
+func forwardMessage(ctx context.Context, client *bridgeClient, req bridgeapi.ForwardRequest) (string, error) {
 	recipientJID, err := toJID(req.Recipient)
 	if err != nil {
 		return "", fmt.Errorf("error parsing JID: %w", err)
 	}
 
-	original, _, err := storedInChat(messageStore, req.messageRef)
+	original, _, err := storedInChat(client.Messages, req.ChatJID, req.MessageID)
 	if err != nil {
 		return "", err
 	}
 
 	msg := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(original.Content)}}
 	if original.Type != "" {
-		path, err := saveMedia(ctx, client, messageStore, original)
+		path, err := saveMedia(ctx, client, original)
 		if err != nil {
 			return "", fmt.Errorf("error downloading media to forward: %w", err)
 		}
@@ -273,6 +266,6 @@ func forwardMessage(ctx context.Context, client *bridgeClient, messageStore *Mes
 		return "", fmt.Errorf("error sending message: %w", err)
 	}
 	appLog.Infof("Forwarded %s to %s", req.MessageID, req.Recipient)
-	storeSent(client, messageStore, recipientJID, resp, msg)
+	storeSent(client, recipientJID, resp, msg)
 	return fmt.Sprintf("Message forwarded to %s", req.Recipient), nil
 }

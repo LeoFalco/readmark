@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"whatsapp-mcp/bridgeapi"
 )
 
 var (
@@ -14,16 +16,10 @@ var (
 	sessionDBPath  string
 	tokenPath      string
 
-	bridgeAPIBaseURL = "http://" + bridgeAddr + "/api"
+	bridgeURL = "http://" + bridgeapi.Addr
 
 	// Guards against an incoming message tricking the agent into sending something.
 	readOnly = os.Getenv("WHATSAPP_MCP_READ_ONLY") == "1"
-)
-
-// bridgePort is where the bridge serves its REST API (the port in its main.go).
-const (
-	bridgePort = "8080"
-	bridgeAddr = "127.0.0.1:" + bridgePort
 )
 
 const readOnlyMsg = "WhatsApp MCP is in read-only mode (WHATSAPP_MCP_READ_ONLY=1): nothing was sent."
@@ -43,10 +39,9 @@ func executableDir() string {
 func setPaths(server, bridge string) {
 	serverDir = server
 	bridgeDir = bridge
-	store := filepath.Join(bridge, "store")
-	messagesDBPath = filepath.Join(store, "messages.db")
-	sessionDBPath = filepath.Join(store, "whatsapp.db")
-	tokenPath = filepath.Join(store, "api_token")
+	messagesDBPath = filepath.Join(bridge, bridgeapi.MessagesDB)
+	sessionDBPath = filepath.Join(bridge, bridgeapi.SessionDB)
+	tokenPath = filepath.Join(bridge, bridgeapi.TokenFile)
 }
 
 func bridgeStart() string {
@@ -54,5 +49,5 @@ func bridgeStart() string {
 }
 
 func bridgeDown() string {
-	return fmt.Sprintf("WhatsApp bridge is down (%s). Start it with `%s`.", bridgeAddr, bridgeStart())
+	return fmt.Sprintf("WhatsApp bridge is down (%s). Start it with `%s`.", bridgeapi.Addr, bridgeStart())
 }

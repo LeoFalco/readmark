@@ -4,46 +4,35 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 	"time"
+
+	"whatsapp-mcp/bridgeapi"
 
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
 
-// historyWaiter is an on-demand history request waiting for the phone's answer.
 type historyWaiter struct {
 	chatJID string // the chat the answer is stored under
 	done    chan struct{}
 }
 
-// historyWaiters maps the chat JID named in a request, which the phone's answer carries, to its waiter.
-var historyWaiters sync.Map
-
-// historyAnswerTimeout leaves room within requestDeadline to count the stored messages. The
-// request_chat_history description in packages/mcp/descriptions.go states it.
-var historyAnswerTimeout = 45 * time.Second
-
-type historyRequest struct {
-	ChatJID string `json:"chat_jid"`
-	Count   int    `json:"count"`
-}
+var historyAnswerTimeout = bridgeapi.HistoryAnswerTimeout
 
 // requestChatHistory asks the phone for up to count messages older than the oldest stored message of
 // the chat and waits for the answer, which handleHistorySync stores.
-func requestChatHistory(ctx context.Context, client *bridgeClient, messageStore *MessageStore, req historyRequest) (string, error) {
+func requestChatHistory(ctx context.Context, client *bridgeClient, req bridgeapi.HistoryRequest) (string, error) {
 	chat, err := parseChatJID(req.ChatJID)
 	if err != nil {
 		return "", fmt.Errorf("invalid chat_jid: %w", err)
 	}
-	// The count whatsmeow recommends per request.
 	if req.Count <= 0 {
-		req.Count = 50
+		req.Count = bridgeapi.DefaultHistoryCount
 	}
 	chatJID := chat.String()
 	anchor := types.MessageInfo{MessageSource: types.MessageSource{Chat: chat}}
-	if err := messageStore.db.QueryRow(
+	if err := client.Messages.db.QueryRow(
 		"SELECT id, timestamp, is_from_me FROM messages WHERE chat_jid = ? ORDER BY timestamp LIMIT 1", chatJID,
 	).Scan(&anchor.ID, &anchor.Timestamp, &anchor.IsFromMe); err != nil {
 		return "", fmt.Errorf("no stored message in %s to request older ones from: %w", chatJID, err)
@@ -59,10 +48,10 @@ func requestChatHistory(ctx context.Context, client *bridgeClient, messageStore 
 
 	waiter := &historyWaiter{chatJID: chatJID, done: make(chan struct{}, 1)}
 	key := anchor.Chat.String()
-	if _, busy := historyWaiters.LoadOrStore(key, waiter); busy {
+	if _, busy := client.historyWaiters.LoadOrStore(key, waiter); busy {
 		return "", fmt.Errorf("a history request for %s is already waiting for the phone", chatJID)
 	}
-	defer historyWaiters.Delete(key)
+	defer client.historyWaiters.Delete(key)
 
 	if _, err := client.SendPeerMessage(ctx, client.BuildHistorySyncRequest(&anchor, req.Count)); err != nil {
 		return "", fmt.Errorf("error sending history request: %w", err)
@@ -77,7 +66,7 @@ func requestChatHistory(ctx context.Context, client *bridgeClient, messageStore 
 	}
 
 	var older int
-	if err := messageStore.db.QueryRow(
+	if err := client.Messages.db.QueryRow(
 		"SELECT COUNT(*) FROM messages WHERE chat_jid = ? AND timestamp < ?", chatJID, anchor.Timestamp,
 	).Scan(&older); err != nil {
 		return "", fmt.Errorf("the phone answered, but counting the stored messages failed: %w", err)
@@ -89,11 +78,8 @@ func requestChatHistory(ctx context.Context, client *bridgeClient, messageStore 
 // the owner's messages, otherwise the other person in the chat.
 func historySender(client *bridgeClient, chat types.JID, msg *waHistorySync.HistorySyncMsg) string {
 	key := msg.GetMessage().GetKey()
-	switch {
-	case key.GetFromMe() && client.Store.ID != nil:
-		return client.Store.ID.User
-	case key.GetFromMe():
-		return ""
+	if key.GetFromMe() {
+		return ownJID(client).User
 	}
 	// The sender column holds the user part, as for live messages, so edits and revokes find the message.
 	if participant, err := types.ParseJID(key.GetParticipant()); err == nil && participant.User != "" {
@@ -102,7 +88,7 @@ func historySender(client *bridgeClient, chat types.JID, msg *waHistorySync.Hist
 	return chat.User
 }
 
-func handleHistorySync(client *bridgeClient, messageStore *MessageStore, historySync *events.HistorySync) {
+func handleHistorySync(client *bridgeClient, historySync *events.HistorySync) {
 	appLog.Infof("Received history sync event with %d conversations", len(historySync.Data.Conversations))
 
 	syncedCount := 0
@@ -114,7 +100,7 @@ func handleHistorySync(client *bridgeClient, messageStore *MessageStore, history
 
 		chatJID := *conversation.ID
 		if historySync.Data.GetSyncType() == waHistorySync.HistorySync_ON_DEMAND {
-			if w, ok := historyWaiters.Load(chatJID); ok {
+			if w, ok := client.historyWaiters.Load(chatJID); ok {
 				waiter := w.(*historyWaiter)
 				chatJID = waiter.chatJID
 				answered = append(answered, waiter)
@@ -140,14 +126,14 @@ func handleHistorySync(client *bridgeClient, messageStore *MessageStore, history
 		if historyName == "" {
 			historyName = conversation.GetName()
 		}
-		if err := messageStore.StoreChat(chatJID, chatName(client, messageStore, jid, historyName), time.Unix(int64(latest), 0)); err != nil {
+		if err := client.Messages.StoreChat(chatJID, chatName(client, jid, historyName), time.Unix(int64(latest), 0)); err != nil {
 			appLog.Warnf("Failed to store history chat %s: %v", chatJID, err)
 			continue
 		}
 
 		// One transaction per conversation: one commit instead of one fsync per message. In SQLite a
 		// failed INSERT does not roll back the transaction, so the other messages are still stored.
-		tx, err := messageStore.db.Begin()
+		tx, err := client.Messages.db.Begin()
 		if err != nil {
 			appLog.Warnf("Failed to start history transaction for %s: %v", chatJID, err)
 			continue

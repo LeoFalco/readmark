@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"whatsapp-mcp/bridgeapi"
+
 	_ "github.com/mattn/go-sqlite3"
 	"go.mau.fi/whatsmeow/types"
 )
@@ -53,13 +55,13 @@ var migrations = []string{
 }
 
 func NewMessageStore() (*MessageStore, error) {
-	if err := os.MkdirAll("store", 0700); err != nil {
+	if err := os.MkdirAll(bridgeapi.StoreDir, 0700); err != nil {
 		return nil, fmt.Errorf("failed to create store directory: %w", err)
 	}
 
 	// The MCP server reads this file while the bridge writes to it. Without WAL, a long read blocks
 	// writes past the busy_timeout, and the incoming message is not stored.
-	db, err := sql.Open("sqlite3", "file:store/messages.db?_foreign_keys=on&_journal_mode=WAL&_busy_timeout=10000")
+	db, err := sql.Open("sqlite3", "file:"+bridgeapi.MessagesDB+"?_foreign_keys=on&_journal_mode=WAL&_busy_timeout=10000")
 	if err != nil {
 		return nil, fmt.Errorf("failed to open message database: %w", err)
 	}
@@ -150,28 +152,21 @@ func (store *MessageStore) Message(chatJID, id string) (storedMessage, error) {
 	return store.queryMessage("id = ? AND chat_jid = ?", id, chatJID)
 }
 
-type messageRef struct {
-	ChatJID   string `json:"chat_jid"`
-	MessageID string `json:"message_id"`
-}
-
-// storedInChat loads the message a request names, with its chat JID.
-func storedInChat(messageStore *MessageStore, ref messageRef) (storedMessage, types.JID, error) {
-	chat, err := parseChatJID(ref.ChatJID)
+func storedInChat(messageStore *MessageStore, chatJID, messageID string) (storedMessage, types.JID, error) {
+	chat, err := parseChatJID(chatJID)
 	if err != nil {
 		return storedMessage{}, chat, fmt.Errorf("invalid chat_jid: %w", err)
 	}
-	m, err := messageStore.Message(ref.ChatJID, ref.MessageID)
+	m, err := messageStore.Message(chatJID, messageID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return m, chat, fmt.Errorf("message not found: %s", ref.MessageID)
+		return m, chat, fmt.Errorf("message not found: %s", messageID)
 	}
 	if err != nil {
-		return m, chat, fmt.Errorf("failed to load message %s: %w", ref.MessageID, err)
+		return m, chat, fmt.Errorf("failed to load message %s: %w", messageID, err)
 	}
 	return m, chat, nil
 }
 
-// MessageByID loads a stored message by its ID alone, from whichever chat has it.
 func (store *MessageStore) MessageByID(id string) (storedMessage, error) {
 	return store.queryMessage("id = ?", id)
 }

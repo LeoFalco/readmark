@@ -56,7 +56,7 @@ func TestLastSeenRoute(t *testing.T) {
 	presenceWait = time.Minute
 	seen := time.Date(2026, 3, 1, 9, 30, 0, 0, time.Local)
 	answer := events.Presence{From: types.JID{User: lid.User, Server: lid.Server, Device: 2}, Unavailable: true, LastSeen: seen}
-	handle := eventHandler(rt.client, rt.ms)
+	handle := eventHandler(rt.client)
 	rt.api.onSubscribe = func(types.JID) { p := answer; handle(&p) }
 	rt.expect("/api/last_seen", `{"recipient":"5511321"}`, true, "offline, last seen 2026-03-01 09:30:00 (as of ")
 	answer.LastSeen = time.Time{}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"whatsapp-mcp/bridgeapi"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -33,31 +34,6 @@ func validOgg() []byte {
 	head = binary.LittleEndian.AppendUint16(head, 312)
 	head = append(head, 0x80, 0xbb, 0, 0, 0, 0, 0)
 	return append(oggPage(0, 0, head), oggPage(2, 5*48000+312, []byte("audio"))...)
-}
-
-func TestAnalyzeOggOpusDuration(t *testing.T) {
-	seconds, waveform, err := analyzeOggOpus(validOgg())
-	if err != nil || seconds != 5 || len(waveform) != 64 {
-		t.Errorf("analyzeOggOpus = %d s, %d bytes, %v; want 5 s, 64 bytes", seconds, len(waveform), err)
-	}
-	if _, _, err := analyzeOggOpus([]byte("RIFF....")); err == nil {
-		t.Error("a non-Ogg file was accepted")
-	}
-}
-
-func TestToJID(t *testing.T) {
-	for in, want := range map[string]string{
-		"5511999":                "5511999@s.whatsapp.net",
-		"5511999@s.whatsapp.net": "5511999@s.whatsapp.net",
-		"123-456@g.us":           "123-456@g.us",
-	} {
-		if got, err := toJID(in); err != nil || got.String() != want {
-			t.Errorf("toJID(%q) = %v, %v; want %s", in, got, err, want)
-		}
-	}
-	if _, err := toJID("1:x@s.whatsapp.net"); err == nil {
-		t.Error("invalid JID accepted")
-	}
 }
 
 func TestSenderJID(t *testing.T) {
@@ -89,20 +65,24 @@ func outcome(msg string, err error) (bool, string) {
 	return true, msg
 }
 
-func send(client *bridgeClient, ms *MessageStore, recipient, message, mediaPath, replyTo string, mentions []string) (bool, string) {
-	return outcome(sendMessage(context.Background(), client, ms, sendRequest{recipient, message, mediaPath, replyTo, mentions}))
+func send(client *bridgeClient, recipient, message, replyTo string, mentions []string) (bool, string) {
+	return outcome(sendMessage(context.Background(), client, bridgeapi.SendRequest{Recipient: recipient, Message: message, ReplyTo: replyTo, Mentions: mentions}))
 }
 
-func forward(ctx context.Context, client *bridgeClient, ms *MessageStore, id, chat, recipient string) (bool, string) {
-	return outcome(forwardMessage(ctx, client, ms, forwardRequest{messageRef{ChatJID: chat, MessageID: id}, recipient}))
+func sendPath(client *bridgeClient, recipient, mediaPath string) (bool, string) {
+	return outcome(sendFile(context.Background(), client, bridgeapi.SendFileRequest{Recipient: recipient, MediaPath: mediaPath}))
+}
+
+func forward(ctx context.Context, client *bridgeClient, id, chat, recipient string) (bool, string) {
+	return outcome(forwardMessage(ctx, client, bridgeapi.ForwardRequest{ChatJID: chat, MessageID: id, Recipient: recipient}))
 }
 
 func TestSendTextMessage(t *testing.T) {
-	ms := newTestStore(t)
 	client, api := newTestClient(t)
+	ms := client.Messages
 	api.sendResp = whatsmeow.SendResponse{ID: "s1", Timestamp: time.Now()}
 
-	ok, msg := send(client, ms, "5511999", "hi", "", "", nil)
+	ok, msg := send(client, "5511999", "hi", "", nil)
 	if !ok || msg != "Message sent to 5511999 (ID: s1)" || len(api.sent) != 1 {
 		t.Fatalf("send = %t %q, sent %d", ok, msg, len(api.sent))
 	}
@@ -120,11 +100,11 @@ func TestSendTextMessage(t *testing.T) {
 	// A failure to store the copy does not fail a message WhatsApp already accepted.
 	buf := captureAppLog(t)
 	ms.db.Exec("DROP TABLE messages")
-	if ok, _ := send(client, ms, "5511999", "hi", "", "", nil); !ok || !strings.Contains(buf.String(), "Failed to store sent message") {
+	if ok, _ := send(client, "5511999", "hi", "", nil); !ok || !strings.Contains(buf.String(), "Failed to store sent message") {
 		t.Errorf("send with broken messages table = %t, log %q", ok, buf)
 	}
 	ms.db.Exec("DROP TABLE chats")
-	if ok, _ := send(client, ms, "5511999", "hi", "", "", nil); !ok || !strings.Contains(buf.String(), "Failed to store chat of sent message") {
+	if ok, _ := send(client, "5511999", "hi", "", nil); !ok || !strings.Contains(buf.String(), "Failed to store chat of sent message") {
 		t.Errorf("send with broken chats table = %t, log %q", ok, buf)
 	}
 
@@ -139,22 +119,22 @@ func TestSendTextMessage(t *testing.T) {
 	} {
 		api.connected, api.sendErr = true, nil
 		c.setup()
-		if ok, msg := send(client, ms, c.recipient, "hi", "", "", nil); ok || !strings.Contains(msg, c.want) {
+		if ok, msg := send(client, c.recipient, "hi", "", nil); ok || !strings.Contains(msg, c.want) {
 			t.Errorf("%s: send = %t %q, want failure with %q", c.name, ok, msg, c.want)
 		}
 	}
 }
 
 func TestSendReplyAndMentions(t *testing.T) {
-	ms := newTestStore(t)
 	client, api := newTestClient(t)
+	ms := client.Messages
 	const chat = "5511999@s.whatsapp.net"
 	ms.StoreChat(chat, "Ana", time.Now())
 	if err := putMessage(ms.db, storedMessage{ID: "q1", ChatJID: chat, Sender: "5511999", Content: "original", Timestamp: time.Now(), IsFromMe: false}); err != nil {
 		t.Fatal(err)
 	}
 
-	ok, msg := send(client, ms, chat, "@5511888 yes", "", "q1", []string{"5511888", "123@lid"})
+	ok, msg := send(client, chat, "@5511888 yes", "q1", []string{"5511888", "123@lid"})
 	if !ok {
 		t.Fatal(msg)
 	}
@@ -166,7 +146,7 @@ func TestSendReplyAndMentions(t *testing.T) {
 	}
 
 	// Mentions without a reply carry no quote.
-	if ok, msg := send(client, ms, chat, "hey", "", "", []string{"5511888"}); !ok {
+	if ok, msg := send(client, chat, "hey", "", []string{"5511888"}); !ok {
 		t.Fatal(msg)
 	}
 	if ctx := api.sent[1].msg.GetExtendedTextMessage().GetContextInfo(); ctx.StanzaID != nil || len(ctx.GetMentionedJID()) != 1 {
@@ -181,18 +161,17 @@ func TestSendReplyAndMentions(t *testing.T) {
 		{"missing", nil, "message to reply not found: missing"},
 		{"", []string{"1:x@s.whatsapp.net"}, "invalid mention"},
 	} {
-		if ok, msg := send(client, ms, chat, "x", "", c.replyTo, c.mentions); ok || !strings.Contains(msg, c.want) {
+		if ok, msg := send(client, chat, "x", c.replyTo, c.mentions); ok || !strings.Contains(msg, c.want) {
 			t.Errorf("send = %t %q, want %q", ok, msg, c.want)
 		}
 	}
 	ms.db.Exec("DROP TABLE messages")
-	if ok, msg := send(client, ms, chat, "x", "", "q1", nil); ok || !strings.Contains(msg, "failed to load message to reply") {
+	if ok, msg := send(client, chat, "x", "q1", nil); ok || !strings.Contains(msg, "failed to load message to reply") {
 		t.Errorf("send = %t %q, want a database error", ok, msg)
 	}
 }
 
 func TestSendMedia(t *testing.T) {
-	ms := newTestStore(t)
 	client, api := newTestClient(t)
 	dir := t.TempDir()
 	file := func(name string, data []byte) string {
@@ -224,7 +203,7 @@ func TestSendMedia(t *testing.T) {
 		}, "audio/ogg; codecs=opus"},
 	} {
 		api.sent, api.uploaded = nil, nil
-		ok, msg := send(client, ms, "5511999", "caption", file(c.name, c.data), "", nil)
+		ok, msg := sendPath(client, "5511999", file(c.name, c.data))
 		if !ok {
 			t.Errorf("%s: %s", c.name, msg)
 			continue
@@ -237,14 +216,14 @@ func TestSendMedia(t *testing.T) {
 		}
 	}
 
-	if ok, msg := send(client, ms, "5511999", "", file("bad.ogg", []byte("not ogg")), "", nil); ok || !strings.Contains(msg, "failed to analyze Ogg Opus") {
+	if ok, msg := sendPath(client, "5511999", file("bad.ogg", []byte("not ogg"))); ok || !strings.Contains(msg, "failed to analyze Ogg Opus") {
 		t.Errorf("invalid ogg: %t %q", ok, msg)
 	}
-	if ok, msg := send(client, ms, "5511999", "", filepath.Join(dir, "missing.jpg"), "", nil); ok || !strings.Contains(msg, "error reading media file") {
+	if ok, msg := sendPath(client, "5511999", filepath.Join(dir, "missing.jpg")); ok || !strings.Contains(msg, "error reading media file") {
 		t.Errorf("missing file: %t %q", ok, msg)
 	}
 	api.uploadErr = errors.New("quota")
-	if ok, msg := send(client, ms, "5511999", "", file("b.jpg", []byte("x")), "", nil); ok || !strings.Contains(msg, "error uploading media: quota") {
+	if ok, msg := sendPath(client, "5511999", file("b.jpg", []byte("x"))); ok || !strings.Contains(msg, "error uploading media: quota") {
 		t.Errorf("upload error: %t %q", ok, msg)
 	}
 }
@@ -291,8 +270,8 @@ func TestSenderJIDAfterLogout(t *testing.T) {
 }
 
 func TestForwardMessage(t *testing.T) {
-	ms := newTestStore(t)
 	client, api := newTestClient(t)
+	ms := client.Messages
 	ms.StoreChat(mediaChat, "Ana", time.Now())
 	for _, m := range []struct {
 		id, kind, name, content string
@@ -312,7 +291,7 @@ func TestForwardMessage(t *testing.T) {
 	api.sendResp = whatsmeow.SendResponse{ID: "f1", Timestamp: time.Now()}
 	ctx := context.Background()
 
-	if ok, msg := forward(ctx, client, ms, "t1", mediaChat, "5511888"); !ok || msg != "Message forwarded to 5511888" {
+	if ok, msg := forward(ctx, client, "t1", mediaChat, "5511888"); !ok || msg != "Message forwarded to 5511888" {
 		t.Fatalf("forward text = %t %q", ok, msg)
 	}
 	text := api.sent[0].msg.GetExtendedTextMessage()
@@ -325,7 +304,7 @@ func TestForwardMessage(t *testing.T) {
 		t.Errorf("stored forward = %+v, %v", m, err)
 	}
 
-	if ok, msg := forward(ctx, client, ms, "doc1", mediaChat, "5511888"); !ok {
+	if ok, msg := forward(ctx, client, "doc1", mediaChat, "5511888"); !ok {
 		t.Fatalf("forward document = %t %q", ok, msg)
 	}
 	doc := api.sent[1].msg.GetDocumentMessage()
@@ -350,7 +329,7 @@ func TestForwardMessage(t *testing.T) {
 	} {
 		api.connected, api.sendErr = true, nil
 		c.setup()
-		if ok, msg := forward(ctx, client, ms, c.id, mediaChat, c.recipient); ok || !strings.Contains(msg, c.want) {
+		if ok, msg := forward(ctx, client, c.id, mediaChat, c.recipient); ok || !strings.Contains(msg, c.want) {
 			t.Errorf("%s: forward = %t %q, want failure with %q", c.name, ok, msg, c.want)
 		}
 	}

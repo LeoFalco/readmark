@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"whatsapp-mcp/bridgeapi"
 )
 
 var (
@@ -58,10 +60,10 @@ func convertToOpusOgg(input string) (string, error) {
 		"-vbr", "on", "-compression_level", "10", "-frame_duration", "60")
 }
 
-func sendAudioMessage(a mediaArgs) Result {
+func sendAudioMessage(a bridgeapi.SendFileRequest) Result {
 	// Nothing to convert when the file is already Ogg Opus, or when read-only mode will refuse the send.
 	if readOnly || strings.HasSuffix(a.MediaPath, ".ogg") {
-		return write("send", a)
+		return write(bridgeapi.SendFile, a)
 	}
 	path, err := convertToOpusOgg(a.MediaPath)
 	if err != nil {
@@ -69,7 +71,7 @@ func sendAudioMessage(a mediaArgs) Result {
 	}
 	defer os.Remove(path)
 	a.MediaPath = path
-	return write("send", a)
+	return write(bridgeapi.SendFile, a)
 }
 
 // transcribe runs whisper.cpp, which reads WAV but not the Opus of WhatsApp voice notes.
@@ -93,7 +95,7 @@ func transcribe(audioPath string) (string, error) {
 	return strings.Join(strings.Fields(string(out)), " "), nil
 }
 
-func transcribeAudio(ref messageRef) Result {
+func transcribeAudio(ref bridgeapi.MessageRef) Result {
 	download := downloadMedia(ref)
 	if !download.Success {
 		return download

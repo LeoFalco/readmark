@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"whatsapp-mcp/bridgeapi"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -30,9 +31,9 @@ type routeTester struct {
 }
 
 func newRouteTester(t *testing.T) *routeTester {
-	ms := newTestStore(t)
 	client, api := newTestClient(t)
-	return &routeTester{t: t, handler: newRESTHandler(client, ms, testToken), ms: ms, client: client, api: api}
+	ms := client.Messages
+	return &routeTester{t: t, handler: newRESTHandler(client, testToken), ms: ms, client: client, api: api}
 }
 
 func (rt *routeTester) call(method, path, body string) (int, string) {
@@ -48,7 +49,7 @@ func (rt *routeTester) call(method, path, body string) (int, string) {
 func (rt *routeTester) expect(path, body string, wantOK bool, wantMessage string) {
 	rt.t.Helper()
 	code, out := rt.call("POST", path, body)
-	var res result
+	var res bridgeapi.Result
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		rt.t.Errorf("%s %s: status %d, body %q", path, body, code, out)
 		return
@@ -130,7 +131,7 @@ func TestReactRoute(t *testing.T) {
 	}
 }
 
-// The MCP server posts its tool arguments as they are, so every body it recorded must decode here.
+// Every body the MCP server recorded must reach a route here and pass its validation.
 func TestDecodesEveryRequestOfTheMCPServer(t *testing.T) {
 	raw, err := os.ReadFile("../mcp/testdata/golden/calls.json")
 	if err != nil {
@@ -152,7 +153,9 @@ func TestDecodesEveryRequestOfTheMCPServer(t *testing.T) {
 	for _, c := range calls {
 		for _, p := range c.Posts {
 			posts++
-			if code, out := rt.call("POST", "/api/"+p.Path, string(p.JSON)); code == http.StatusNotFound || strings.Contains(out, "Invalid request format") {
+			// get_poll_votes without arguments is recorded too, and the bridge refuses it.
+			refused := p.Path == "poll_votes" && string(p.JSON) == "{}"
+			if code, out := rt.call("POST", "/api/"+p.Path, string(p.JSON)); code == http.StatusNotFound || (code == http.StatusBadRequest) != refused {
 				t.Errorf("/api/%s %s: %d %q", p.Path, p.JSON, code, out)
 			}
 		}
@@ -364,7 +367,7 @@ func TestDownloadRoute(t *testing.T) {
 	rt.expectBadRequest("/api/download", `{`, `{"message_id":"img"}`)
 
 	code, out := rt.call("POST", "/api/download", `{"message_id":"img","chat_jid":"`+mediaChat+`"}`)
-	var res result
+	var res bridgeapi.Result
 	json.Unmarshal([]byte(out), &res)
 	if code != 200 || !res.Success || filepath.Base(res.Message) != "img_file.bin" {
 		t.Fatalf("download = %d %s", code, out)

@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"time"
 
+	"whatsapp-mcp/bridgeapi"
+
 	"github.com/mdp/qrterminal"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/store"
@@ -35,9 +37,6 @@ func main() {
 		return
 	}
 
-	wmClient := whatsmeow.NewClient(deviceStore, logger)
-	client := newBridgeClient(wmClient)
-
 	messageStore, err := NewMessageStore()
 	if err != nil {
 		logger.Errorf("Failed to initialize message store: %v", err)
@@ -45,7 +44,9 @@ func main() {
 	}
 	defer messageStore.Close()
 
-	wmClient.AddEventHandler(eventHandler(client, messageStore))
+	wmClient := whatsmeow.NewClient(deviceStore, logger)
+	client := newBridgeClient(wmClient, messageStore)
+	wmClient.AddEventHandler(eventHandler(client))
 
 	if err := login(client, logger, os.Stdout); err != nil {
 		logger.Errorf("%v", err)
@@ -54,8 +55,7 @@ func main() {
 
 	exitChan := make(chan os.Signal, 1)
 	signal.Notify(exitChan, syscall.SIGINT, syscall.SIGTERM)
-	// The MCP server expects this port (bridgeAddr in packages/mcp/config.go).
-	if err := serve(client, messageStore, 8080, exitChan, logger); err != nil {
+	if err := serve(client, bridgeapi.Addr, exitChan, logger); err != nil {
 		logger.Errorf("%v", err)
 	}
 }
@@ -74,17 +74,16 @@ func openLog() (*os.File, *log.Logger, error) {
 	return logFile, log.New(io.MultiWriter(os.Stdout, logFile), "", log.LstdFlags), nil
 }
 
-// openDevice opens the session database in store/ and returns the paired device, or a new one.
 func openDevice(logger, dbLog waLog.Logger) (*store.Device, error) {
-	if err := os.MkdirAll("store", 0700); err != nil {
+	if err := os.MkdirAll(bridgeapi.StoreDir, 0700); err != nil {
 		return nil, fmt.Errorf("failed to create store directory: %w", err)
 	}
 	// MkdirAll does not change the mode of an existing directory, and store/ holds the session keys and the media.
-	if err := os.Chmod("store", 0700); err != nil {
+	if err := os.Chmod(bridgeapi.StoreDir, 0700); err != nil {
 		logger.Warnf("Failed to restrict store directory: %v", err)
 	}
 
-	container, err := sqlstore.New(context.Background(), "sqlite3", "file:store/whatsapp.db?_foreign_keys=on", dbLog)
+	container, err := sqlstore.New(context.Background(), "sqlite3", "file:"+bridgeapi.SessionDB+"?_foreign_keys=on", dbLog)
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to database: %w", err)
 	}
@@ -96,10 +95,8 @@ func openDevice(logger, dbLog waLog.Logger) (*store.Device, error) {
 	return deviceStore, nil
 }
 
-// connectTimeout bounds the wait for the connection to be up and logged in after Connect.
 var connectTimeout = 30 * time.Second
 
-// login connects, pairing with a QR code printed to qrOut when the device has no session yet.
 func login(client *bridgeClient, logger waLog.Logger, qrOut io.Writer) error {
 	if client.Store.ID == nil {
 		qrChan, err := client.GetQRChannel(context.Background())
@@ -116,6 +113,7 @@ func login(client *bridgeClient, logger waLog.Logger, qrOut io.Writer) error {
 		for evt := range qrChan {
 			switch evt.Event {
 			case "code":
+				// update-bridge.sh greps the log for this line to tell that the session is gone.
 				fmt.Fprintln(qrOut, "\nScan this QR code with your WhatsApp app:")
 				qrterminal.GenerateHalfBlock(evt.Code, qrterminal.L, qrOut)
 			case "success":
@@ -139,16 +137,15 @@ func login(client *bridgeClient, logger waLog.Logger, qrOut io.Writer) error {
 	return nil
 }
 
-// serve runs the REST API until stop receives a signal or the server fails, then disconnects.
-func serve(client *bridgeClient, messageStore *MessageStore, port int, stop <-chan os.Signal, logger waLog.Logger) error {
+func serve(client *bridgeClient, addr string, stop <-chan os.Signal, logger waLog.Logger) error {
 	serveErr := make(chan error, 1)
-	srv, err := startRESTServer(client, messageStore, port, serveErr)
+	srv, err := startRESTServer(client, addr, serveErr)
 	if err != nil {
 		client.Disconnect()
 		return fmt.Errorf("REST API server: %w", err)
 	}
 
-	logger.Infof("REST server is running. Press Ctrl+C to disconnect and exit.")
+	logger.Infof(bridgeapi.ReadyLog + ". Press Ctrl+C to disconnect and exit.")
 
 	select {
 	case <-stop:

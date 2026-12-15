@@ -63,7 +63,6 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	return newServer(watcher).Run(ctx, transport)
 }
 
-// runWatch prints one JSON line per new incoming message until the context ends.
 func runWatch(ctx context.Context, chatJIDs []string, interval time.Duration, out io.Writer) error {
 	enc := json.NewEncoder(out)
 	enc.SetEscapeHTML(false)

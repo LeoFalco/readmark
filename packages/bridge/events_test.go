@@ -31,7 +31,8 @@ func historyMsg(id string, ts uint64) *waHistorySync.HistorySyncMsg {
 
 // A message without a timestamp at the start of the list must not drop the conversation.
 func TestHistorySyncKeepsConversationWhenFirstMessageHasNoTimestamp(t *testing.T) {
-	store := newTestStore(t)
+	client, _ := newTestClient(t)
+	store := client.Messages
 	const chat = "5511999@s.whatsapp.net"
 	if err := store.StoreChat(chat, "Ana", time.Unix(1, 0)); err != nil {
 		t.Fatal(err)
@@ -44,7 +45,7 @@ func TestHistorySyncKeepsConversationWhenFirstMessageHasNoTimestamp(t *testing.T
 		}},
 	}}
 
-	handleHistorySync(nil, store, sync)
+	handleHistorySync(client, sync)
 
 	var n int
 	if err := store.db.QueryRow("SELECT COUNT(*) FROM messages WHERE chat_jid = ?", chat).Scan(&n); err != nil {
@@ -107,27 +108,27 @@ func TestNewStoredMessage(t *testing.T) {
 }
 
 func TestHandleMessage(t *testing.T) {
-	ms := newTestStore(t)
 	client, _ := newTestClient(t)
+	ms := client.Messages
 	buf := captureAppLog(t)
 
-	handleMessage(client, ms, textMessage("t1", "5511999", "hello"))
+	handleMessage(client, textMessage("t1", "5511999", "hello"))
 	img := textMessage("i1", "5511999", "")
 	img.Info.IsFromMe = true
 	img.Message = &waE2E.Message{ImageMessage: &waE2E.ImageMessage{
 		Caption: proto.String("look"), URL: proto.String("https://mmg.whatsapp.net/x"),
 		MediaKey: []byte("k"), FileSHA256: []byte("s"), FileEncSHA256: []byte("e"), FileLength: proto.Uint64(9),
 	}}
-	handleMessage(client, ms, img)
+	handleMessage(client, img)
 	fwd := textMessage("f1", "5511999", "")
 	fwd.Message = &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
 		Text: proto.String("fwd"), ContextInfo: &waE2E.ContextInfo{IsForwarded: proto.Bool(true), ForwardingScore: proto.Uint32(2)},
 	}}
-	handleMessage(client, ms, fwd)
+	handleMessage(client, fwd)
 	// A message without text or media (a reaction, for example) stores the chat but no message.
 	empty := textMessage("r1", "5511777", "")
 	empty.Message = &waE2E.Message{}
-	handleMessage(client, ms, empty)
+	handleMessage(client, empty)
 
 	rows, err := ms.db.Query("SELECT id, content, is_from_me, media_type, file_length, COALESCE(forwarding_score, 0) FROM messages ORDER BY id")
 	if err != nil {
@@ -156,7 +157,7 @@ func TestHandleMessage(t *testing.T) {
 
 	ms.db.Exec("DROP TABLE messages")
 	ms.db.Exec("DROP TABLE chats")
-	handleMessage(client, ms, textMessage("t2", "5511999", "again"))
+	handleMessage(client, textMessage("t2", "5511999", "again"))
 	for _, want := range []string{"Failed to store chat", "Failed to store message"} {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("log misses %q", want)
@@ -198,8 +199,8 @@ func revokeOf(id string) *waE2E.ProtocolMessage {
 }
 
 func TestHandleMessageAppliesEditsAndRevokes(t *testing.T) {
-	ms := newTestStore(t)
 	client, _ := newTestClient(t)
+	ms := client.Messages
 	buf := captureAppLog(t)
 	lid := types.JID{User: "777", Server: types.HiddenUserServer}
 	pn := types.JID{User: "5511777", Server: types.DefaultUserServer}
@@ -222,15 +223,15 @@ func TestHandleMessageAppliesEditsAndRevokes(t *testing.T) {
 	}
 
 	// The row is keyed by phone number while the edit arrives addressed by LID, in the chat and in the sender.
-	handleMessage(client, ms, protocolMessage(lid, lid, false, editOf("a", "fixed")))
+	handleMessage(client, protocolMessage(lid, lid, false, editOf("a", "fixed")))
 	// The row is keyed by LID while the revoke names the author by phone number.
-	handleMessage(client, ms, protocolMessage(pn, group, false, revokeOf("b")))
+	handleMessage(client, protocolMessage(pn, group, false, revokeOf("b")))
 	// Someone who is not the author (a group admin, for example) cannot change the message.
-	handleMessage(client, ms, protocolMessage(lid, group, false, revokeOf("c")))
-	handleMessage(client, ms, protocolMessage(lid, lid, false, editOf("d", "hijack")))
+	handleMessage(client, protocolMessage(lid, group, false, revokeOf("c")))
+	handleMessage(client, protocolMessage(lid, lid, false, editOf("d", "hijack")))
 	// The owner's edit from the phone.
 	own := types.JID{User: ownNumber, Server: types.DefaultUserServer}
-	handleMessage(client, ms, protocolMessage(own, pn, true, editOf("d", "mine, fixed")))
+	handleMessage(client, protocolMessage(own, pn, true, editOf("d", "mine, fixed")))
 
 	for id, want := range map[string]string{
 		"a": "fixed||true|false",
@@ -249,22 +250,22 @@ func TestHandleMessageAppliesEditsAndRevokes(t *testing.T) {
 	}
 
 	// History sync delivers the original again: the edited text and the deletion stay.
-	putMessage(ms.db, storedMessage{ID: "a", ChatJID: pn.String(), Sender: "5511777", Content: "typo", Timestamp: ts, IsFromMe: false})
-	putMessage(ms.db, storedMessage{ID: "b", ChatJID: group.String(), Sender: "777", Content: "oops", Timestamp: ts, IsFromMe: false, mediaInfo: mediaInfo{"image", "b.jpg", "https://mmg.whatsapp.net/b", []byte("k"), nil, nil, 3}})
+	handleHistorySync(client, &events.HistorySync{Data: historySync(pn.String(), historyMsg("a", uint64(ts.Unix())))})
+	handleHistorySync(client, &events.HistorySync{Data: historySync(group.String(), historyMsg("b", uint64(ts.Unix())))})
 	if a, b := row("a"), row("b"); a != "fixed||true|false" || b != "||false|true" {
 		t.Errorf("after redelivery a = %s, b = %s", a, b)
 	}
 
 	ms.db.Exec("DROP TABLE messages")
-	handleMessage(client, ms, protocolMessage(lid, lid, false, revokeOf("a")))
+	handleMessage(client, protocolMessage(lid, lid, false, revokeOf("a")))
 	if !strings.Contains(buf.String(), "Failed to apply REVOKE of a") {
 		t.Errorf("log misses the failed revoke: %q", buf)
 	}
 }
 
 func TestStorePollVote(t *testing.T) {
-	ms := newTestStore(t)
 	client, api := newTestClient(t)
+	ms := client.Messages
 	buf := captureAppLog(t)
 	if _, err := ms.db.Exec("INSERT INTO polls (id, chat_jid, question, options, created_at) VALUES ('p1', '123-poll@g.us', 'Lunch?', '[\"Yes\",\"No\"]', ?)", time.Now()); err != nil {
 		t.Fatal(err)
@@ -280,46 +281,46 @@ func TestStorePollVote(t *testing.T) {
 	t0 := time.Date(2026, 2, 1, 9, 0, 0, 0, time.Local)
 
 	vote("No")
-	handleMessage(client, ms, pollVote("p1", "901", "5511999", t0))
+	handleMessage(client, pollVote("p1", "901", "5511999", t0))
 	if got := stored("p1", "901"); got != `["No"]` {
 		t.Errorf("vote = %s, want [\"No\"]", got)
 	}
 	// A vote delivered late (older timestamp) does not replace the newer one.
 	vote("Yes")
-	handleMessage(client, ms, pollVote("p1", "901", "5511999", t0.Add(-time.Minute)))
+	handleMessage(client, pollVote("p1", "901", "5511999", t0.Add(-time.Minute)))
 	if got := stored("p1", "901"); got != `["No"]` {
 		t.Errorf("vote = %s after an older vote, want [\"No\"]", got)
 	}
-	handleMessage(client, ms, pollVote("p1", "901", "5511999", t0.Add(time.Minute)))
+	handleMessage(client, pollVote("p1", "901", "5511999", t0.Add(time.Minute)))
 	if got := stored("p1", "901"); got != `["Yes"]` {
 		t.Errorf("vote = %s after a newer vote, want [\"Yes\"]", got)
 	}
 	// A vote on a poll the bridge did not send is stored without option names.
-	handleMessage(client, ms, pollVote("unknown", "902", "", t0))
+	handleMessage(client, pollVote("unknown", "902", "", t0))
 	if got := stored("unknown", "902"); got != "null" {
 		t.Errorf("vote on unknown poll = %s, want null", got)
 	}
 
 	api.voteErr = errors.New("no secret")
-	handleMessage(client, ms, pollVote("p1", "903", "", t0))
+	handleMessage(client, pollVote("p1", "903", "", t0))
 	if got := stored("p1", "903"); got != "" || !strings.Contains(buf.String(), "Failed to decrypt poll vote") {
 		t.Errorf("vote that cannot be decrypted stored %q, log %q", got, buf.String())
 	}
 	api.voteErr = nil
 	ms.db.Exec("DROP TABLE poll_votes")
-	handleMessage(client, ms, pollVote("p1", "904", "", t0))
+	handleMessage(client, pollVote("p1", "904", "", t0))
 	if !strings.Contains(buf.String(), "Failed to store poll vote") {
 		t.Errorf("log misses the store failure: %q", buf.String())
 	}
 }
 
 func TestChatName(t *testing.T) {
-	ms := newTestStore(t)
 	client, api := newTestClient(t)
+	ms := client.Messages
 	ctx := context.Background()
 	person := types.JID{User: "5511999", Server: types.DefaultUserServer}
 	name := func(jid types.JID, historyName string) string {
-		return chatName(client, ms, jid, historyName)
+		return chatName(client, jid, historyName)
 	}
 
 	if got := name(person, ""); got != "5511999" {
@@ -370,8 +371,8 @@ func TestChatName(t *testing.T) {
 }
 
 func TestHistorySyncSkipsAndAttributesMessages(t *testing.T) {
-	ms := newTestStore(t)
 	client, _ := newTestClient(t)
+	ms := client.Messages
 	const chat = "120-hist@g.us"
 	ms.StoreChat(chat, "History group", time.Unix(1, 0))
 	ts := uint64(1700000000)
@@ -395,7 +396,7 @@ func TestHistorySyncSkipsAndAttributesMessages(t *testing.T) {
 		{ID: proto.String("5511555@s.whatsapp.net"), Messages: []*waHistorySync.HistorySyncMsg{historyMsg("x", 0)}}, // no timestamp at all
 		{ID: proto.String(chat), Messages: []*waHistorySync.HistorySyncMsg{nil, {}, mine, other, noKey, empty, media, noTime, historyMsg("plain", ts)}},
 	}}}
-	handleHistorySync(client, ms, sync)
+	handleHistorySync(client, sync)
 
 	rows, err := ms.db.Query("SELECT id, sender, is_from_me FROM messages ORDER BY id")
 	if err != nil {
@@ -425,18 +426,18 @@ func TestHistorySyncSkipsAndAttributesMessages(t *testing.T) {
 }
 
 func TestHistorySyncStorageErrors(t *testing.T) {
-	ms := newTestStore(t)
 	client, _ := newTestClient(t)
+	ms := client.Messages
 	buf := captureAppLog(t)
 	const chat = "5511444@s.whatsapp.net"
 	ms.StoreChat(chat, "Bia", time.Unix(1, 0))
 	ms.db.Exec("DROP TABLE messages")
-	handleHistorySync(client, ms, &events.HistorySync{Data: historySync(chat, historyMsg("a", 1700000000))})
+	handleHistorySync(client, &events.HistorySync{Data: historySync(chat, historyMsg("a", 1700000000))})
 	if !strings.Contains(buf.String(), "Failed to store history message") || !strings.Contains(buf.String(), "Stored 0 messages") {
 		t.Errorf("log = %q", buf.String())
 	}
 	ms.db.Exec("DROP TABLE chats")
-	handleHistorySync(client, ms, &events.HistorySync{Data: historySync(chat, historyMsg("a", 1700000000))})
+	handleHistorySync(client, &events.HistorySync{Data: historySync(chat, historyMsg("a", 1700000000))})
 	if !strings.Contains(buf.String(), "Failed to store history chat") {
 		t.Errorf("log = %q", buf.String())
 	}

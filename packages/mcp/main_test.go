@@ -83,13 +83,13 @@ func isolate(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	missing := filepath.Join(dir, "missing", "x.db")
-	saved := []string{messagesDBPath, sessionDBPath, tokenPath, bridgeAPIBaseURL}
+	saved := []string{messagesDBPath, sessionDBPath, tokenPath, bridgeURL}
 	savedReadOnly := readOnly
 	messagesDBPath, sessionDBPath, tokenPath = missing, missing, filepath.Join(dir, "api_token")
-	bridgeAPIBaseURL = "http://127.0.0.1:1/api"
+	bridgeURL = "http://127.0.0.1:1"
 	readOnly = false
 	t.Cleanup(func() {
-		messagesDBPath, sessionDBPath, tokenPath, bridgeAPIBaseURL = saved[0], saved[1], saved[2], saved[3]
+		messagesDBPath, sessionDBPath, tokenPath, bridgeURL = saved[0], saved[1], saved[2], saved[3]
 		readOnly = savedReadOnly
 	})
 	return dir
@@ -102,7 +102,8 @@ func messagesDB(t *testing.T, dir string) string {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "messages.db")
-	execSQL(t, path, string(schema))
+	// WAL, as the bridge opens it, so the server reads while a test writes.
+	execSQL(t, path, "PRAGMA journal_mode=WAL", string(schema))
 	execArgs(t, path, "INSERT INTO chats (jid, name, last_message_time, last_read) VALUES (?, ?, ?, ?)",
 		[]any{alice, "Alice", ts(12), ts(10)},
 		[]any{bob, "Bob", nil, nil},
@@ -181,7 +182,7 @@ func newFakeBridge(t *testing.T) *fakeBridge {
 		json.NewEncoder(w).Encode(reply)
 	}))
 	t.Cleanup(srv.Close)
-	bridgeAPIBaseURL = srv.URL + "/api"
+	bridgeURL = srv.URL
 	return f
 }
 

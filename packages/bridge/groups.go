@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"whatsapp-mcp/bridgeapi"
+
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/types"
 )
@@ -17,12 +19,7 @@ func participantJID(p types.GroupParticipant) types.JID {
 	return p.JID
 }
 
-type groupRequest struct {
-	GroupJID string `json:"group_jid"`
-}
-
-// groupInfo lists the members of a group, one per line, with the address book name when there is one.
-func groupInfo(ctx context.Context, client *bridgeClient, req groupRequest) (string, error) {
+func groupInfo(ctx context.Context, client *bridgeClient, req bridgeapi.GroupRequest) (string, error) {
 	group, err := parseGroupJID(req.GroupJID)
 	if err != nil {
 		return "", fmt.Errorf("invalid group_jid: %w", err)
@@ -39,13 +36,8 @@ func groupInfo(ctx context.Context, client *bridgeClient, req groupRequest) (str
 	return fmt.Sprintf("%s: %d participant(s)\n%s", info.Name, len(lines), strings.Join(lines, "\n")), nil
 }
 
-type groupAddRequest struct {
-	GroupJID     string   `json:"group_jid"`
-	Participants []string `json:"participants"`
-}
-
-// addParticipants adds people to a group. It works only if the session owner is a group admin.
-func addParticipants(ctx context.Context, client *bridgeClient, req groupAddRequest) (string, error) {
+// Adding people works only if the session owner is a group admin.
+func addParticipants(ctx context.Context, client *bridgeClient, req bridgeapi.GroupAddRequest) (string, error) {
 	group, err := parseGroupJID(req.GroupJID)
 	if err != nil {
 		return "", fmt.Errorf("invalid group_jid: %w", err)

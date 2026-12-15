@@ -16,11 +16,8 @@ import (
 	"time"
 )
 
-func testWebhook(t *testing.T, url string) {
-	t.Helper()
-	saved := messageWebhook
-	t.Cleanup(func() { messageWebhook = saved })
-	messageWebhook = webhook{url: url, secret: "secret", attempts: 3, backoff: time.Millisecond, client: &http.Client{Timeout: time.Second}}
+func testWebhook(url string) webhook {
+	return webhook{url: url, secret: "secret", attempts: 3, backoff: time.Millisecond, client: &http.Client{Timeout: time.Second}}
 }
 
 func TestHandleMessagePostsSignedWebhook(t *testing.T) {
@@ -32,12 +29,12 @@ func TestHandleMessagePostsSignedWebhook(t *testing.T) {
 		bodies <- b
 	}))
 	defer srv.Close()
-	testWebhook(t, srv.URL)
 	client, _ := newTestClient(t)
+	client.webhook = testWebhook(srv.URL)
 	msg := textMessage("w1", "5511999", "hello")
 	msg.Info.PushName = "Ana"
 
-	handleMessage(client, newTestStore(t), msg)
+	handleMessage(client, msg)
 
 	var r *http.Request
 	select {
@@ -61,12 +58,10 @@ func TestHandleMessagePostsSignedWebhook(t *testing.T) {
 }
 
 func TestWebhookOffWithoutURL(t *testing.T) {
-	testWebhook(t, "")
 	client, _ := newTestClient(t)
-	ms := newTestStore(t)
-	messageWebhook.attempts = 1
+	client.webhook = testWebhook("")
 	buf := captureAppLog(t)
-	handleMessage(client, ms, textMessage("w2", "5511999", "hello"))
+	handleMessage(client, textMessage("w2", "5511999", "hello"))
 	time.Sleep(50 * time.Millisecond)
 	if strings.Contains(buf.String(), "Webhook") {
 		t.Errorf("webhook attempted without a URL: %s", buf.String())

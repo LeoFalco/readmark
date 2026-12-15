@@ -4,7 +4,7 @@
 # running); 2 the WhatsApp session is gone and a QR code must be scanned in a terminal.
 set -euo pipefail
 
-PORT=8080 # the port in packages/bridge/main.go
+PORT=8080 # Port in packages/bridgeapi/bridgeapi.go
 STOP_TIMEOUT=20
 START_TIMEOUT=60
 

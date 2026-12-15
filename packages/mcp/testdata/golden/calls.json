@@ -992,7 +992,7 @@
           "media_path": "/tmp/a.pdf",
           "recipient": "5511999990001@s.whatsapp.net"
         },
-        "path": "send"
+        "path": "send_file"
       }
     ],
     "result": {
@@ -1025,7 +1025,7 @@
           "media_path": "/tmp/a.ogg",
           "recipient": "5511999990001@s.whatsapp.net"
         },
-        "path": "send"
+        "path": "send_file"
       }
     ],
     "result": {

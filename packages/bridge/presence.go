@@ -4,14 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 	"time"
+
+	"whatsapp-mcp/bridgeapi"
 
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
 
-// presenceWait bounds how long a last seen lookup waits for WhatsApp to answer the subscription.
 var presenceWait = 5 * time.Second
 
 type knownPresence struct {
@@ -19,17 +19,10 @@ type knownPresence struct {
 	at time.Time
 }
 
-// lastPresence keeps the newest presence per contact JID, because WhatsApp answers a subscription
-// once and later only on change, so a repeated lookup may get no new event.
-var lastPresence sync.Map
-
-// presenceWaiters maps a contact JID to the channel of the lookup waiting for its presence.
-var presenceWaiters sync.Map
-
-func recordPresence(v *events.Presence) {
+func recordPresence(client *bridgeClient, v *events.Presence) {
 	key := v.From.ToNonAD().String()
-	lastPresence.Store(key, knownPresence{v, time.Now()})
-	if ch, ok := presenceWaiters.Load(key); ok {
+	client.lastPresence.Store(key, knownPresence{v, time.Now()})
+	if ch, ok := client.presenceWaiters.Load(key); ok {
 		select {
 		case ch.(chan struct{}) <- struct{}{}:
 		default:
@@ -45,12 +38,8 @@ func presenceKeys(client *bridgeClient, jid types.JID) []string {
 	return []string{jid.String()}
 }
 
-type lastSeenRequest struct {
-	Recipient string `json:"recipient"`
-}
-
 // lastSeen reports a contact's online state and last seen, as far as the contact's privacy settings allow.
-func lastSeen(ctx context.Context, client *bridgeClient, req lastSeenRequest) (string, error) {
+func lastSeen(ctx context.Context, client *bridgeClient, req bridgeapi.LastSeenRequest) (string, error) {
 	jid, err := toJID(req.Recipient)
 	if err == nil && (jid.User == "" || jid.Server == types.GroupServer) {
 		err = errors.New("not a contact")
@@ -61,21 +50,12 @@ func lastSeen(ctx context.Context, client *bridgeClient, req lastSeenRequest) (s
 	return lookupPresence(ctx, client, jid.ToNonAD())
 }
 
-type typingRequest struct {
-	ChatJID string `json:"chat_jid"`
-	State   string `json:"state"`
-}
-
-// The MCP server offers the same states (set_typing in packages/mcp/tools.go).
-var typingMedia = map[string]types.ChatPresenceMedia{"typing": types.ChatPresenceMediaText, "recording": types.ChatPresenceMediaAudio, "paused": ""}
-
-// setTyping shows "typing…" or "recording audio…" in a chat, or stops it with state "paused".
-func setTyping(ctx context.Context, client *bridgeClient, req typingRequest) (string, error) {
+func setTyping(ctx context.Context, client *bridgeClient, req bridgeapi.TypingRequest) (string, error) {
 	chat, err := toJID(req.ChatJID)
 	if err != nil {
 		return "", fmt.Errorf("invalid chat_jid: %w", err)
 	}
-	if req.State == "paused" {
+	if req.State == bridgeapi.TypingPaused {
 		if err := client.SendChatPresence(ctx, chat, types.ChatPresencePaused, ""); err != nil {
 			return "", fmt.Errorf("error stopping typing: %w", err)
 		}
@@ -89,22 +69,25 @@ func setTyping(ctx context.Context, client *bridgeClient, req typingRequest) (st
 	if err := client.SendPresence(ctx, types.PresenceAvailable); err != nil {
 		return "", fmt.Errorf("error going online: %w", err)
 	}
-	if err := client.SendChatPresence(ctx, chat, types.ChatPresenceComposing, typingMedia[req.State]); err != nil {
+	media := types.ChatPresenceMediaText
+	if req.State == bridgeapi.TypingAudio {
+		media = types.ChatPresenceMediaAudio
+	}
+	if err := client.SendChatPresence(ctx, chat, types.ChatPresenceComposing, media); err != nil {
 		return "", fmt.Errorf("error showing %s: %w", req.State, err)
 	}
 	return req.State + " shown", nil
 }
 
-// lookupPresence subscribes to a contact's presence, waits briefly for the answer and describes it.
 func lookupPresence(ctx context.Context, client *bridgeClient, jid types.JID) (string, error) {
 	keys := presenceKeys(client, jid)
 	ch := make(chan struct{}, 1)
 	for _, k := range keys {
-		presenceWaiters.Store(k, ch)
+		client.presenceWaiters.Store(k, ch)
 	}
 	defer func() {
 		for _, k := range keys {
-			presenceWaiters.CompareAndDelete(k, ch)
+			client.presenceWaiters.CompareAndDelete(k, ch)
 		}
 	}()
 
@@ -113,7 +96,11 @@ func lookupPresence(ctx context.Context, client *bridgeClient, jid types.JID) (s
 	if err := client.SendPresence(ctx, types.PresenceAvailable); err != nil {
 		return "", fmt.Errorf("error going online: %w", err)
 	}
-	defer client.SendPresence(context.Background(), types.PresenceUnavailable)
+	defer func() {
+		if err := client.SendPresence(context.Background(), types.PresenceUnavailable); err != nil {
+			appLog.Warnf("Failed to go offline after a presence lookup: %v", err)
+		}
+	}()
 	if err := client.SubscribePresence(ctx, jid); err != nil {
 		return "", fmt.Errorf("error subscribing to presence: %w", err)
 	}
@@ -125,11 +112,11 @@ func lookupPresence(ctx context.Context, client *bridgeClient, jid types.JID) (s
 
 	var newest knownPresence
 	for _, k := range keys {
-		if p, ok := lastPresence.Load(k); ok && p.(knownPresence).at.After(newest.at) {
+		if p, ok := client.lastPresence.Load(k); ok && p.(knownPresence).at.After(newest.at) {
 			newest = p.(knownPresence)
 		}
 	}
-	const layout = "2006-01-02 15:04:05"
+	const layout = time.DateTime
 	switch {
 	case newest.Presence == nil:
 		return "no presence received: the contact hides it, or WhatsApp did not answer in time", nil
