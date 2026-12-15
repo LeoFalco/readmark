@@ -1,9 +1,5 @@
 # WhatsApp MCP Server
 
-> **Maintained fork of [lharries/whatsapp-mcp](https://github.com/lharries/whatsapp-mcp)**, created by [Luke Harries](https://github.com/lharries). All credit for the original design and implementation goes to him.
->
-> The original repository has had no updates since July 2025. This fork, maintained by [Leonardo Falco](https://github.com/LeoFalco), keeps the bridge working with current WhatsApp versions and adds features on top. See [everything that changed since the original](https://github.com/lharries/whatsapp-mcp/compare/main...LeoFalco:whatsapp-mcp:main) or the [merged pull requests](https://github.com/LeoFalco/whatsapp-mcp/pulls?q=is%3Apr+is%3Amerged). Issues and pull requests are welcome.
-
 An MCP server that connects Claude (or any MCP client) to your **personal WhatsApp account**: read and search messages, send messages, media and polls, react, edit and delete your messages, manage groups and transcribe voice notes locally.
 
 It talks to WhatsApp through the multi-device web API using [whatsmeow](https://github.com/tulir/whatsmeow). Messages are stored in a local SQLite database and only reach the LLM when the agent calls a tool.
@@ -37,7 +33,18 @@ by following the "Installation" section of its README:
 - **Bridge** (`packages/bridge/`, Go): logs in with a QR code, keeps the SQLite database in `packages/bridge/store/` up to date and serves a REST API on `127.0.0.1:8080` for sending, downloading media and other actions that need WhatsApp.
 - **MCP server** (`packages/mcp/`, Go): exposes the tools. Reads come straight from SQLite and work with the bridge stopped; everything else goes through the bridge.
 
-The tools and their arguments are listed by your MCP client once connected; their descriptions live in [`packages/mcp/descriptions.go`](packages/mcp/descriptions.go).
+## Tools
+
+| Area | Tools |
+| --- | --- |
+| Read and search | `list_chats`, `get_chat`, `list_unread_chats`, `list_messages`, `get_message_context`, `search_contacts`, `get_direct_chat_by_contact`, `get_contact_chats`, `get_last_interaction`, `get_last_seen`, `request_chat_history` |
+| Send | `send_message`, `send_file`, `send_audio_message`, `send_poll`, `forward_message`, `send_reaction`, `set_typing`, `mark_chat_read` |
+| Change your messages | `edit_message`, `delete_message` |
+| Groups and contacts | `get_group_participants`, `add_group_participants`, `check_whatsapp_numbers`, `get_poll_votes` |
+| Media | `download_media`, `transcribe_audio` |
+| Incoming messages | `watch_chats`, `unwatch_chats`, `wait_for_messages` |
+
+Your MCP client lists each tool's arguments once connected; the descriptions live in [`packages/mcp/descriptions.go`](packages/mcp/descriptions.go).
 
 ## Installation
 
@@ -58,10 +65,11 @@ cd whatsapp-mcp
 
 ```bash
 cd packages/bridge
-go run .
+go build -o whatsapp-bridge .
+./whatsapp-bridge
 ```
 
-The first run shows a QR code: scan it in WhatsApp on your phone (Settings > Linked Devices). The session is saved in `packages/bridge/store/`; after about 20 days you may need to scan again. The bridge must stay running for anything other than reading.
+Always start the bridge from `packages/bridge/`: it keeps its session and database in `store/` next to it. The first run shows a QR code: scan it in WhatsApp on your phone (Settings > Linked Devices). The session is saved in `packages/bridge/store/`; after about 20 days you may need to scan again. The bridge must stay running for anything other than reading.
 
 On first start the bridge creates an API token in `packages/bridge/store/api_token`; the MCP server reads it from there, so there is nothing to configure.
 
@@ -107,7 +115,8 @@ On macOS and Linux, `.agents/skills/update-bridge/scripts/update-bridge.sh` pull
 ```bash
 go env -w CGO_ENABLED=1
 cd packages/bridge
-go run .
+go build -o whatsapp-bridge.exe .
+./whatsapp-bridge.exe
 ```
 
 The MCP server needs the same setting to build.
@@ -184,3 +193,17 @@ curl -L -o ~/.cache/whisper-cpp/ggml-large-v3-turbo-q5_0.bin \
 - **The client cannot start the MCP server:** build it (step 3) and register the absolute path of the binary.
 
 More on client setup: [MCP documentation](https://modelcontextprotocol.io/quickstart/server#claude-for-desktop-integration-issues).
+
+## Contributing
+
+Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first and run `npm run preflight` before opening a pull request.
+
+## Acknowledgments
+
+This project started from [lharries/whatsapp-mcp](https://github.com/lharries/whatsapp-mcp), created by [Luke Harries](https://github.com/lharries), whose original design made it possible. It is now developed independently by [Leonardo Falco](https://github.com/LeoFalco).
+
+It is built on [whatsmeow](https://github.com/tulir/whatsmeow), and transcribes audio with [whisper.cpp](https://github.com/ggml-org/whisper.cpp).
+
+## License
+
+[MIT](LICENSE).
