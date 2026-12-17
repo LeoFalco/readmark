@@ -1,0 +1,175 @@
+// Package bridgetest has a fake WhatsApp client for tests of the bridge and its callers.
+package bridgetest
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/LeoFalco/hub/internal/sessions"
+	"github.com/google/uuid"
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+	"google.golang.org/protobuf/proto"
+)
+
+// Sent is a message the fake client sent.
+type Sent struct {
+	To  types.JID
+	Msg *waE2E.Message
+}
+
+// Fake implements bridge.WhatsApp without a network.
+type Fake struct {
+	mu        sync.Mutex
+	Device    types.JID
+	Sent      []Sent
+	Peer      []*waE2E.Message
+	Reads     [][]types.MessageID
+	Uploads   [][]byte
+	Presences []types.Presence
+	Contacts  map[types.JID]types.ContactInfo
+	LIDs      map[types.JID]types.JID
+	Groups    map[types.JID]*types.GroupInfo
+	// Media is what Download returns; Vote is what DecryptPollVote returns.
+	Media  []byte
+	Vote   *waE2E.PollVoteMessage
+	NextID int
+	// OnPeer runs after SendPeerMessage, to answer a history request.
+	OnPeer func()
+}
+
+// NewFake returns a client paired as the phone number own.
+func NewFake(own string) *Fake {
+	jid := types.NewJID(own, types.DefaultUserServer)
+	jid.Device = 3
+	return &Fake{Device: jid, Contacts: map[types.JID]types.ContactInfo{}, LIDs: map[types.JID]types.JID{},
+		Groups: map[types.JID]*types.GroupInfo{}}
+}
+
+func (f *Fake) Connect() error { return nil }
+func (f *Fake) Disconnect()    {}
+func (f *Fake) PairPhone(context.Context, string, bool, whatsmeow.PairClientType, string) (string, error) {
+	return "", nil
+}
+func (f *Fake) IsConnected() bool                             { return true }
+func (f *Fake) Logout(context.Context) error                  { return nil }
+func (f *Fake) AddEventHandler(whatsmeow.EventHandler) uint32 { return 0 }
+func (f *Fake) DeviceID() *types.JID                          { j := f.Device; return &j }
+func (f *Fake) OwnLID() types.JID                             { return types.JID{} }
+func (f *Fake) SendPresence(_ context.Context, p types.Presence) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Presences = append(f.Presences, p)
+	return nil
+}
+func (f *Fake) SubscribePresence(context.Context, types.JID) error { return nil }
+func (f *Fake) SendChatPresence(context.Context, types.JID, types.ChatPresence, types.ChatPresenceMedia) error {
+	return nil
+}
+
+func (f *Fake) Counterpart(_ context.Context, jid types.JID) types.JID {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.LIDs[jid.ToNonAD()]
+}
+
+func (f *Fake) ContactInfo(_ context.Context, jid types.JID) (types.ContactInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Contacts[jid], nil
+}
+
+func (f *Fake) BuildPollCreation(name string, options []string, selectable int) *waE2E.Message {
+	return &waE2E.Message{PollCreationMessage: &waE2E.PollCreationMessage{Name: proto.String(name)}}
+}
+func (f *Fake) BuildHistorySyncRequest(info *types.MessageInfo, count int) *waE2E.Message {
+	return &waE2E.Message{Conversation: proto.String(fmt.Sprintf("history %s %s %d", info.Chat, info.ID, count))}
+}
+func (f *Fake) BuildEdit(chat types.JID, id types.MessageID, content *waE2E.Message) *waE2E.Message {
+	return &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{Type: waE2E.ProtocolMessage_MESSAGE_EDIT.Enum(), EditedMessage: content}}
+}
+func (f *Fake) BuildReaction(chat, sender types.JID, id types.MessageID, reaction string) *waE2E.Message {
+	return &waE2E.Message{ReactionMessage: &waE2E.ReactionMessage{Text: proto.String(reaction)}}
+}
+func (f *Fake) BuildRevoke(chat, sender types.JID, id types.MessageID) *waE2E.Message {
+	return &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{Type: waE2E.ProtocolMessage_REVOKE.Enum()}}
+}
+func (f *Fake) DecryptPollVote(context.Context, *events.Message) (*waE2E.PollVoteMessage, error) {
+	return f.Vote, nil
+}
+func (f *Fake) Download(context.Context, whatsmeow.DownloadableMessage) ([]byte, error) {
+	return f.Media, nil
+}
+func (f *Fake) GetGroupInfo(_ context.Context, jid types.JID) (*types.GroupInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if g, ok := f.Groups[jid]; ok {
+		return g, nil
+	}
+	return nil, fmt.Errorf("no group")
+}
+func (f *Fake) IsOnWhatsApp(_ context.Context, phones []string) ([]types.IsOnWhatsAppResponse, error) {
+	var out []types.IsOnWhatsAppResponse
+	for _, p := range phones {
+		out = append(out, types.IsOnWhatsAppResponse{Query: p, IsIn: p == "+5511999990001",
+			JID: types.NewJID(p[1:], types.DefaultUserServer)})
+	}
+	return out, nil
+}
+func (f *Fake) MarkRead(_ context.Context, ids []types.MessageID, _ time.Time, _, _ types.JID, _ ...types.ReceiptType) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Reads = append(f.Reads, ids)
+	return nil
+}
+func (f *Fake) SendMediaRetryReceipt(context.Context, *types.MessageInfo, []byte) error { return nil }
+func (f *Fake) SendPeerMessage(_ context.Context, msg *waE2E.Message) (whatsmeow.SendResponse, error) {
+	f.mu.Lock()
+	f.Peer = append(f.Peer, msg)
+	onPeer := f.OnPeer
+	f.mu.Unlock()
+	if onPeer != nil {
+		go onPeer()
+	}
+	return whatsmeow.SendResponse{}, nil
+}
+func (f *Fake) SendMessage(_ context.Context, to types.JID, msg *waE2E.Message, _ ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Sent = append(f.Sent, Sent{to, msg})
+	f.NextID++
+	return whatsmeow.SendResponse{ID: fmt.Sprintf("SENT%d", f.NextID), Timestamp: time.Now().Truncate(time.Microsecond)}, nil
+}
+func (f *Fake) UpdateGroupParticipants(_ context.Context, _ types.JID, jids []types.JID, _ whatsmeow.ParticipantChange) ([]types.GroupParticipant, error) {
+	var out []types.GroupParticipant
+	for _, j := range jids {
+		out = append(out, types.GroupParticipant{JID: j})
+	}
+	return out, nil
+}
+func (f *Fake) Upload(_ context.Context, data []byte, _ whatsmeow.MediaType) (whatsmeow.UploadResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Uploads = append(f.Uploads, data)
+	return whatsmeow.UploadResponse{URL: "https://mmg.whatsapp.net/up", MediaKey: []byte{1}, FileSHA256: []byte{2},
+		FileEncSHA256: []byte{3}, FileLength: uint64(len(data))}, nil
+}
+
+// SentMessages returns what was sent so far.
+func (f *Fake) SentMessages() []Sent {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]Sent(nil), f.Sent...)
+}
+
+// Clients is a bridge.ClientSource over fixed clients.
+type Clients map[uuid.UUID]sessions.Client
+
+func (c Clients) Client(id uuid.UUID) (sessions.Client, bool) {
+	client, ok := c[id]
+	return client, ok
+}

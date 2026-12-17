@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/LeoFalco/hub/internal/bridge"
+	"github.com/LeoFalco/hub/internal/bridge/bridgetest"
 	"github.com/LeoFalco/hub/internal/db/dbtest"
 	"github.com/LeoFalco/hub/internal/sessions"
 	"github.com/LeoFalco/hub/internal/store"
@@ -45,20 +46,20 @@ type env struct {
 	svc    *bridge.Service
 	tenant uuid.UUID
 	other  uuid.UUID
-	wa     *fakeWA
+	wa     *bridgetest.Fake
 }
 
 func setup(t *testing.T) *env {
 	t.Helper()
 	d := dbtest.Open(t)
 	d.Reset(t)
-	e := &env{ctx: context.Background(), db: d, store: store.New(d.App), wa: newFakeWA(own)}
+	e := &env{ctx: context.Background(), db: d, store: store.New(d.App), wa: bridgetest.NewFake(own)}
 	for _, id := range []*uuid.UUID{&e.tenant, &e.other} {
 		if err := d.Admin.QueryRow(e.ctx, "INSERT INTO tenants DEFAULT VALUES RETURNING id").Scan(id); err != nil {
 			t.Fatal(err)
 		}
 	}
-	e.svc = bridge.New(e.store, clients{e.tenant: e.wa}, slog.New(slog.DiscardHandler))
+	e.svc = bridge.New(e.store, bridgetest.Clients{e.tenant: e.wa}, slog.New(slog.DiscardHandler))
 	return e
 }
 
@@ -84,7 +85,7 @@ func (e *env) message(t *testing.T, chat, id string) store.Message {
 
 func TestIngestMessagesEditsRevokesAndReads(t *testing.T) {
 	e := setup(t)
-	e.wa.contacts[aliceJID] = types.ContactInfo{Found: true, FullName: "Alice Liddell"}
+	e.wa.Contacts[aliceJID] = types.ContactInfo{Found: true, FullName: "Alice Liddell"}
 	now := time.Now().Truncate(time.Second)
 
 	e.emit(incoming("m1", aliceJID, aliceJID, text("hello"), now))
@@ -147,7 +148,7 @@ func TestIngestMessagesEditsRevokesAndReads(t *testing.T) {
 
 func TestIngestContactsGroupsAndHistory(t *testing.T) {
 	e := setup(t)
-	e.wa.groups[groupJID] = &types.GroupInfo{GroupName: types.GroupName{Name: "Family"}}
+	e.wa.Groups[groupJID] = &types.GroupInfo{GroupName: types.GroupName{Name: "Family"}}
 
 	e.emit(&events.Contact{JID: aliceJID, Action: &waSyncAction.ContactAction{FullName: proto.String("Alice L"), FirstName: proto.String("Alice")}})
 	e.emit(&events.PushName{JID: types.NewJID(bob, types.DefaultUserServer), NewPushName: "bobby"})
@@ -207,7 +208,7 @@ func TestSendEditDeleteAndRead(t *testing.T) {
 	if !strings.Contains(out, "SENT1") {
 		t.Fatalf("result %q", out)
 	}
-	s := e.wa.sentMessages()[0]
+	s := e.wa.SentMessages()[0]
 	if s.To != aliceJID || s.Msg.GetExtendedTextMessage().GetContextInfo().GetStanzaID() != "in1" ||
 		s.Msg.GetExtendedTextMessage().GetContextInfo().GetParticipant() != aliceJID.String() {
 		t.Fatalf("sent %+v", s)
@@ -235,8 +236,8 @@ func TestSendEditDeleteAndRead(t *testing.T) {
 	// The owner's message counts as reading what came before it; a newer one is unread.
 	e.emit(incoming("in2", aliceJID, aliceJID, text("thanks"), time.Now().Add(time.Minute)))
 	got, err := e.svc.MarkRead(e.ctx, e.tenant, aliceJID.String())
-	if err != nil || got != "1 message(s) marked as read" || len(e.wa.reads) != 1 || e.wa.reads[0][0] != "in2" {
-		t.Fatalf("MarkRead = %q, %v (reads %v)", got, err, e.wa.reads)
+	if err != nil || got != "1 message(s) marked as read" || len(e.wa.Reads) != 1 || e.wa.Reads[0][0] != "in2" {
+		t.Fatalf("MarkRead = %q, %v (reads %v)", got, err, e.wa.Reads)
 	}
 
 	if _, err := e.svc.React(e.ctx, e.tenant, aliceJID.String(), "in2", "👍"); err != nil {
@@ -257,9 +258,9 @@ func TestFilesMediaHistoryPollsAndNumbers(t *testing.T) {
 	if _, err := e.svc.SendFile(ctx, e.tenant, bridge.FileRequest{Recipient: alice, Filename: "photo.PNG", Data: []byte("png"), Caption: "c"}); err != nil {
 		t.Fatal(err)
 	}
-	img := e.wa.sentMessages()[0].Msg.GetImageMessage()
-	if img == nil || img.GetMimetype() != "image/png" || img.GetCaption() != "c" || string(e.wa.uploads[0]) != "png" {
-		t.Fatalf("sent file %+v", e.wa.sentMessages()[0].Msg)
+	img := e.wa.SentMessages()[0].Msg.GetImageMessage()
+	if img == nil || img.GetMimetype() != "image/png" || img.GetCaption() != "c" || string(e.wa.Uploads[0]) != "png" {
+		t.Fatalf("sent file %+v", e.wa.SentMessages()[0].Msg)
 	}
 	if _, err := e.svc.SendFile(ctx, e.tenant, bridge.FileRequest{Recipient: alice, Filename: "voice.ogg", Data: []byte("not ogg")}); err == nil {
 		t.Fatal("sent a voice note that is not Ogg Opus")
@@ -267,12 +268,12 @@ func TestFilesMediaHistoryPollsAndNumbers(t *testing.T) {
 	if _, err := e.svc.SendFile(ctx, e.tenant, bridge.FileRequest{Recipient: alice, Filename: "report.pdf", Data: []byte("%PDF")}); err != nil {
 		t.Fatal(err)
 	}
-	if doc := e.wa.sentMessages()[1].Msg.GetDocumentMessage(); doc.GetFileName() != "report.pdf" || doc.GetMimetype() != "application/pdf" {
+	if doc := e.wa.SentMessages()[1].Msg.GetDocumentMessage(); doc.GetFileName() != "report.pdf" || doc.GetMimetype() != "application/pdf" {
 		t.Fatalf("document %+v", doc)
 	}
 
 	// The stored media is downloaded on demand.
-	e.wa.media = []byte("jpeg bytes")
+	e.wa.Media = []byte("jpeg bytes")
 	e.emit(incoming("img", aliceJID, aliceJID, &waE2E.Message{ImageMessage: &waE2E.ImageMessage{URL: proto.String("https://mmg.whatsapp.net/v/x.enc"),
 		MediaKey: []byte{1}, FileSHA256: []byte{2}, FileEncSHA256: []byte{3}, FileLength: proto.Uint64(10)}}, time.Now()))
 	media, err := e.svc.DownloadMedia(ctx, e.tenant, aliceJID.String(), "img")
@@ -284,7 +285,7 @@ func TestFilesMediaHistoryPollsAndNumbers(t *testing.T) {
 	}
 
 	// A history request waits for the phone's on-demand answer.
-	e.wa.onPeer = func() {
+	e.wa.OnPeer = func() {
 		e.emit(&events.HistorySync{Data: &waHistorySync.HistorySync{
 			SyncType: waHistorySync.HistorySync_ON_DEMAND.Enum(),
 			Conversations: []*waHistorySync.Conversation{{ID: proto.String(aliceJID.String()), Messages: []*waHistorySync.HistorySyncMsg{{
@@ -299,14 +300,14 @@ func TestFilesMediaHistoryPollsAndNumbers(t *testing.T) {
 	}
 
 	// A poll sent through the hub decodes the votes.
-	e.wa.groups[groupJID] = &types.GroupInfo{GroupName: types.GroupName{Name: "Family"}, Participants: []types.GroupParticipant{
+	e.wa.Groups[groupJID] = &types.GroupInfo{GroupName: types.GroupName{Name: "Family"}, Participants: []types.GroupParticipant{
 		{JID: aliceJID}, {JID: types.NewJID(bob, types.DefaultUserServer)}}}
 	out, err := e.svc.SendPoll(ctx, e.tenant, group, "Pizza?", []string{"yes", "no"}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	pollID := strings.TrimSuffix(strings.TrimPrefix(out, "poll sent (id "), ")")
-	e.wa.vote = &waE2E.PollVoteMessage{SelectedOptions: [][]byte{whatsmeow.HashPollOptions([]string{"no"})[0]}}
+	e.wa.Vote = &waE2E.PollVoteMessage{SelectedOptions: [][]byte{whatsmeow.HashPollOptions([]string{"no"})[0]}}
 	e.emit(incoming("v1", aliceJID, groupJID, &waE2E.Message{PollUpdateMessage: &waE2E.PollUpdateMessage{
 		PollCreationMessageKey: &waCommon.MessageKey{ID: proto.String(pollID)}}}, time.Now()))
 	votes, err := e.svc.PollVotes(ctx, e.tenant, group, "")
