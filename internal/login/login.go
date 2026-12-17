@@ -137,7 +137,15 @@ func LoginURL(returnTo string) string {
 
 // safeReturn keeps only local paths, so the return parameter cannot send the user to another site.
 func safeReturn(p string) string {
-	if p == "" || !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.ContainsAny(p, "\\\r\n") {
+	// Browsers drop tabs and newlines inside URLs and read a backslash as a slash, so "/\t/evil"
+	// would become "//evil": refuse every control character and backslash outright.
+	if p == "" || !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") ||
+		strings.ContainsFunc(p, func(r rune) bool { return r < 0x20 || r == 0x7f || r == '\\' }) {
+		return "/"
+	}
+	u, err := url.Parse(p)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil || !strings.HasPrefix(u.Path, "/") ||
+		strings.HasPrefix(u.Path, "//") {
 		return "/"
 	}
 	return p
@@ -287,20 +295,23 @@ func (s *Service) findOrCreate(ctx context.Context, provider string, id Identity
 			return User{}, err
 		}
 
-		if s.maxTenants > 0 {
-			var n int
-			if err := s.pool.QueryRow(ctx, "SELECT count(DISTINCT tenant_id) FROM identities").Scan(&n); err != nil {
-				return User{}, err
-			}
-			if n >= s.maxTenants {
-				return User{}, ErrTenantLimit
-			}
-		}
-
 		u.ID, u.TenantID, u.Email = uuid.New(), uuid.New(), id.Email
 		// WithTenant sets app.tenant_id to the new tenant, so the inserts pass row level security
 		// if tenants or users have it.
 		err = db.WithTenant(ctx, s.pool, u.TenantID, func(tx pgx.Tx) error {
+			if s.maxTenants > 0 {
+				// The lock serializes first logins, so two cannot both take the last account.
+				if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext('hub_login_accounts'))"); err != nil {
+					return err
+				}
+				var n int
+				if err := tx.QueryRow(ctx, "SELECT count(DISTINCT tenant_id) FROM identities").Scan(&n); err != nil {
+					return err
+				}
+				if n >= s.maxTenants {
+					return ErrTenantLimit
+				}
+			}
 			if _, err := tx.Exec(ctx, "INSERT INTO tenants (id) VALUES ($1)", u.TenantID); err != nil {
 				return err
 			}

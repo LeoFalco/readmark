@@ -109,7 +109,8 @@ func TestReturnMustBeLocal(t *testing.T) {
 	e := newEnv(t, 0)
 	e.fake.SetUser(login.Identity{ProviderUserID: "1"})
 	c := logintest.NoRedirectClient(t)
-	for _, ret := range []string{"https://evil.example/", "//evil.example/", "/\\evil.example"} {
+	for _, ret := range []string{"https://evil.example/", "//evil.example/", "/\\evil.example",
+		"/\t/evil.example", "/\n/evil.example", "/\r/evil.example", "/%09/x\t"} {
 		if got := logintest.Login(t, c, e.srv.URL, "/login/fake?return="+url.QueryEscape(ret)); got != "/" {
 			t.Fatalf("return %q redirected to %q", ret, got)
 		}
