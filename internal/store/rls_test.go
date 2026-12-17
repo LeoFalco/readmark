@@ -224,3 +224,55 @@ func TestUsersRowLevelSecurity(t *testing.T) {
 		t.Errorf("without tenant or login subject: %d users visible", n)
 	}
 }
+
+// TestPollsRowLevelSecurity proves tenant A neither reads nor writes tenant B's polls and votes.
+func TestPollsRowLevelSecurity(t *testing.T) {
+	d := dbtest.Open(t)
+	d.Reset(t)
+	ctx := context.Background()
+	s := store.New(d.App)
+	a, b := newTenant(t, d), newTenant(t, d)
+	now := time.Now().UTC()
+	const chat = "120363000000000001@g.us"
+	if err := s.StorePoll(ctx, b, store.Poll{ID: "pb", ChatJID: chat, Question: "B's poll", Options: []string{"x", "y"}, CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StorePollVote(ctx, b, store.PollVote{PollID: "pb", Voter: "1", Options: []string{"x"}, VotedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.GetPoll(ctx, a, "pb", chat); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("A reads B's poll: %v", err)
+	}
+	if votes, err := s.PollVotes(ctx, a, "pb"); err != nil || len(votes) != 0 {
+		t.Errorf("A reads B's votes: %v %v", votes, err)
+	}
+	err := db.WithTenant(ctx, d.App, a, func(tx pgx.Tx) error {
+		for _, table := range []string{"polls", "poll_votes"} {
+			var n int
+			if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&n); err != nil {
+				return err
+			}
+			if n != 0 {
+				t.Errorf("A sees %d rows of %s", n, table)
+			}
+		}
+		tag, err := tx.Exec(ctx, "UPDATE poll_votes SET options = NULL")
+		if err == nil && tag.RowsAffected() != 0 {
+			t.Errorf("A updated %d of B's votes", tag.RowsAffected())
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = db.WithTenant(ctx, d.App, a, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, "INSERT INTO poll_votes (tenant_id, poll_id, voter, voted_at) VALUES ($1, 'pb', '2', now())", b)
+		return err
+	})
+	requireRLSViolation(t, "insert vote of B", err)
+	// B still sees its own.
+	if votes, err := s.PollVotes(ctx, b, "pb"); err != nil || len(votes) != 1 {
+		t.Errorf("B's votes: %v %v", votes, err)
+	}
+}

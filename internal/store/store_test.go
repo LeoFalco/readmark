@@ -219,3 +219,60 @@ func TestDeleteOlderThanAcrossTenants(t *testing.T) {
 		t.Fatalf("left %v", left)
 	}
 }
+
+func TestDeleteOlderThanAlsoDropsOldPollsAndEmptyChats(t *testing.T) {
+	d := dbtest.Open(t)
+	d.Reset(t)
+	ctx := context.Background()
+	s := store.New(d.App)
+	a := newTenant(t, d)
+	now := time.Now().UTC()
+	cutoff := now.Add(-7 * 24 * time.Hour)
+	const oldChat, liveChat, quietChat = "1@s.whatsapp.net", "2@s.whatsapp.net", "3@s.whatsapp.net"
+
+	mustStore(t, s, a,
+		store.Message{ID: "old", ChatJID: oldChat, Content: "x", Timestamp: cutoff.Add(-time.Hour)},
+		store.Message{ID: "live", ChatJID: liveChat, Content: "x", Timestamp: now},
+	)
+	// A chat with a recent activity time but no stored message (e.g. a group name) stays.
+	if err := s.StoreChat(ctx, a, store.Chat{JID: quietChat, Name: "Quiet", LastMessageTime: now}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []store.Poll{
+		{ID: "p-old", ChatJID: liveChat, Question: "q", Options: []string{"a", "b"}, CreatedAt: cutoff.Add(-time.Hour)},
+		{ID: "p-new", ChatJID: liveChat, Question: "q", Options: []string{"a", "b"}, CreatedAt: now},
+	} {
+		if err := s.StorePoll(ctx, a, p); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.StorePollVote(ctx, a, store.PollVote{PollID: p.ID, Voter: "9", Options: []string{"a"}, VotedAt: p.CreatedAt}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := s.DeleteOlderThan(ctx, cutoff); err != nil {
+		t.Fatal(err)
+	}
+	list := func(q string) []string {
+		rows, err := d.Admin.Query(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for rows.Next() {
+			var v string
+			rows.Scan(&v)
+			out = append(out, v)
+		}
+		return out
+	}
+	if got := list("SELECT jid FROM chats ORDER BY jid"); !equal(got, []string{liveChat, quietChat}) {
+		t.Errorf("chats left %v", got)
+	}
+	if got := list("SELECT id FROM polls"); !equal(got, []string{"p-new"}) {
+		t.Errorf("polls left %v", got)
+	}
+	if got := list("SELECT poll_id FROM poll_votes"); !equal(got, []string{"p-new"}) {
+		t.Errorf("votes left %v", got)
+	}
+}
