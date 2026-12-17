@@ -3,11 +3,16 @@ package mcp_test
 import (
 	"encoding/base64"
 	"encoding/json"
+	"log/slog"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/LeoFalco/hub/internal/bridge"
+	hubmcp "github.com/LeoFalco/hub/internal/mcp"
 	"github.com/LeoFalco/hub/internal/store"
+	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -172,5 +177,64 @@ func TestWaitForMessagesWaitsForANewOne(t *testing.T) {
 	raw, _ = json.Marshal(res.StructuredContent)
 	if !strings.Contains(string(raw), `"timed_out":true`) || !strings.Contains(string(raw), `"messages":[]`) {
 		t.Fatalf("second wait %s", raw)
+	}
+}
+
+func TestWaitForMessagesIsCappedPerTenant(t *testing.T) {
+	e := setup(t)
+	type out struct {
+		res *mcp.CallToolResult
+		err error
+	}
+	done := make(chan out, 2)
+	for range 2 {
+		cs := e.connect(t, "a-read")
+		go func() {
+			res, err := cs.CallTool(e.ctx, &mcp.CallToolParams{Name: "wait_for_messages", Arguments: map[string]any{"timeout_seconds": 30}})
+			done <- out{res, err}
+		}()
+	}
+	// Both waits are running once a third one is refused.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		res := call(t, e, e.connect(t, "a-read"), "wait_for_messages", map[string]any{"timeout_seconds": 0})
+		if res.IsError && strings.Contains(strings.Join(texts(res), ""), "at most 2") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("third wait was not refused: %v", texts(res))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// Another tenant is not affected.
+	if res := call(t, e, e.connect(t, "b-read"), "wait_for_messages", map[string]any{"timeout_seconds": 0}); res.IsError {
+		t.Fatalf("tenant B refused: %v", texts(res))
+	}
+	if err := e.store.StoreMessage(e.ctx, e.a, store.Message{ID: "wake", ChatJID: alice, Sender: "5511999990001", Content: "hi", Timestamp: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		o := <-done
+		if o.err != nil || o.res.IsError {
+			t.Fatalf("wait: %v %v", o.err, o.res)
+		}
+	}
+	// The slots are free again.
+	if res := call(t, e, e.connect(t, "a-read"), "wait_for_messages", map[string]any{"timeout_seconds": 0}); res.IsError {
+		t.Fatalf("wait after release: %v", texts(res))
+	}
+}
+
+func TestWaitForMessagesTimeoutIsCapped(t *testing.T) {
+	e := setup(t)
+	log := slog.New(slog.DiscardHandler)
+	h := hubmcp.NewHandler(hubmcp.Deps{Store: e.store, Bridge: bridge.New(e.store, e.clients, log), Log: log,
+		PollInterval: 10 * time.Millisecond, MaxWait: 200 * time.Millisecond})
+	e.srv = httptest.NewServer(auth.RequireBearerToken(e.verify, nil)(h))
+	t.Cleanup(e.srv.Close)
+	start := time.Now()
+	res := call(t, e, e.connect(t, "a-read"), "wait_for_messages", map[string]any{"timeout_seconds": 3600})
+	if res.IsError || time.Since(start) > 5*time.Second {
+		t.Fatalf("capped wait: %v after %s", texts(res), time.Since(start))
 	}
 }

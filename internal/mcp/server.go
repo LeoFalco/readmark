@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/LeoFalco/hub/internal/bridge"
@@ -42,6 +43,10 @@ type Deps struct {
 	Log *slog.Logger
 	// PollInterval is how often wait_for_messages checks the store. Default 1s.
 	PollInterval time.Duration
+	// MaxWait caps the timeout of one wait_for_messages call. Default 60s.
+	MaxWait time.Duration
+	// MaxWaitsPerTenant caps the wait_for_messages calls running at once per tenant. Default 2.
+	MaxWaitsPerTenant int
 }
 
 // ErrNoTenant is returned for a call whose access token names no valid tenant.
@@ -201,8 +206,14 @@ func NewServer(deps Deps) *mcp.Server {
 	if deps.PollInterval <= 0 {
 		deps.PollInterval = time.Second
 	}
+	if deps.MaxWait <= 0 {
+		deps.MaxWait = time.Minute
+	}
+	if deps.MaxWaitsPerTenant <= 0 {
+		deps.MaxWaitsPerTenant = 2
+	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "whatsapp", Version: "1.0.0"}, &mcp.ServerOptions{Instructions: instructions})
-	t := &tools{Deps: deps}
+	t := &tools{Deps: deps, waits: map[uuid.UUID]int{}}
 	t.addReadTools(s)
 	t.addActionTools(s)
 	return s
@@ -211,4 +222,24 @@ func NewServer(deps Deps) *mcp.Server {
 // tools holds the dependencies of the tool functions.
 type tools struct {
 	Deps
+
+	mu    sync.Mutex
+	waits map[uuid.UUID]int // running wait_for_messages calls per tenant
+}
+
+// startWait counts a wait_for_messages call of tenant, unless MaxWaitsPerTenant already run.
+func (t *tools) startWait(tenant uuid.UUID) (release func(), ok bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.waits[tenant] >= t.MaxWaitsPerTenant {
+		return nil, false
+	}
+	t.waits[tenant]++
+	return func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if t.waits[tenant]--; t.waits[tenant] <= 0 {
+			delete(t.waits, tenant)
+		}
+	}, true
 }

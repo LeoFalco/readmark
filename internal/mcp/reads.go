@@ -550,7 +550,14 @@ func (t *tools) waitForMessages(c call, a WaitForMessagesArgs) (any, error) {
 	if len(a.ChatJIDs) > 0 {
 		chats = n.expandJIDs(a.ChatJIDs)
 	}
-	timeout := min(time.Duration(a.TimeoutSeconds*float64(time.Second)), 10*time.Minute)
+	release, ok := t.startWait(c.tenant)
+	if !ok {
+		return nil, fmt.Errorf("at most %d wait_for_messages calls may run at once for this account; wait for one to return",
+			t.MaxWaitsPerTenant)
+	}
+	defer release()
+	// Each check is its own short transaction: no database connection is held while sleeping.
+	timeout := min(time.Duration(a.TimeoutSeconds*float64(time.Second)), t.MaxWait)
 	deadline := time.Now().Add(timeout)
 	for {
 		found, err := t.Store.NewIncoming(c.ctx, c.tenant, cur.seq, cur.since, chats)
