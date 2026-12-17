@@ -1,5 +1,7 @@
+//go:build upstream
+
 // Voice messages: sending any audio file as a WhatsApp voice note, and transcribing received ones locally.
-package main
+package mcp
 
 import (
 	"errors"
@@ -10,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"whatsapp-mcp/bridgeapi"
+	"github.com/LeoFalco/hub/internal/bridgeapi"
 )
 
 var (

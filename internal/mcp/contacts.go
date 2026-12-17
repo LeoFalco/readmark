@@ -1,5 +1,7 @@
+//go:build upstream
+
 // Contacts and names: the chats table and the address book that the WhatsApp session syncs.
-package main
+package mcp
 
 import (
 	"database/sql"

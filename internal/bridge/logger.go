@@ -1,35 +1,49 @@
-package main
+// Package bridge holds the WhatsApp actions of a tenant's session. Most of it is still the upstream
+// single-account code behind the "upstream" build tag while it is ported.
+package bridge
 
 import (
+	"context"
 	"fmt"
-	"log"
-	"os"
+	"log/slog"
 
 	waLog "go.mau.fi/whatsmeow/util/log"
 )
 
-// appLog is the log for the bridge code outside main. It starts with stdout only (for tests), and
-// main replaces it with the logger that also writes to logs/bridge.log.
-var appLog waLog.Logger = dateLogger{module: "Bridge", out: log.New(os.Stdout, "", log.LstdFlags)}
+// appLog is the log for the bridge code. It is replaced by the caller with NewLogger.
+var appLog waLog.Logger = NewLogger(slog.Default(), "Bridge")
 
-// dateLogger implements waLog.Logger with the full date in each line (waLog.Stdout shows only the time).
-type dateLogger struct {
+// SetLogger replaces the bridge's own log.
+func SetLogger(l waLog.Logger) { appLog = l }
+
+// slogLogger implements waLog.Logger on top of log/slog, so whatsmeow logs as JSON with the rest of
+// the service. Debug output is dropped: whatsmeow's debug lines include message details and JIDs.
+type slogLogger struct {
 	module string
-	out    *log.Logger
+	log    *slog.Logger
 }
 
-func (l dateLogger) logf(level, msg string, args ...any) {
-	l.out.Printf("[%s %s] %s", l.module, level, fmt.Sprintf(msg, args...))
+// NewLogger returns a waLog.Logger that writes to l with the given module name.
+func NewLogger(l *slog.Logger, module string) waLog.Logger {
+	return slogLogger{module: module, log: l}
 }
 
-func (l dateLogger) Warnf(msg string, args ...any) { l.logf("WARN", msg, args...) }
+func (l slogLogger) logf(level slog.Level, msg string, args ...any) {
+	ctx := context.Background()
+	if !l.log.Enabled(ctx, level) {
+		return
+	}
+	l.log.Log(ctx, level, fmt.Sprintf(msg, args...), "module", l.module)
+}
 
-func (l dateLogger) Errorf(msg string, args ...any) { l.logf("ERROR", msg, args...) }
+func (l slogLogger) Warnf(msg string, args ...any) { l.logf(slog.LevelWarn, msg, args...) }
 
-func (l dateLogger) Infof(msg string, args ...any) { l.logf("INFO", msg, args...) }
+func (l slogLogger) Errorf(msg string, args ...any) { l.logf(slog.LevelError, msg, args...) }
 
-func (l dateLogger) Debugf(msg string, args ...any) {} // whatsmeow debug output would flood the log file
+func (l slogLogger) Infof(msg string, args ...any) { l.logf(slog.LevelInfo, msg, args...) }
 
-func (l dateLogger) Sub(module string) waLog.Logger {
-	return dateLogger{module: l.module + "/" + module, out: l.out}
+func (l slogLogger) Debugf(msg string, args ...any) {}
+
+func (l slogLogger) Sub(module string) waLog.Logger {
+	return slogLogger{module: l.module + "/" + module, log: l.log}
 }

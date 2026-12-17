@@ -1,5 +1,7 @@
+//go:build upstream
+
 // MCP tools: arguments, defaults and results, in the shape the Python server (FastMCP) used to send.
-package main
+package mcp
 
 import (
 	"bytes"
@@ -9,7 +11,7 @@ import (
 	"reflect"
 	"strings"
 
-	"whatsapp-mcp/bridgeapi"
+	"github.com/LeoFalco/hub/internal/bridgeapi"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"

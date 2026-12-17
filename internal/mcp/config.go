@@ -1,12 +1,14 @@
+//go:build upstream
+
 // Server paths and options: where the bridge database and token live, and read-only mode.
-package main
+package mcp
 
 import (
 	"fmt"
 	"os"
 	"path/filepath"
 
-	"whatsapp-mcp/bridgeapi"
+	"github.com/LeoFalco/hub/internal/bridgeapi"
 )
 
 var (

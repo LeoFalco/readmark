@@ -1,5 +1,7 @@
+//go:build upstream
+
 // Claude Code channel: pushes new incoming messages of the watched chats to the session as channel events.
-package main
+package mcp
 
 import (
 	"context"

@@ -1,5 +1,7 @@
+//go:build upstream
+
 // HTTP calls to the bridge: everything that needs WhatsApp connected.
-package main
+package mcp
 
 import (
 	"bytes"
@@ -13,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"whatsapp-mcp/bridgeapi"
+	"github.com/LeoFalco/hub/internal/bridgeapi"
 )
 
 // Longer than the bridge's deadline, so the bridge always answers before this gives up.

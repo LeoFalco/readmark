@@ -1,4 +1,6 @@
-package main
+//go:build upstream
+
+package bridge
 
 import (
 	"time"

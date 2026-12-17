@@ -1,4 +1,6 @@
-package main
+//go:build upstream
+
+package mcp
 
 import (
 	"context"

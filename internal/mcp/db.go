@@ -1,5 +1,7 @@
+//go:build upstream
+
 // Read-only queries on the bridge's SQLite files, which the bridge keeps writing to.
-package main
+package mcp
 
 import (
 	"database/sql"

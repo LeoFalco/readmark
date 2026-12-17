@@ -1,4 +1,6 @@
-package main
+//go:build upstream
+
+package bridge
 
 import (
 	"context"
@@ -6,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"whatsapp-mcp/bridgeapi"
+	"github.com/LeoFalco/hub/internal/bridgeapi"
 
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"

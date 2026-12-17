@@ -1,4 +1,6 @@
-package main
+//go:build upstream
+
+package bridge
 
 import (
 	"database/sql"
@@ -9,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"whatsapp-mcp/bridgeapi"
+	"github.com/LeoFalco/hub/internal/bridgeapi"
 
 	_ "github.com/mattn/go-sqlite3"
 	"go.mau.fi/whatsmeow/types"

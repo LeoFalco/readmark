@@ -1,5 +1,6 @@
-// Structures returned by the SQLite reads. Field order is the JSON key order clients see.
-package main
+// Structures returned by the store reads. Field order is the JSON key order clients see.
+
+package mcp
 
 import "time"
 

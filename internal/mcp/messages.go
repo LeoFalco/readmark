@@ -1,5 +1,7 @@
+//go:build upstream
+
 // Message and chat reads from the bridge SQLite database, which work with the bridge stopped.
-package main
+package mcp
 
 import (
 	"context"

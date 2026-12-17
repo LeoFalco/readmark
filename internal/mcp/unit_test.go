@@ -1,4 +1,6 @@
-package main
+//go:build upstream
+
+package mcp
 
 import (
 	"bytes"
@@ -15,7 +17,8 @@ import (
 	"sync"
 	"testing"
 	"time"
-	"whatsapp-mcp/bridgeapi"
+
+	"github.com/LeoFalco/hub/internal/bridgeapi"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
