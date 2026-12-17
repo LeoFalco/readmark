@@ -123,14 +123,23 @@ func (s *Server) RevokeAPIToken(ctx context.Context, tenantID, id uuid.UUID) err
 	return nil
 }
 
-// Cleanup deletes expired authorization codes and token pairs whose refresh token expired, and
-// web sessions past their expiry. Run it periodically.
+// UnusedClientTTL is how long a registered client without any code or token is kept.
+const UnusedClientTTL = 24 * time.Hour
+
+// Cleanup deletes expired authorization codes, token pairs whose refresh token expired, web
+// sessions past their expiry, and clients registered more than UnusedClientTTL ago that have no
+// code or token left (registrations nobody completed, or whose grants all expired). Run it
+// periodically.
 func (s *Server) Cleanup(ctx context.Context) error {
 	now := s.now()
 	for _, q := range []string{
 		"DELETE FROM oauth_codes WHERE expires_at < $1::timestamptz - interval '1 day'",
 		"DELETE FROM oauth_tokens WHERE refresh_expires_at < $1",
 		"DELETE FROM web_sessions WHERE expires_at < $1",
+		`DELETE FROM oauth_clients c WHERE c.created_at < $1::timestamptz - interval '` +
+			fmt.Sprintf("%d seconds", int(UnusedClientTTL.Seconds())) + `'
+			AND NOT EXISTS (SELECT 1 FROM oauth_codes WHERE client_id = c.client_id)
+			AND NOT EXISTS (SELECT 1 FROM oauth_tokens WHERE client_id = c.client_id)`,
 	} {
 		if _, err := s.pool.Exec(ctx, q, now); err != nil {
 			return fmt.Errorf("oauth: cleanup: %w", err)

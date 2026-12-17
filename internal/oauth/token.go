@@ -64,7 +64,7 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 	switch r.PostForm.Get("grant_type") {
 	case "authorization_code":
 		resp, err = s.exchangeCode(r.Context(), clientID, r.PostForm.Get("code"),
-			r.PostForm.Get("redirect_uri"), r.PostForm.Get("code_verifier"))
+			r.PostForm.Get("redirect_uri"), r.PostForm.Get("code_verifier"), r.PostForm.Get("resource"))
 	case "refresh_token":
 		resp, err = s.refresh(r.Context(), clientID, r.PostForm.Get("refresh_token"), r.PostForm.Get("scope"))
 	default:
@@ -115,7 +115,7 @@ func (s *Server) inTx(ctx context.Context, fn func(pgx.Tx) error) error {
 	return ferr
 }
 
-func (s *Server) exchangeCode(ctx context.Context, clientID, code, redirectURI, verifier string) (*tokenResponse, error) {
+func (s *Server) exchangeCode(ctx context.Context, clientID, code, redirectURI, verifier, resource string) (*tokenResponse, error) {
 	if code == "" || verifier == "" || redirectURI == "" {
 		return nil, &grantError{"invalid_request", "code, redirect_uri and code_verifier are required"}
 	}
@@ -128,11 +128,12 @@ func (s *Server) exchangeCode(ctx context.Context, clientID, code, redirectURI, 
 			expires   time.Time
 			used      bool
 			family    *uuid.UUID
+			codeRes   *string
 		)
 		err := tx.QueryRow(ctx, `SELECT client_id, tenant_id, user_id, redirect_uri, code_challenge, scopes,
-				expires_at, used, family_id
+				expires_at, used, family_id, resource
 			FROM oauth_codes WHERE hash = $1 FOR UPDATE`, hashToken(code)).
-			Scan(&c.clientID, &c.tenantID, &c.userID, &codeURI, &challenge, &c.scopes, &expires, &used, &family)
+			Scan(&c.clientID, &c.tenantID, &c.userID, &codeURI, &challenge, &c.scopes, &expires, &used, &family, &codeRes)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errInvalidGrant("unknown authorization code")
 		}
@@ -160,6 +161,10 @@ func (s *Server) exchangeCode(ctx context.Context, clientID, code, redirectURI, 
 		}
 		if codeURI != redirectURI {
 			return errInvalidGrant("redirect_uri does not match")
+		}
+		// RFC 8707: a token request naming a resource must name the one the code was issued for.
+		if codeRes != nil && resource != "" && *codeRes != resource {
+			return &grantError{"invalid_target", "resource does not match the authorization request"}
 		}
 		if !codeVerifierRE.MatchString(verifier) || !verifyPKCE(verifier, challenge) {
 			return errInvalidGrant("code_verifier does not match")

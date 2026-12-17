@@ -517,3 +517,73 @@ func TestAuthorizeValidation(t *testing.T) {
 		t.Fatalf("deny: %s", loc)
 	}
 }
+
+func TestCleanupDeletesUnusedClients(t *testing.T) {
+	e := newEnv(t)
+	d := dbtest.Open(t)
+	ctx := context.Background()
+	_, unused := e.register(redirectURI)
+	_, used := e.register(redirectURI)
+	e.client = used["client_id"].(string)
+	verifier := strings.Repeat("v", 43)
+	if status, _ := e.exchange(e.code(verifier, false), verifier); status != http.StatusOK {
+		t.Fatalf("exchange: %d", status)
+	}
+	if _, err := d.Admin.Exec(ctx, "UPDATE oauth_clients SET created_at = now() - interval '2 days'"); err != nil {
+		t.Fatal(err)
+	}
+	_, fresh := e.register(redirectURI)
+	if err := e.as.Cleanup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	exists := func(id any) bool {
+		var ok bool
+		d.Admin.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM oauth_clients WHERE client_id = $1)", id).Scan(&ok)
+		return ok
+	}
+	if exists(unused["client_id"]) || !exists(used["client_id"]) || !exists(fresh["client_id"]) {
+		t.Fatalf("after cleanup: unused %t, used %t, fresh %t",
+			exists(unused["client_id"]), exists(used["client_id"]), exists(fresh["client_id"]))
+	}
+}
+
+func TestCodeExchangeChecksTheResource(t *testing.T) {
+	e := newEnv(t)
+	d := dbtest.Open(t)
+	_, reg := e.register(redirectURI)
+	e.client = reg["client_id"].(string)
+	verifier := strings.Repeat("w", 43)
+	code := e.code(verifier, false)
+	// Only the service's own resource passes /authorize; pretend the code named another one.
+	if _, err := d.Admin.Exec(context.Background(), "UPDATE oauth_codes SET resource = 'https://other.example/mcp'"); err != nil {
+		t.Fatal(err)
+	}
+	if status, tk := e.exchange(code, verifier); status != http.StatusBadRequest || tk.Error != "invalid_target" {
+		t.Fatalf("exchange with another resource: %d %+v", status, tk)
+	}
+}
+
+func TestRegisterRateLimitHook(t *testing.T) {
+	d := dbtest.Open(t)
+	d.Reset(t)
+	sessions, err := login.New(login.Config{Pool: d.App, BaseURL: "http://hub.test", SessionKey: bytes.Repeat([]byte{7}, 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	as, err := oauth.New(oauth.Config{Pool: d.App, BaseURL: "http://hub.test", Sessions: sessions,
+		AllowRegister: func(*http.Request) bool { n++; return n <= 1 }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	as.Register(mux)
+	body := `{"client_name":"x","redirect_uris":["` + redirectURI + `"]}`
+	for i, want := range []int{http.StatusCreated, http.StatusTooManyRequests} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/register", strings.NewReader(body)))
+		if rec.Code != want {
+			t.Fatalf("registration %d: %d %s", i+1, rec.Code, rec.Body)
+		}
+	}
+}
