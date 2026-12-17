@@ -1,0 +1,19 @@
+# Only what the Go build needs goes into the context.
+.git
+.github
+.claude
+.gitattributes
+.gitignore
+**/.env
+**/.env.*
+*.env
+bin/
+docs/
+deploy/
+scripts/
+Dockerfile
+.dockerignore
+compose*.yaml
+*.md
+**/*_test.go
+**/testdata/

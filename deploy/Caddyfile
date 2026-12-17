@@ -1,0 +1,23 @@
+# HUB_DOMAIN comes from .env through compose (for example hub.example.com, or
+# 203-0-113-10.sslip.io when there is no domain yet). Caddy obtains and renews the certificate.
+{$HUB_DOMAIN} {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# No encode directive: compressing would buffer the SSE status stream and MCP responses.
+	reverse_proxy hub:8080 {
+		# Flush every write right away: SSE (panel status) and Streamable HTTP (/mcp).
+		flush_interval -1
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

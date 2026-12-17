@@ -1,0 +1,50 @@
+# Local development: hub built from the Dockerfile plus Postgres 17.
+#
+#   docker compose -f compose.dev.yaml up -d --build
+#   curl http://localhost:8080/healthz
+#   docker compose -f compose.dev.yaml down -v
+#
+# The app connects as the non-superuser role hub_app created by deploy/dev-init.sql, so row level
+# security is enforced exactly as in production and HUB_ALLOW_RLS_BYPASS is not needed.
+# OAuth login needs real client IDs: export HUB_GITHUB_CLIENT_ID etc. before `up`.
+name: hub-dev
+
+x-db-url: &db_url postgres://hub_app:hub_app@db:5432/hub?sslmode=disable
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./deploy/dev-init.sql:/docker-entrypoint-initdb.d/10-hub.sql:ro
+    healthcheck:
+      # Query over TCP as hub_app: pg_isready already answers while the init script runs.
+      test: ["CMD-SHELL", "psql -h 127.0.0.1 -U hub_app -d hub -tAc 'SELECT 1'"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  hub:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      HUB_ADDR: ":8080"
+      HUB_DATABASE_URL: *db_url
+      HUB_BASE_URL: http://localhost:${HUB_DEV_PORT:-8080}
+      # Development-only key; production keys live in deploy/.env on the VM.
+      HUB_SESSION_KEY: ${HUB_SESSION_KEY:-0000000000000000000000000000000000000000000000000000000000000000}
+      HUB_GITHUB_CLIENT_ID: ${HUB_GITHUB_CLIENT_ID:-}
+      HUB_GITHUB_CLIENT_SECRET: ${HUB_GITHUB_CLIENT_SECRET:-}
+      HUB_GOOGLE_CLIENT_ID: ${HUB_GOOGLE_CLIENT_ID:-}
+      HUB_GOOGLE_CLIENT_SECRET: ${HUB_GOOGLE_CLIENT_SECRET:-}
+      HUB_MAX_TENANTS: "20"
+      HUB_RETENTION: 168h
+    ports:
+      - "127.0.0.1:${HUB_DEV_PORT:-8080}:8080"
+
+volumes:
+  db-data:
