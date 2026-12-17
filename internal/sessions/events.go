@@ -18,11 +18,15 @@ func (m *Manager) handler(tenantID uuid.UUID, client Client) func(any) {
 		defer cancel()
 		switch v := evt.(type) {
 		case *events.PairSuccess:
+			m.pairingDone(tenantID, client)
 			if _, err := m.pool.Exec(ctx,
 				"UPDATE tenants SET device_jid = $2, status = 'connected', paired_at = now() WHERE id = $1",
 				tenantID, v.ID.String()); err != nil {
 				m.opts.Log.Error("store paired device", "tenant", tenantID, "err", err)
 			}
+		case *events.PairError:
+			m.opts.Log.Warn("phone refused the pairing", "tenant", tenantID, "err", v.Error)
+			m.abandonPairing(tenantID, client, "pair error")
 		case *events.Connected:
 			m.setStatus(ctx, tenantID, StatusConnected)
 		case *events.Disconnected:
@@ -41,7 +45,7 @@ func (m *Manager) handler(tenantID uuid.UUID, client Client) func(any) {
 			}
 		}
 		if m.opts.OnEvent != nil {
-			m.opts.OnEvent(tenantID, evt)
+			m.opts.OnEvent(tenantID, client, evt)
 		}
 	}
 }

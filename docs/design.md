@@ -36,6 +36,23 @@ One Go binary (`cmd/hub`) plus Postgres.
 | `internal/retention` | hourly job deleting messages older than the retention window. |
 | `internal/web` | server-rendered panel (`html/template` + htmx): login, pair number, session status (SSE), connected OAuth clients with revoke, API tokens, delete account. |
 
+## Data isolation
+
+- Every tenant table (`chats`, `messages`, `contacts`, `polls`, `poll_votes`, `users`) has row level
+  security ENABLED and FORCED with the policy `tenant_id = app.tenant_id`. `users` also shows the
+  one row whose `provider:provider_user_id` equals `app.login_subject`, which the login sets for a
+  single transaction to find the tenant of the identity it authenticates; writes need the tenant.
+- At startup the service calls `db.EnsureNoRLSBypass`, which refuses a role that is a superuser or
+  has BYPASSRLS. `HUB_ALLOW_RLS_BYPASS=1` skips it, for local development only.
+- The whatsmeow device store (`whatsmeow_*` tables: keys, sessions, address book, LID map of every
+  tenant) is keyed by device JID and cannot use the tenant setting, so it has no row level
+  security. Only `internal/sessions` touches it, through its own connection (`sqlstore`), which may
+  use the owner role. The MCP tools and the REST API never read it directly: the address book they
+  show is the copy the event handler writes into `contacts`, and LID lookups go through the
+  tenant's own client.
+- whatsmeow logs go through `sessions.NewLogger`, which drops debug lines and redacts JIDs and
+  digit runs of 8 or more at the other levels.
+
 ## Configuration (env)
 
 `HUB_DATABASE_URL`, `HUB_BASE_URL`, `HUB_SESSION_KEY`, `HUB_GITHUB_CLIENT_ID`,

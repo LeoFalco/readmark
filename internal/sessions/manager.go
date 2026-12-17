@@ -36,6 +36,8 @@ var (
 	ErrInvalidPhone = errors.New("sessions: invalid phone number")
 	// ErrAlreadyPaired is returned by Pair for a tenant that has a device; it must log out first.
 	ErrAlreadyPaired = errors.New("sessions: tenant already paired")
+	// ErrAlreadyPairing is returned by Pair while another Pair call of the same tenant runs.
+	ErrAlreadyPairing = errors.New("sessions: a pairing of this tenant is already starting")
 	// ErrTenantNotFound is returned for an unknown tenant.
 	ErrTenantNotFound = errors.New("sessions: tenant not found")
 )
@@ -49,10 +51,22 @@ type Options struct {
 	ClientDisplayName string
 	// QRWait bounds the wait for the connection to be ready to pair after Connect. Default 20s.
 	QRWait time.Duration
-	// OnEvent, when set, receives every whatsmeow event of every tenant (the bridge hooks in here).
-	OnEvent func(tenantID uuid.UUID, evt any)
+	// PairTimeout is how long a pairing code waits to be typed on the phone. After it the client
+	// is dropped and the tenant goes back to unpaired, freeing the slot. Default 3 minutes.
+	PairTimeout time.Duration
+	// OnEvent, when set, receives every whatsmeow event of every tenant with the client that
+	// emitted it (the bridge hooks in here).
+	OnEvent func(tenantID uuid.UUID, client Client, evt any)
 	// Log defaults to slog.Default().
 	Log *slog.Logger
+}
+
+// pairing is a tenant's pairing in this process: starting (client nil) or waiting for the phone.
+type pairing struct {
+	client Client
+	timer  *time.Timer
+	// paired is set when PairSuccess arrives before Pair stored the client.
+	paired bool
 }
 
 // Manager owns the clients of all tenants.
@@ -61,8 +75,9 @@ type Manager struct {
 	factory ClientFactory
 	opts    Options
 
-	mu      sync.Mutex
-	clients map[uuid.UUID]Client
+	mu       sync.Mutex
+	clients  map[uuid.UUID]Client
+	pairings map[uuid.UUID]*pairing
 }
 
 // NewManager returns a Manager whose tenant rows are in pool.
@@ -76,10 +91,14 @@ func NewManager(pool *pgxpool.Pool, factory ClientFactory, opts Options) *Manage
 	if opts.QRWait <= 0 {
 		opts.QRWait = 20 * time.Second
 	}
+	if opts.PairTimeout <= 0 {
+		opts.PairTimeout = 3 * time.Minute
+	}
 	if opts.Log == nil {
 		opts.Log = slog.Default()
 	}
-	return &Manager{pool: pool, factory: factory, opts: opts, clients: map[uuid.UUID]Client{}}
+	return &Manager{pool: pool, factory: factory, opts: opts,
+		clients: map[uuid.UUID]Client{}, pairings: map[uuid.UUID]*pairing{}}
 }
 
 // NormalizePhone strips spaces, dashes, dots, parentheses and a leading + and checks that what
@@ -113,21 +132,51 @@ func (m *Manager) Client(tenantID uuid.UUID) (Client, bool) {
 
 // Pair starts pairing the tenant's session with phone and returns the 8 character code to type on
 // the phone. The tenant's status becomes pairing; the PairSuccess event later stores the device.
+// A code not used within Options.PairTimeout expires and the tenant goes back to unpaired. Calling
+// Pair again after it returned replaces the earlier pairing; calling it while another call of the
+// same tenant runs returns ErrAlreadyPairing.
 func (m *Manager) Pair(ctx context.Context, tenantID uuid.UUID, phone string) (string, error) {
 	phone, err := NormalizePhone(phone)
 	if err != nil {
 		return "", err
 	}
+
+	m.mu.Lock()
+	old := m.pairings[tenantID]
+	if old != nil && old.client == nil && !old.paired {
+		m.mu.Unlock()
+		return "", ErrAlreadyPairing
+	}
+	if old != nil && old.timer != nil {
+		old.timer.Stop()
+	}
+	p := &pairing{}
+	m.pairings[tenantID] = p
+	m.mu.Unlock()
+
+	code, err := m.pair(ctx, tenantID, phone, p)
+	if err != nil {
+		m.mu.Lock()
+		if m.pairings[tenantID] == p {
+			delete(m.pairings, tenantID)
+		}
+		m.mu.Unlock()
+		return "", err
+	}
+	return code, nil
+}
+
+func (m *Manager) pair(ctx context.Context, tenantID uuid.UUID, phone string, p *pairing) (string, error) {
 	previous, err := m.reserve(ctx, tenantID, phone)
 	if err != nil {
 		return "", err
 	}
-
-	code, err := m.startPairing(ctx, tenantID, phone)
+	code, err := m.startPairing(ctx, tenantID, phone, p)
 	if err != nil {
-		// Give the slot back.
+		// Give the slot back, with the number the tenant had before.
 		if _, uerr := m.pool.Exec(context.WithoutCancel(ctx),
-			"UPDATE tenants SET status = $2 WHERE id = $1 AND status = 'pairing'", tenantID, string(previous)); uerr != nil {
+			"UPDATE tenants SET status = $2, phone = $3 WHERE id = $1 AND status = 'pairing'",
+			tenantID, string(previous.status), previous.phone); uerr != nil {
 			m.opts.Log.Error("restore tenant status", "tenant", tenantID, "err", uerr)
 		}
 		return "", err
@@ -135,18 +184,23 @@ func (m *Manager) Pair(ctx context.Context, tenantID uuid.UUID, phone string) (s
 	return code, nil
 }
 
+type tenantState struct {
+	status Status
+	phone  *string
+}
+
 // reserve checks the capacity and marks the tenant as pairing in one transaction, serialized by an
-// advisory lock so two pairings cannot both take the last slot. It returns the previous status.
-func (m *Manager) reserve(ctx context.Context, tenantID uuid.UUID, phone string) (Status, error) {
-	var previous Status
+// advisory lock so two pairings cannot both take the last slot. It returns the previous state.
+func (m *Manager) reserve(ctx context.Context, tenantID uuid.UUID, phone string) (tenantState, error) {
+	var previous tenantState
 	err := pgx.BeginFunc(ctx, m.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext('hub_sessions_capacity'))"); err != nil {
 			return err
 		}
 		var prev string
 		var paired bool
-		err := tx.QueryRow(ctx, "SELECT status, device_jid IS NOT NULL FROM tenants WHERE id = $1 FOR UPDATE",
-			tenantID).Scan(&prev, &paired)
+		err := tx.QueryRow(ctx, "SELECT status, phone, device_jid IS NOT NULL FROM tenants WHERE id = $1 FOR UPDATE",
+			tenantID).Scan(&prev, &previous.phone, &paired)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrTenantNotFound
 		}
@@ -156,7 +210,7 @@ func (m *Manager) reserve(ctx context.Context, tenantID uuid.UUID, phone string)
 		if paired {
 			return ErrAlreadyPaired
 		}
-		previous = Status(prev)
+		previous.status = Status(prev)
 
 		var used int
 		if err := tx.QueryRow(ctx,
@@ -172,12 +226,12 @@ func (m *Manager) reserve(ctx context.Context, tenantID uuid.UUID, phone string)
 		return err
 	})
 	if err != nil && !errors.Is(err, ErrCapacity) && !errors.Is(err, ErrTenantNotFound) && !errors.Is(err, ErrAlreadyPaired) {
-		return "", fmt.Errorf("sessions: reserve slot: %w", err)
+		return previous, fmt.Errorf("sessions: reserve slot: %w", err)
 	}
 	return previous, err
 }
 
-func (m *Manager) startPairing(ctx context.Context, tenantID uuid.UUID, phone string) (string, error) {
+func (m *Manager) startPairing(ctx context.Context, tenantID uuid.UUID, phone string, p *pairing) (string, error) {
 	m.stop(tenantID)
 
 	client, err := m.factory.NewClient(ctx, nil)
@@ -214,8 +268,61 @@ func (m *Manager) startPairing(ctx context.Context, tenantID uuid.UUID, phone st
 	}
 	m.mu.Lock()
 	m.clients[tenantID] = client
+	p.client = client
+	if p.paired {
+		delete(m.pairings, tenantID)
+	} else {
+		p.timer = time.AfterFunc(m.opts.PairTimeout, func() { m.abandonPairing(tenantID, client, "pairing code expired") })
+	}
 	m.mu.Unlock()
 	return code, nil
+}
+
+// pairingDone forgets the tenant's pairing of client after PairSuccess.
+func (m *Manager) pairingDone(tenantID uuid.UUID, client Client) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := m.pairings[tenantID]
+	switch {
+	case p == nil:
+	case p.client == client:
+		if p.timer != nil {
+			p.timer.Stop()
+		}
+		delete(m.pairings, tenantID)
+	case p.client == nil:
+		p.paired = true
+	}
+}
+
+// abandonPairing drops a pairing client that did not pair (the code expired or the phone refused
+// it) and puts the tenant back to unpaired, which frees its slot.
+func (m *Manager) abandonPairing(tenantID uuid.UUID, client Client, reason string) {
+	m.mu.Lock()
+	p := m.pairings[tenantID]
+	if p == nil || p.client != client {
+		m.mu.Unlock()
+		return
+	}
+	if p.timer != nil {
+		p.timer.Stop()
+	}
+	delete(m.pairings, tenantID)
+	if m.clients[tenantID] == client {
+		delete(m.clients, tenantID)
+	}
+	m.mu.Unlock()
+
+	// Not from the event handler's goroutine: whatsmeow's Disconnect waits for it.
+	go client.Disconnect()
+	ctx, cancel := context.WithTimeout(context.Background(), eventWriteTimeout)
+	defer cancel()
+	if _, err := m.pool.Exec(ctx,
+		"UPDATE tenants SET status = 'unpaired' WHERE id = $1 AND status = 'pairing' AND device_jid IS NULL",
+		tenantID); err != nil {
+		m.opts.Log.Error("reset abandoned pairing", "tenant", tenantID, "err", err)
+	}
+	m.opts.Log.Info("pairing abandoned", "tenant", tenantID, "reason", reason)
 }
 
 // Status returns the tenant's session status.
@@ -231,11 +338,18 @@ func (m *Manager) Status(ctx context.Context, tenantID uuid.UUID) (Status, error
 	return Status(s), nil
 }
 
-// Logout unlinks the tenant's device from the phone, stops its client and forgets the device.
+// Logout unlinks the tenant's device from the phone, stops its client and forgets the device,
+// deleting its keys from the device store even when no client runs.
 func (m *Manager) Logout(ctx context.Context, tenantID uuid.UUID) error {
 	m.mu.Lock()
 	client, ok := m.clients[tenantID]
 	delete(m.clients, tenantID)
+	if p := m.pairings[tenantID]; p != nil {
+		if p.timer != nil {
+			p.timer.Stop()
+		}
+		delete(m.pairings, tenantID)
+	}
 	m.mu.Unlock()
 
 	if ok {
@@ -248,20 +362,33 @@ func (m *Manager) Logout(ctx context.Context, tenantID uuid.UUID) error {
 			m.opts.Log.Warn("whatsapp logout failed; forgetting the device anyway", "tenant", tenantID, "err", err)
 		}
 	}
-	tag, err := m.pool.Exec(ctx,
-		"UPDATE tenants SET status = 'logged_out', device_jid = NULL, paired_at = NULL WHERE id = $1", tenantID)
+
+	var device *string
+	err := m.pool.QueryRow(ctx,
+		`UPDATE tenants t SET status = 'logged_out', device_jid = NULL, paired_at = NULL
+		 FROM (SELECT id, device_jid FROM tenants WHERE id = $1 FOR UPDATE) old
+		 WHERE t.id = old.id RETURNING old.device_jid`, tenantID).Scan(&device)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrTenantNotFound
+	}
 	if err != nil {
 		return fmt.Errorf("sessions: logout: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrTenantNotFound
+	if device != nil {
+		jid, err := types.ParseJID(*device)
+		if err != nil {
+			return fmt.Errorf("sessions: logout: parse device jid: %w", err)
+		}
+		if err := m.factory.DeleteDevice(ctx, jid); err != nil {
+			return fmt.Errorf("sessions: logout: %w", err)
+		}
 	}
 	return nil
 }
 
 // StartAll connects every tenant with a stored device. A tenant that fails to start is marked
-// disconnected and logged; StartAll returns how many started and fails only when it cannot list
-// the tenants.
+// disconnected and logged; one whose device is gone from the device store goes back to unpaired.
+// StartAll returns how many started and fails only when it cannot list the tenants.
 func (m *Manager) StartAll(ctx context.Context) (int, error) {
 	rows, err := m.pool.Query(ctx,
 		"SELECT id, device_jid FROM tenants WHERE device_jid IS NOT NULL AND status <> 'logged_out'")
@@ -282,12 +409,21 @@ func (m *Manager) StartAll(ctx context.Context) (int, error) {
 
 	started := 0
 	for _, p := range list {
-		if err := m.start(ctx, p.id, p.jid); err != nil {
+		err := m.start(ctx, p.id, p.jid)
+		switch {
+		case err == nil:
+			started++
+		case errors.Is(err, ErrDeviceNotFound):
+			m.opts.Log.Warn("stored device is gone; tenant must pair again", "tenant", p.id)
+			if _, uerr := m.pool.Exec(ctx,
+				"UPDATE tenants SET status = 'unpaired', device_jid = NULL, paired_at = NULL WHERE id = $1",
+				p.id); uerr != nil {
+				m.opts.Log.Error("reset tenant without device", "tenant", p.id, "err", uerr)
+			}
+		default:
 			m.opts.Log.Error("start session", "tenant", p.id, "err", err)
 			m.setStatus(ctx, p.id, StatusDisconnected)
-			continue
 		}
-		started++
 	}
 	return started, nil
 }
@@ -328,6 +464,12 @@ func (m *Manager) Close() {
 	m.mu.Lock()
 	clients := m.clients
 	m.clients = map[uuid.UUID]Client{}
+	for _, p := range m.pairings {
+		if p.timer != nil {
+			p.timer.Stop()
+		}
+	}
+	m.pairings = map[uuid.UUID]*pairing{}
 	m.mu.Unlock()
 	for _, c := range clients {
 		c.Disconnect()

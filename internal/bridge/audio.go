@@ -67,15 +67,11 @@ func analyzeOggOpus(data []byte) (duration uint32, waveform []byte, err error) {
 		i += pageSize
 	}
 
-	if !foundOpusHead {
-		appLog.Warnf("OpusHead not found, using default values")
-	}
-
 	if lastGranule > uint64(preSkip) {
 		durationSeconds := float64(lastGranule-uint64(preSkip)) / float64(sampleRate)
 		duration = uint32(math.Ceil(durationSeconds))
 	} else {
-		appLog.Warnf("No valid granule position found, using estimation")
+		// No valid granule position: estimate from the size.
 		durationEstimate := float64(len(data)) / 2000.0
 		duration = uint32(durationEstimate)
 	}
@@ -85,9 +81,6 @@ func analyzeOggOpus(data []byte) (duration uint32, waveform []byte, err error) {
 	}
 
 	waveform = placeholderWaveform(duration)
-
-	appLog.Infof("Ogg Opus analysis: size=%d bytes, calculated duration=%d sec, waveform=%d bytes",
-		len(data), duration, len(waveform))
 
 	return duration, waveform, nil
 }

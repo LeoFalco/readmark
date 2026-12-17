@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/LeoFalco/hub/internal/db/dbtest"
 	"github.com/LeoFalco/hub/internal/sessions"
@@ -35,6 +36,9 @@ type fakeClient struct {
 	pairErr    error
 	loggedOut  bool
 	disconnect int
+	// entered is closed when PairPhone starts; PairPhone then waits for gate, when set.
+	entered chan struct{}
+	gate    chan struct{}
 }
 
 func (f *fakeClient) Connect() error {
@@ -51,6 +55,12 @@ func (f *fakeClient) Connect() error {
 	return nil
 }
 
+func (f *fakeClient) disconnects() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.disconnect
+}
+
 func (f *fakeClient) Disconnect() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -59,6 +69,12 @@ func (f *fakeClient) Disconnect() {
 }
 
 func (f *fakeClient) PairPhone(_ context.Context, phone string, push bool, ct whatsmeow.PairClientType, name string) (string, error) {
+	if f.entered != nil {
+		close(f.entered)
+	}
+	if f.gate != nil {
+		<-f.gate
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.pairCalls = append(f.pairCalls, pairCall{phone, push, ct, name})
@@ -107,15 +123,31 @@ type fakeFactory struct {
 	pairErr error
 	devices []*types.JID
 	clients []*fakeClient
+	// gone makes NewClient answer ErrDeviceNotFound for a stored device.
+	gone    bool
+	deleted []types.JID
+	entered chan struct{}
+	gate    chan struct{}
 }
 
 func (f *fakeFactory) NewClient(_ context.Context, device *types.JID) (sessions.Client, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	c := &fakeClient{device: device, code: f.code, pairErr: f.pairErr}
+	if device != nil && f.gone {
+		return nil, sessions.ErrDeviceNotFound
+	}
+	c := &fakeClient{device: device, code: f.code, pairErr: f.pairErr, entered: f.entered, gate: f.gate}
+	f.entered = nil
 	f.devices = append(f.devices, device)
 	f.clients = append(f.clients, c)
 	return c, nil
+}
+
+func (f *fakeFactory) DeleteDevice(_ context.Context, jid types.JID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deleted = append(f.deleted, jid)
+	return nil
 }
 
 func (f *fakeFactory) last() *fakeClient {
@@ -253,6 +285,9 @@ func TestPairFailureRestoresStatus(t *testing.T) {
 	factory := &fakeFactory{pairErr: errors.New("rate limited")}
 	m := sessions.NewManager(d.App, factory, sessions.Options{})
 	tenant := newTenant(t, d)
+	if _, err := d.Admin.Exec(context.Background(), "UPDATE tenants SET phone = '5511900000000' WHERE id = $1", tenant); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := m.Pair(context.Background(), tenant, "5511987654321"); err == nil {
 		t.Fatal("Pair succeeded with a failing PairPhone")
@@ -262,6 +297,190 @@ func TestPairFailureRestoresStatus(t *testing.T) {
 	}
 	if c := factory.last(); c.connected {
 		t.Fatal("client left connected after a failed pairing")
+	}
+	if p := phone(t, d, tenant); p != "5511900000000" {
+		t.Fatalf("phone = %q, want the previous number back", p)
+	}
+	// The failed attempt does not block the next one.
+	factory.mu.Lock()
+	factory.pairErr = nil
+	factory.mu.Unlock()
+	if _, err := m.Pair(context.Background(), tenant, "5511987654321"); err != nil {
+		t.Fatalf("retry after a failure: %v", err)
+	}
+}
+
+func phone(t *testing.T, d *dbtest.DB, id uuid.UUID) string {
+	t.Helper()
+	var p *string
+	if err := d.Admin.QueryRow(context.Background(), "SELECT phone FROM tenants WHERE id = $1", id).Scan(&p); err != nil {
+		t.Fatal(err)
+	}
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+// eventually polls cond for up to two seconds.
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestPairTimeoutFreesTheSlot(t *testing.T) {
+	d := dbtest.Open(t)
+	d.Reset(t)
+	ctx := context.Background()
+	factory := &fakeFactory{code: "CODE"}
+	m := sessions.NewManager(d.App, factory, sessions.Options{MaxTenants: 1, PairTimeout: 50 * time.Millisecond})
+	defer m.Close()
+	first, second := newTenant(t, d), newTenant(t, d)
+
+	if _, err := m.Pair(ctx, first, "5511900000001"); err != nil {
+		t.Fatal(err)
+	}
+	client := factory.last()
+	eventually(t, "the expired pairing to reset", func() bool {
+		s, err := m.Status(ctx, first)
+		return err == nil && s == sessions.StatusUnpaired
+	})
+	if _, ok := m.Client(first); ok {
+		t.Fatal("expired pairing client still registered")
+	}
+	eventually(t, "the expired client to disconnect", func() bool { return client.disconnects() > 0 })
+	if _, err := m.Pair(ctx, second, "5511900000002"); err != nil {
+		t.Fatalf("slot not freed: %v", err)
+	}
+}
+
+func TestPairSuccessStopsTheTimeout(t *testing.T) {
+	d := dbtest.Open(t)
+	d.Reset(t)
+	ctx := context.Background()
+	factory := &fakeFactory{code: "CODE"}
+	m := sessions.NewManager(d.App, factory, sessions.Options{PairTimeout: 50 * time.Millisecond})
+	defer m.Close()
+	tenant := newTenant(t, d)
+
+	if _, err := m.Pair(ctx, tenant, "5511900000001"); err != nil {
+		t.Fatal(err)
+	}
+	factory.last().emit(&events.PairSuccess{ID: types.NewJID("5511900000001", types.DefaultUserServer)})
+	time.Sleep(150 * time.Millisecond)
+	if s := status(t, m, tenant); s != sessions.StatusConnected {
+		t.Fatalf("status = %s, want connected", s)
+	}
+	if _, ok := m.Client(tenant); !ok {
+		t.Fatal("paired client dropped by the pairing timeout")
+	}
+}
+
+func TestPairErrorResetsThePairing(t *testing.T) {
+	d := dbtest.Open(t)
+	d.Reset(t)
+	ctx := context.Background()
+	factory := &fakeFactory{code: "CODE"}
+	m := sessions.NewManager(d.App, factory, sessions.Options{})
+	defer m.Close()
+	tenant := newTenant(t, d)
+
+	if _, err := m.Pair(ctx, tenant, "5511900000001"); err != nil {
+		t.Fatal(err)
+	}
+	client := factory.last()
+	client.emit(&events.PairError{Error: errors.New("bad signature")})
+	if s := status(t, m, tenant); s != sessions.StatusUnpaired {
+		t.Fatalf("status = %s, want unpaired", s)
+	}
+	if _, ok := m.Client(tenant); ok {
+		t.Fatal("client still registered after a pair error")
+	}
+	eventually(t, "the refused client to disconnect", func() bool { return client.disconnects() > 0 })
+}
+
+func TestConcurrentPairIsRejected(t *testing.T) {
+	d := dbtest.Open(t)
+	d.Reset(t)
+	ctx := context.Background()
+	entered, gate := make(chan struct{}), make(chan struct{})
+	factory := &fakeFactory{code: "CODE", entered: entered, gate: gate}
+	m := sessions.NewManager(d.App, factory, sessions.Options{})
+	defer m.Close()
+	tenant := newTenant(t, d)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := m.Pair(ctx, tenant, "5511900000001")
+		done <- err
+	}()
+	<-entered
+	if _, err := m.Pair(ctx, tenant, "5511900000001"); !errors.Is(err, sessions.ErrAlreadyPairing) {
+		t.Fatalf("concurrent Pair: err = %v, want ErrAlreadyPairing", err)
+	}
+	close(gate)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	factory.mu.Lock()
+	n := len(factory.clients)
+	factory.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("%d clients created, want 1", n)
+	}
+}
+
+func TestLogoutWithoutClientDeletesTheDevice(t *testing.T) {
+	d := dbtest.Open(t)
+	d.Reset(t)
+	ctx := context.Background()
+	factory := &fakeFactory{}
+	m := sessions.NewManager(d.App, factory, sessions.Options{})
+	tenant := newTenant(t, d)
+	if _, err := d.Admin.Exec(ctx, `UPDATE tenants SET status = 'disconnected', device_jid = '5511900000009.0:3@s.whatsapp.net'
+		WHERE id = $1`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Logout(ctx, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if len(factory.deleted) != 1 || factory.deleted[0].User != "5511900000009" || factory.deleted[0].Device != 3 {
+		t.Fatalf("deleted devices %v", factory.deleted)
+	}
+	if s := status(t, m, tenant); s != sessions.StatusLoggedOut {
+		t.Fatalf("status = %s", s)
+	}
+}
+
+func TestStartAllForgetsAMissingDevice(t *testing.T) {
+	d := dbtest.Open(t)
+	d.Reset(t)
+	ctx := context.Background()
+	factory := &fakeFactory{gone: true}
+	m := sessions.NewManager(d.App, factory, sessions.Options{})
+	tenant := newTenant(t, d)
+	if _, err := d.Admin.Exec(ctx, `UPDATE tenants SET status = 'connected', device_jid = '5511900000009.0:3@s.whatsapp.net',
+		paired_at = now() WHERE id = $1`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := m.StartAll(ctx); err != nil || n != 0 {
+		t.Fatalf("StartAll = %d, %v", n, err)
+	}
+	var device *string
+	if err := d.Admin.QueryRow(ctx, "SELECT device_jid FROM tenants WHERE id = $1", tenant).Scan(&device); err != nil {
+		t.Fatal(err)
+	}
+	if device != nil {
+		t.Fatalf("device_jid = %q, want NULL", *device)
+	}
+	if s := status(t, m, tenant); s != sessions.StatusUnpaired {
+		t.Fatalf("status = %s, want unpaired", s)
 	}
 }
 

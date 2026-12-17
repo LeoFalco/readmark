@@ -161,3 +161,66 @@ func requireRLSViolation(t *testing.T, what string, err error) {
 		t.Errorf("%s: err = %v, want row level security violation (42501)", what, err)
 	}
 }
+
+// TestUsersRowLevelSecurity checks the users policy: a tenant sees its users, the login sees only
+// the identity it authenticates, and nobody writes a user of another tenant.
+func TestUsersRowLevelSecurity(t *testing.T) {
+	d := dbtest.Open(t)
+	d.Reset(t)
+	ctx := context.Background()
+	a, b := newTenant(t, d), newTenant(t, d)
+	for tenant, subject := range map[uuid.UUID]string{a: "ga", b: "gb"} {
+		if _, err := d.Admin.Exec(ctx, "INSERT INTO users (tenant_id, provider, provider_user_id) VALUES ($1, 'github', $2)",
+			tenant, subject); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func(tx pgx.Tx) (own, other int) {
+		if err := tx.QueryRow(ctx, "SELECT count(*) FILTER (WHERE tenant_id = $1), count(*) FILTER (WHERE tenant_id <> $1) FROM users",
+			a).Scan(&own, &other); err != nil {
+			t.Fatal(err)
+		}
+		return own, other
+	}
+
+	if err := db.WithTenant(ctx, d.App, a, func(tx pgx.Tx) error {
+		if own, other := count(tx); own != 1 || other != 0 {
+			t.Errorf("as A: own %d, other %d", own, other)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	err := db.WithTenant(ctx, d.App, a, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, "INSERT INTO users (tenant_id, provider, provider_user_id) VALUES ($1, 'google', 'x')", b)
+		return err
+	})
+	requireRLSViolation(t, "insert user of B", err)
+
+	// The login lookup finds only the identity it names, before it knows the tenant.
+	err = pgx.BeginFunc(ctx, d.App, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT set_config('app.login_subject', 'github:gb', true)"); err != nil {
+			return err
+		}
+		var tenant uuid.UUID
+		var n int
+		if err := tx.QueryRow(ctx, "SELECT min(tenant_id::text)::uuid, count(*) FROM users").Scan(&tenant, &n); err != nil {
+			return err
+		}
+		if n != 1 || tenant != b {
+			t.Errorf("login lookup sees %d users (tenant %s), want only B's", n, tenant)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var n int
+	if err := d.App.QueryRow(ctx, "SELECT count(*) FROM users").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("without tenant or login subject: %d users visible", n)
+	}
+}
