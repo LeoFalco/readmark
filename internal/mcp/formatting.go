@@ -1,7 +1,5 @@
-// Package mcp serves the WhatsApp tools to MCP clients. The upstream tools are still behind the
-// "upstream" build tag while they are ported to the tenant store.
-//
-// This file: text the tools return for messages: date, chat, sender and content.
+// Text the tools return for messages: date, chat, sender and content.
+
 package mcp
 
 import (

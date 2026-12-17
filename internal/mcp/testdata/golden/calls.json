@@ -4,7 +4,6 @@
       "query": "ali"
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -30,7 +29,6 @@
       "query": "carol"
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -56,7 +54,6 @@
       "query": "nobody"
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [],
       "isError": false,
@@ -69,7 +66,6 @@
   {
     "args": {},
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -90,7 +86,6 @@
       "include_context": false
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -112,7 +107,6 @@
       "query": "HELLO"
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -134,7 +128,6 @@
       "include_context": false
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -154,7 +147,6 @@
       "sender_phone_number": "5511999990003"
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -176,7 +168,6 @@
       "page": 1
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -196,7 +187,6 @@
       "after": "yesterday"
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -213,7 +203,6 @@
       "chat_jid": "none@s.whatsapp.net"
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -231,7 +220,6 @@
   {
     "args": {},
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -297,7 +285,6 @@
       "query": "fam"
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -328,7 +315,6 @@
       "sort_by": "name"
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -369,7 +355,6 @@
       "chat_jid": "5511999990001@s.whatsapp.net"
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -397,7 +382,6 @@
       "include_last_message": false
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -424,7 +408,6 @@
       "chat_jid": "none@s.whatsapp.net"
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [],
       "isError": false,
@@ -439,7 +422,6 @@
       "sender_phone_number": "5511999990002"
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -466,7 +448,6 @@
       "sender_phone_number": "0000"
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [],
       "isError": false,
@@ -481,7 +462,6 @@
       "jid": "5511999990001"
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -522,7 +502,6 @@
       "jid": "120363000000000001@g.us"
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -542,7 +521,6 @@
       "jid": "nobody"
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [],
       "isError": false,
@@ -557,7 +535,6 @@
       "message_id": "m2"
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -622,7 +599,6 @@
       "message_id": "g2"
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -670,7 +646,6 @@
       "message_id": "missing"
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -685,7 +660,6 @@
   {
     "args": {},
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -732,7 +706,6 @@
       "limit": 1
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -760,7 +733,6 @@
       "timeout_seconds": 0
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -854,7 +826,6 @@
       "timeout_seconds": 0
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -893,7 +864,6 @@
       "timeout_seconds": 0
     },
     "label": "",
-    "posts": [],
     "result": {
       "content": [
         {
@@ -904,930 +874,5 @@
       "isError": true
     },
     "tool": "wait_for_messages"
-  },
-  {
-    "args": {
-      "message": "hi",
-      "recipient": "5511999990001"
-    },
-    "label": "",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "message": "hi",
-          "recipient": "5511999990001"
-        },
-        "path": "send"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "done",
-          "success": true
-        }
-      }
-    },
-    "tool": "send_message"
-  },
-  {
-    "args": {
-      "mentions": [
-        "5511999990001"
-      ],
-      "message": "@5511999990001 hi",
-      "recipient": "120363000000000001@g.us",
-      "reply_to": "g1"
-    },
-    "label": "",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "mentions": [
-            "5511999990001"
-          ],
-          "message": "@5511999990001 hi",
-          "recipient": "120363000000000001@g.us",
-          "reply_to": "g1"
-        },
-        "path": "send"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "done",
-          "success": true
-        }
-      }
-    },
-    "tool": "send_message"
-  },
-  {
-    "args": {
-      "media_path": "/tmp/a.pdf",
-      "recipient": "5511999990001@s.whatsapp.net"
-    },
-    "label": "",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "media_path": "/tmp/a.pdf",
-          "recipient": "5511999990001@s.whatsapp.net"
-        },
-        "path": "send_file"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "done",
-          "success": true
-        }
-      }
-    },
-    "tool": "send_file"
-  },
-  {
-    "args": {
-      "media_path": "/tmp/a.ogg",
-      "recipient": "5511999990001@s.whatsapp.net"
-    },
-    "label": "",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "media_path": "/tmp/a.ogg",
-          "recipient": "5511999990001@s.whatsapp.net"
-        },
-        "path": "send_file"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "done",
-          "success": true
-        }
-      }
-    },
-    "tool": "send_audio_message"
-  },
-  {
-    "args": {
-      "chat_jid": "5511999990001@s.whatsapp.net",
-      "message_id": "m3"
-    },
-    "label": "",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "chat_jid": "5511999990001@s.whatsapp.net",
-          "message_id": "m3"
-        },
-        "path": "download"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"Media downloaded successfully\",\n  \"file_path\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "file_path": "done",
-          "message": "Media downloaded successfully",
-          "success": true
-        }
-      }
-    },
-    "tool": "download_media"
-  },
-  {
-    "args": {
-      "chat_jid": "5511999990001@s.whatsapp.net"
-    },
-    "label": "",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "chat_jid": "5511999990001@s.whatsapp.net"
-        },
-        "path": "mark_read"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "done",
-          "success": true
-        }
-      }
-    },
-    "tool": "mark_chat_read"
-  },
-  {
-    "args": {
-      "chat_jid": "5511999990001@s.whatsapp.net",
-      "emoji": "👍",
-      "message_id": "m1"
-    },
-    "label": "",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "chat_jid": "5511999990001@s.whatsapp.net",
-          "emoji": "👍",
-          "message_id": "m1"
-        },
-        "path": "react"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "done",
-          "success": true
-        }
-      }
-    },
-    "tool": "send_reaction"
-  },
-  {
-    "args": {
-      "chat_jid": "5511999990001@s.whatsapp.net",
-      "message": "new",
-      "message_id": "m2"
-    },
-    "label": "",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "chat_jid": "5511999990001@s.whatsapp.net",
-          "message": "new",
-          "message_id": "m2"
-        },
-        "path": "edit"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "done",
-          "success": true
-        }
-      }
-    },
-    "tool": "edit_message"
-  },
-  {
-    "args": {
-      "chat_jid": "5511999990001@s.whatsapp.net",
-      "message_id": "m2"
-    },
-    "label": "",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "chat_jid": "5511999990001@s.whatsapp.net",
-          "message_id": "m2"
-        },
-        "path": "delete"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "done",
-          "success": true
-        }
-      }
-    },
-    "tool": "delete_message"
-  },
-  {
-    "args": {
-      "chat_jid": "5511999990001@s.whatsapp.net"
-    },
-    "label": "",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "chat_jid": "5511999990001@s.whatsapp.net",
-          "state": "typing"
-        },
-        "path": "typing"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "done",
-          "success": true
-        }
-      }
-    },
-    "tool": "set_typing"
-  },
-  {
-    "args": {
-      "chat_jid": "5511999990001@s.whatsapp.net",
-      "state": "paused"
-    },
-    "label": "",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "chat_jid": "5511999990001@s.whatsapp.net",
-          "state": "paused"
-        },
-        "path": "typing"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "done",
-          "success": true
-        }
-      }
-    },
-    "tool": "set_typing"
-  },
-  {
-    "args": {
-      "recipient": "5511999990001"
-    },
-    "label": "",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "recipient": "5511999990001"
-        },
-        "path": "last_seen"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "done",
-          "success": true
-        }
-      }
-    },
-    "tool": "get_last_seen"
-  },
-  {
-    "args": {
-      "chat_jid": "5511999990001@s.whatsapp.net",
-      "message_id": "m1",
-      "recipient": "120363000000000001@g.us"
-    },
-    "label": "",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "chat_jid": "5511999990001@s.whatsapp.net",
-          "message_id": "m1",
-          "recipient": "120363000000000001@g.us"
-        },
-        "path": "forward"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "done",
-          "success": true
-        }
-      }
-    },
-    "tool": "forward_message"
-  },
-  {
-    "args": {
-      "group_jid": "120363000000000001@g.us",
-      "participants": [
-        "5511999990004"
-      ]
-    },
-    "label": "",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "group_jid": "120363000000000001@g.us",
-          "participants": [
-            "5511999990004"
-          ]
-        },
-        "path": "group_add"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "done",
-          "success": true
-        }
-      }
-    },
-    "tool": "add_group_participants"
-  },
-  {
-    "args": {
-      "chat_jid": "120363000000000001@g.us",
-      "options": [
-        "a",
-        "b"
-      ],
-      "question": "Q?"
-    },
-    "label": "",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "chat_jid": "120363000000000001@g.us",
-          "options": [
-            "a",
-            "b"
-          ],
-          "question": "Q?",
-          "selectable_count": 1
-        },
-        "path": "poll"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "done",
-          "success": true
-        }
-      }
-    },
-    "tool": "send_poll"
-  },
-  {
-    "args": {},
-    "label": "",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {},
-        "path": "poll_votes"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "done",
-          "success": true
-        }
-      }
-    },
-    "tool": "get_poll_votes"
-  },
-  {
-    "args": {
-      "chat_jid": "120363000000000001@g.us",
-      "poll_id": "p1"
-    },
-    "label": "",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "chat_jid": "120363000000000001@g.us",
-          "poll_id": "p1"
-        },
-        "path": "poll_votes"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "done",
-          "success": true
-        }
-      }
-    },
-    "tool": "get_poll_votes"
-  },
-  {
-    "args": {
-      "group_jid": "120363000000000001@g.us"
-    },
-    "label": "",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "group_jid": "120363000000000001@g.us"
-        },
-        "path": "group_info"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "done",
-          "success": true
-        }
-      }
-    },
-    "tool": "get_group_participants"
-  },
-  {
-    "args": {
-      "phones": [
-        "5511999990001"
-      ]
-    },
-    "label": "",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "phones": [
-            "5511999990001"
-          ]
-        },
-        "path": "check_numbers"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "done",
-          "success": true
-        }
-      }
-    },
-    "tool": "check_whatsapp_numbers"
-  },
-  {
-    "args": {
-      "chat_jid": "5511999990001@s.whatsapp.net"
-    },
-    "label": "",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "chat_jid": "5511999990001@s.whatsapp.net",
-          "count": 50
-        },
-        "path": "request_history"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "done",
-          "success": true
-        }
-      }
-    },
-    "tool": "request_chat_history"
-  },
-  {
-    "args": {
-      "chat_jid": "5511999990001@s.whatsapp.net",
-      "count": 10
-    },
-    "label": "",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "chat_jid": "5511999990001@s.whatsapp.net",
-          "count": 10
-        },
-        "path": "request_history"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "done",
-          "success": true
-        }
-      }
-    },
-    "tool": "request_chat_history"
-  },
-  {
-    "args": {
-      "chat_jids": []
-    },
-    "label": "",
-    "posts": [],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": false,\n  \"message\": \"chat_jids must not be empty\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "chat_jids must not be empty",
-          "success": false
-        }
-      }
-    },
-    "tool": "watch_chats"
-  },
-  {
-    "args": {
-      "chat_jids": [
-        "5511999990001@s.whatsapp.net"
-      ]
-    },
-    "label": "",
-    "posts": [],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"watching\": [\n    \"5511999990001@s.whatsapp.net\"\n  ],\n  \"note\": \"Events only reach Claude Code started with --dangerously-load-development-channels server:whatsapp; otherwise run watch.py in the background or use wait_for_messages.\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "note": "Events only reach Claude Code started with --dangerously-load-development-channels server:whatsapp; otherwise run watch.py in the background or use wait_for_messages.",
-          "success": true,
-          "watching": [
-            "5511999990001@s.whatsapp.net"
-          ]
-        }
-      }
-    },
-    "tool": "watch_chats"
-  },
-  {
-    "args": {},
-    "label": "",
-    "posts": [],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "success": true
-        }
-      }
-    },
-    "tool": "unwatch_chats"
-  },
-  {
-    "args": {
-      "chat_jid": "5511999990001@s.whatsapp.net",
-      "message_id": "m3"
-    },
-    "label": "bridge error",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "chat_jid": "5511999990001@s.whatsapp.net",
-          "message_id": "m3"
-        },
-        "path": "download"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": false,\n  \"message\": \"Failed to download media: boom\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "Failed to download media: boom",
-          "success": false
-        }
-      }
-    },
-    "tool": "download_media"
-  },
-  {
-    "args": {
-      "message": "x",
-      "recipient": "1"
-    },
-    "label": "bridge error",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "message": "x",
-          "recipient": "1"
-        },
-        "path": "send"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": false,\n  \"message\": \"boom\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "boom",
-          "success": false
-        }
-      }
-    },
-    "tool": "send_message"
-  },
-  {
-    "args": {
-      "message": "x",
-      "recipient": "1"
-    },
-    "label": "read only",
-    "posts": [],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": false,\n  \"message\": \"WhatsApp MCP is in read-only mode (WHATSAPP_MCP_READ_ONLY=1): nothing was sent.\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "WhatsApp MCP is in read-only mode (WHATSAPP_MCP_READ_ONLY=1): nothing was sent.",
-          "success": false
-        }
-      }
-    },
-    "tool": "send_message"
-  },
-  {
-    "args": {
-      "media_path": "/tmp/a.mp3",
-      "recipient": "1"
-    },
-    "label": "read only",
-    "posts": [],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": false,\n  \"message\": \"WhatsApp MCP is in read-only mode (WHATSAPP_MCP_READ_ONLY=1): nothing was sent.\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "WhatsApp MCP is in read-only mode (WHATSAPP_MCP_READ_ONLY=1): nothing was sent.",
-          "success": false
-        }
-      }
-    },
-    "tool": "send_audio_message"
-  },
-  {
-    "args": {
-      "recipient": "1"
-    },
-    "label": "read only",
-    "posts": [
-      {
-        "auth": "Bearer secret",
-        "json": {
-          "recipient": "1"
-        },
-        "path": "last_seen"
-      }
-    ],
-    "result": {
-      "content": [
-        {
-          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
-          "type": "text"
-        }
-      ],
-      "isError": false,
-      "structuredContent": {
-        "result": {
-          "message": "done",
-          "success": true
-        }
-      }
-    },
-    "tool": "get_last_seen"
   }
 ]

@@ -1,212 +1,166 @@
-//go:build upstream
-
-package mcp
+package mcp_test
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"io"
+	"flag"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/LeoFalco/hub/internal/bridge"
+	"github.com/LeoFalco/hub/internal/bridge/bridgetest"
+	"github.com/LeoFalco/hub/internal/db/dbtest"
+	hubmcp "github.com/LeoFalco/hub/internal/mcp"
+	"github.com/LeoFalco/hub/internal/store"
+	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"go.mau.fi/whatsmeow/types"
 )
+
+var update = flag.Bool("update", false, "rewrite testdata/golden/tools.json for the tools that changed")
 
 const (
 	alice   = "5511999990001@s.whatsapp.net"
 	bob     = "5511999990002@s.whatsapp.net"
 	family  = "120363000000000001@g.us"
 	lidChat = "123456789012345@lid"
-	own     = "5511000000000@s.whatsapp.net"
+	own     = "5511000000000"
 )
 
-// The golden files were recorded in this zone; times are stored as local time with the offset.
+// The golden files were recorded in this zone.
 func TestMain(m *testing.M) {
 	loc, err := time.LoadLocation("America/Sao_Paulo")
 	if err != nil {
 		panic(err)
 	}
 	time.Local = loc
-	pollInterval = 10 * time.Millisecond
-	os.Exit(m.Run())
+	dbtest.Main(m)
 }
 
-func ts(hour int) string {
-	return storedTime(time.Date(2024, 5, 1, hour, 0, 0, 0, time.Local))
+func ts(hour int) time.Time {
+	return time.Date(2024, 5, 1, hour, 0, 0, 0, time.Local)
 }
 
-// The subset of the whatsmeow store schema that contacts.go reads.
-const sessionSchema = `
-CREATE TABLE whatsmeow_contacts (
-    our_jid TEXT, their_jid TEXT, first_name TEXT, full_name TEXT, push_name TEXT, business_name TEXT,
-    PRIMARY KEY (our_jid, their_jid)
-);
-CREATE TABLE whatsmeow_lid_map (lid TEXT PRIMARY KEY, pn TEXT UNIQUE NOT NULL);
-`
+type env struct {
+	ctx     context.Context
+	store   *store.Store
+	a, b    uuid.UUID
+	wa      *bridgetest.Fake
+	srv     *httptest.Server
+	clients bridgetest.Clients
+}
 
-func execSQL(t *testing.T, path string, statements ...string) {
+// setup seeds tenant A with the data the golden calls were recorded on, tenant B with a chat of its
+// own, and serves the MCP handler behind a bearer middleware whose tokens are "<a|b>-<scopes>".
+func setup(t *testing.T) *env {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	for _, s := range statements {
-		if _, err := db.Exec(s); err != nil {
-			t.Fatalf("%s: %v", s, err)
-		}
-	}
-}
-
-func execArgs(t *testing.T, path, statement string, rows ...[]any) {
-	t.Helper()
-	db, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	for _, args := range rows {
-		if _, err := db.Exec(statement, args...); err != nil {
-			t.Fatalf("%s %v: %v", statement, args, err)
-		}
-	}
-}
-
-// isolate points every path at a missing file and keeps tests off the real bridge.
-func isolate(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	missing := filepath.Join(dir, "missing", "x.db")
-	saved := []string{messagesDBPath, sessionDBPath, tokenPath, bridgeURL}
-	savedReadOnly := readOnly
-	messagesDBPath, sessionDBPath, tokenPath = missing, missing, filepath.Join(dir, "api_token")
-	bridgeURL = "http://127.0.0.1:1"
-	readOnly = false
-	t.Cleanup(func() {
-		messagesDBPath, sessionDBPath, tokenPath, bridgeURL = saved[0], saved[1], saved[2], saved[3]
-		readOnly = savedReadOnly
-	})
-	return dir
-}
-
-func messagesDB(t *testing.T, dir string) string {
-	t.Helper()
-	schema, err := os.ReadFile("../bridge/schema.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(dir, "messages.db")
-	// WAL, as the bridge opens it, so the server reads while a test writes.
-	execSQL(t, path, "PRAGMA journal_mode=WAL", string(schema))
-	execArgs(t, path, "INSERT INTO chats (jid, name, last_message_time, last_read) VALUES (?, ?, ?, ?)",
-		[]any{alice, "Alice", ts(12), ts(10)},
-		[]any{bob, "Bob", nil, nil},
-		[]any{family, "Family", ts(14), nil},
-		[]any{lidChat, nil, ts(15), nil},
-	)
-	execArgs(t, path, "INSERT INTO messages (id, chat_jid, sender, content, timestamp, is_from_me, media_type) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		[]any{"m1", alice, "5511999990001", "hello there", ts(10), 0, nil},
-		[]any{"m2", alice, "5511000000000", "hi Alice", ts(11), 1, nil},
-		[]any{"m3", alice, "5511999990001", "look at this", ts(12), 0, "image"},
-		[]any{"g1", family, "5511999990001", "group hello", ts(13), 0, nil},
-		[]any{"g2", family, "5511999990003", "dinner at eight", ts(14), 0, nil},
-		[]any{"l1", lidChat, "123456789012345", "from a lid", ts(15), 0, nil},
-	)
-	messagesDBPath = path
-	return path
-}
-
-func sessionDB(t *testing.T, dir string) string {
-	t.Helper()
-	path := filepath.Join(dir, "whatsapp.db")
-	execSQL(t, path, sessionSchema, "INSERT INTO whatsmeow_lid_map VALUES ('123456789012345', '5511999990005')")
-	execArgs(t, path, "INSERT INTO whatsmeow_contacts VALUES (?, ?, ?, ?, ?, ?)",
-		[]any{own, "5511999990003@s.whatsapp.net", "Carol", "Carol Smith", "carol", ""},
-		[]any{own, "5511999990004@s.whatsapp.net", nil, "", "Dave", nil},
-		[]any{own, "5511999990005@s.whatsapp.net", nil, nil, "", "Eve Shop"},
-	)
-	sessionDBPath = path
-	return path
-}
-
-// insertIncoming stores a message received now, as the bridge would.
-func insertIncoming(t *testing.T, path, chatJID, content string) {
-	t.Helper()
-	execArgs(t, path, "INSERT INTO messages (id, chat_jid, sender, content, timestamp, is_from_me) VALUES (?, ?, ?, ?, ?, 0)",
-		[]any{chatJID + "-" + content, chatJID, "5511999990001", content, storedTime(time.Now())})
-}
-
-type bridgePost struct {
-	Path string         `json:"path"`
-	JSON map[string]any `json:"json"`
-	Auth *string        `json:"auth"`
-}
-
-type fakeBridge struct {
-	mu    sync.Mutex
-	posts []bridgePost
-	reply map[string]any
-}
-
-func (f *fakeBridge) take() []bridgePost {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	p := f.posts
-	f.posts = nil
-	return p
-}
-
-func newFakeBridge(t *testing.T) *fakeBridge {
-	t.Helper()
-	f := &fakeBridge{reply: map[string]any{"success": true, "message": "done"}}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		p := bridgePost{Path: strings.TrimPrefix(r.URL.Path, "/api/")}
-		if err := json.Unmarshal(body, &p.JSON); err != nil {
-			t.Errorf("bridge got %q: %v", body, err)
-		}
-		if auth := r.Header.Get("Authorization"); auth != "" {
-			p.Auth = &auth
-		}
-		f.mu.Lock()
-		f.posts = append(f.posts, p)
-		reply := f.reply
-		f.mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(reply)
-	}))
-	t.Cleanup(srv.Close)
-	bridgeURL = srv.URL
-	return f
-}
-
-// connect runs the server in memory and returns a client session and the server's channel watcher.
-func connect(t *testing.T) (*mcp.ClientSession, *channelWatcher) {
-	t.Helper()
+	d := dbtest.Open(t)
 	ctx := context.Background()
-	clientT, serverT := mcp.NewInMemoryTransports()
-	transport := &channelTransport{Transport: serverT}
-	watcher := &channelWatcher{send: transport.notify, interval: 10 * time.Millisecond}
-	t.Cleanup(watcher.unwatch)
-	ss, err := newServer(watcher).Connect(ctx, transport, nil)
-	if err != nil {
+	// Restart the message sequence, which the golden cursors name.
+	if _, err := d.Admin.Exec(ctx, "TRUNCATE tenants, chats, messages, contacts RESTART IDENTITY CASCADE"); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { ss.Close() })
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, clientT, nil)
+	e := &env{ctx: ctx, store: store.New(d.App), wa: bridgetest.NewFake(own)}
+	for _, id := range []*uuid.UUID{&e.a, &e.b} {
+		if err := d.Admin.QueryRow(ctx, "INSERT INTO tenants DEFAULT VALUES RETURNING id").Scan(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []store.Chat{{JID: alice, Name: "Alice", LastMessageTime: ts(12)}, {JID: bob, Name: "Bob"},
+		{JID: family, Name: "Family", LastMessageTime: ts(14)}, {JID: lidChat, LastMessageTime: ts(15)}} {
+		must(e.store.StoreChat(ctx, e.a, c))
+	}
+	must(e.store.MarkChatRead(ctx, e.a, alice, ts(10)))
+	for _, m := range []store.Message{
+		{ID: "m1", ChatJID: alice, Sender: "5511999990001", Content: "hello there", Timestamp: ts(10)},
+		{ID: "m2", ChatJID: alice, Sender: own, Content: "hi Alice", Timestamp: ts(11), IsFromMe: true},
+		{ID: "m3", ChatJID: alice, Sender: "5511999990001", Content: "look at this", Timestamp: ts(12), MediaType: "image"},
+		{ID: "g1", ChatJID: family, Sender: "5511999990001", Content: "group hello", Timestamp: ts(13)},
+		{ID: "g2", ChatJID: family, Sender: "5511999990003", Content: "dinner at eight", Timestamp: ts(14)},
+		{ID: "l1", ChatJID: lidChat, Sender: "123456789012345", Content: "from a lid", Timestamp: ts(15)},
+	} {
+		must(e.store.StoreMessage(ctx, e.a, m))
+	}
+	for _, c := range []store.Contact{
+		{JID: "5511999990003@s.whatsapp.net", FirstName: "Carol", FullName: "Carol Smith", PushName: "carol"},
+		{JID: "5511999990004@s.whatsapp.net", PushName: "Dave"},
+		{JID: "5511999990005@s.whatsapp.net", BusinessName: "Eve Shop"},
+	} {
+		must(e.store.UpsertContact(ctx, e.a, c))
+	}
+	pn, lid := types.NewJID("5511999990005", types.DefaultUserServer), types.NewJID("123456789012345", types.HiddenUserServer)
+	e.wa.LIDs[pn], e.wa.LIDs[lid] = lid, pn
+
+	must(e.store.StoreChat(ctx, e.b, store.Chat{JID: "5511888880000@s.whatsapp.net", Name: "Secret of B", LastMessageTime: ts(9)}))
+	must(e.store.StoreMessage(ctx, e.b, store.Message{ID: "b1", ChatJID: "5511888880000@s.whatsapp.net", Sender: "5511888880000", Content: "b only", Timestamp: ts(9)}))
+
+	e.clients = bridgetest.Clients{e.a: e.wa}
+	log := slog.New(slog.DiscardHandler)
+	handler := hubmcp.NewHandler(hubmcp.Deps{Store: e.store, Bridge: bridge.New(e.store, e.clients, log), Log: log, PollInterval: 10 * time.Millisecond})
+	e.srv = httptest.NewServer(auth.RequireBearerToken(e.verify, nil)(handler))
+	t.Cleanup(e.srv.Close)
+	return e
+}
+
+// verify is the test middleware's token check: "a-read+send" is tenant A with both scopes, and
+// "none-read" names no tenant.
+func (e *env) verify(_ context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
+	who, scopes, ok := strings.Cut(token, "-")
+	if !ok {
+		return nil, auth.ErrInvalidToken
+	}
+	info := &auth.TokenInfo{Expiration: time.Now().Add(time.Hour), Extra: map[string]any{}}
+	for _, s := range strings.Split(scopes, "+") {
+		info.Scopes = append(info.Scopes, "wa:"+s)
+	}
+	switch who {
+	case "a":
+		info.Extra[hubmcp.TenantKey] = e.a.String()
+	case "b":
+		info.Extra[hubmcp.TenantKey] = e.b.String()
+	case "bad":
+		info.Extra[hubmcp.TenantKey] = "not-a-uuid"
+	}
+	return info, nil
+}
+
+type bearer struct {
+	token string
+	next  http.RoundTripper
+}
+
+func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+b.token)
+	return b.next.RoundTrip(r)
+}
+
+// connect opens an MCP client session over Streamable HTTP with the token.
+func (e *env) connect(t *testing.T, token string) *mcp.ClientSession {
+	t.Helper()
+	transport := &mcp.StreamableClientTransport{Endpoint: e.srv.URL,
+		HTTPClient: &http.Client{Transport: bearer{token, http.DefaultTransport}}}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(e.ctx, transport, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cs.Close() })
-	return cs, watcher
+	return cs
 }
 
 // normalize round-trips through JSON so values compare as the client decodes them.
@@ -234,21 +188,22 @@ func readJSON(t *testing.T, path string, v any) {
 	}
 }
 
-// pythonToGo maps the texts the port changed on purpose.
+func jsonEqual(a, b any) bool {
+	ra, _ := json.Marshal(a)
+	rb, _ := json.Marshal(b)
+	return string(ra) == string(rb)
+}
+
+// pythonToGo maps the texts the Go port changed on purpose.
 var pythonToGo = strings.NewReplacer(
 	"Invalid date format for 'after': yesterday. Please use ISO-8601 format.", "invalid date format for 'after': yesterday (use ISO-8601)",
 	"Message with ID missing not found", "message with ID missing not found",
 	"Invalid cursor: bad", "invalid cursor: bad",
-	"run watch.py in the background", "run `whatsapp-mcp-server watch` in the background",
-	"`watch.py`", "`whatsapp-mcp-server watch`",
-	"done locally with faster-whisper", "done locally with whisper.cpp",
 )
 
 type goldenCall struct {
 	Tool   string         `json:"tool"`
-	Label  string         `json:"label"`
 	Args   map[string]any `json:"args"`
-	Posts  []bridgePost   `json:"posts"`
 	Result struct {
 		Content []struct {
 			Text string `json:"text"`
@@ -258,40 +213,36 @@ type goldenCall struct {
 	} `json:"result"`
 }
 
-// TestParityWithPythonServer replays every call recorded from the Python server this one replaced
-// (testdata/golden). When a tool changes its output on purpose, edit the recorded result by hand.
-func TestParityWithPythonServer(t *testing.T) {
-	dir := isolate(t)
-	messagesDB(t, dir)
-	sessionDB(t, dir)
-	os.WriteFile(tokenPath, []byte("secret\n"), 0o600)
-	bridge := newFakeBridge(t)
-	cs, _ := connect(t)
+func texts(res *mcp.CallToolResult) []string {
+	var out []string
+	for _, c := range res.Content {
+		if tc, ok := c.(*mcp.TextContent); ok {
+			out = append(out, tc.Text)
+		}
+	}
+	return out
+}
+
+// TestParityWithUpstream replays the read calls recorded from the upstream server (testdata/golden)
+// against tenant A's store. When a tool changes its output on purpose, edit the recorded result.
+func TestParityWithUpstream(t *testing.T) {
+	e := setup(t)
+	cs := e.connect(t, "a-read")
 
 	var calls []goldenCall
 	readJSON(t, "testdata/golden/calls.json", &calls)
 	for _, c := range calls {
-		t.Run(c.Tool+" "+c.Label, func(t *testing.T) {
-			if c.Label == "bridge error" {
-				bridge.reply = map[string]any{"success": false, "message": "boom"}
-				defer func() { bridge.reply = map[string]any{"success": true, "message": "done"} }()
-			}
-			readOnly = c.Label == "read only"
-			defer func() { readOnly = false }()
-
-			res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: c.Tool, Arguments: c.Args})
+		raw, _ := json.Marshal(c.Args)
+		t.Run(c.Tool+" "+string(raw), func(t *testing.T) {
+			res, err := cs.CallTool(e.ctx, &mcp.CallToolParams{Name: c.Tool, Arguments: c.Args})
 			if err != nil {
 				t.Fatal(err)
-			}
-			var texts []string
-			for _, content := range res.Content {
-				texts = append(texts, content.(*mcp.TextContent).Text)
 			}
 			var want []string
 			for _, content := range c.Result.Content {
 				want = append(want, pythonToGo.Replace(content.Text))
 			}
-			if got, exp := strings.Join(texts, "\n---\n"), strings.Join(want, "\n---\n"); got != exp {
+			if got, exp := strings.Join(texts(res), "\n---\n"), strings.Join(want, "\n---\n"); got != exp {
 				t.Errorf("content\n got: %s\nwant: %s", got, exp)
 			}
 			if res.IsError != c.Result.IsError {
@@ -305,17 +256,8 @@ func TestParityWithPythonServer(t *testing.T) {
 			if got := normalize(t, res.StructuredContent); !jsonEqual(got, wantStructured) {
 				t.Errorf("structuredContent\n got: %v\nwant: %v", got, wantStructured)
 			}
-			if got, want := bridge.take(), c.Posts; (len(got) > 0 || len(want) > 0) && !jsonEqual(normalize(t, got), normalize(t, want)) {
-				t.Errorf("bridge posts\n got: %v\nwant: %v", got, want)
-			}
 		})
 	}
-}
-
-func jsonEqual(a, b any) bool {
-	ra, _ := json.Marshal(a)
-	rb, _ := json.Marshal(b)
-	return string(ra) == string(rb)
 }
 
 type goldenTool struct {
@@ -330,7 +272,7 @@ type goldenTool struct {
 	} `json:"inputSchema"`
 }
 
-// cleanDoc removes the docstring indentation the Python descriptions kept, as Python did for its docstrings.
+// cleanDoc removes the docstring indentation the upstream descriptions kept.
 func cleanDoc(s string) string {
 	lines := strings.Split(strings.TrimSpace(s), "\n")
 	for i := 1; i < len(lines); i++ {
@@ -339,15 +281,68 @@ func cleanDoc(s string) string {
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
-func TestToolListMatchesPythonServer(t *testing.T) {
-	isolate(t)
-	cs, _ := connect(t)
-	var want []goldenTool
-	readJSON(t, "testdata/golden/tools.json", &want)
-	got, err := cs.ListTools(context.Background(), nil)
+// indentDoc is the reverse of cleanDoc, to record a Go description in the upstream form.
+func indentDoc(s string) string {
+	lines := strings.Split(s, "\n")
+	for i := 1; i < len(lines); i++ {
+		if lines[i] != "" {
+			lines[i] = "    " + lines[i]
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// toolDiffs compares a tool with its golden record and returns the differences.
+func toolDiffs(t *testing.T, tool *mcp.Tool, w goldenTool) []string {
+	var diffs []string
+	if d := cleanDoc(w.Description); tool.Description != d {
+		diffs = append(diffs, fmt.Sprintf("description\n got: %q\nwant: %q", tool.Description, d))
+	}
+	schema := normalize(t, tool.InputSchema).(map[string]any)
+	props, _ := schema["properties"].(map[string]any)
+	if len(props) != len(w.InputSchema.Properties) {
+		diffs = append(diffs, fmt.Sprintf("properties %v, want %v", props, w.InputSchema.Properties))
+	}
+	for name, p := range w.InputSchema.Properties {
+		gp, ok := props[name].(map[string]any)
+		if !ok {
+			diffs = append(diffs, "missing argument "+name)
+			continue
+		}
+		if p.Default != nil && !jsonEqual(gp["default"], p.Default) {
+			diffs = append(diffs, fmt.Sprintf("%s default %v, want %v", name, gp["default"], p.Default))
+		}
+		if p.Enum != nil && !jsonEqual(gp["enum"], p.Enum) {
+			diffs = append(diffs, fmt.Sprintf("%s enum %v, want %v", name, gp["enum"], p.Enum))
+		}
+	}
+	var required []string
+	names, _ := schema["required"].([]any)
+	for _, name := range names {
+		required = append(required, name.(string))
+	}
+	slices.Sort(required)
+	if want := slices.Sorted(slices.Values(w.InputSchema.Required)); !slices.Equal(required, want) {
+		diffs = append(diffs, fmt.Sprintf("required %v, want %v", required, w.InputSchema.Required))
+	}
+	return diffs
+}
+
+// TestToolListMatchesGolden checks every tool against testdata/golden/tools.json, recorded from the
+// upstream server and updated by hand (-update) where the hosted tools changed on purpose.
+func TestToolListMatchesGolden(t *testing.T) {
+	e := setup(t)
+	cs := e.connect(t, "a-read")
+	got, err := cs.ListTools(e.ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	const path = "testdata/golden/tools.json"
+	if *update {
+		updateGolden(t, path, got.Tools)
+	}
+	var want []goldenTool
+	readJSON(t, path, &want)
 	byName := map[string]*mcp.Tool{}
 	for _, tool := range got.Tools {
 		byName[tool.Name] = tool
@@ -361,36 +356,94 @@ func TestToolListMatchesPythonServer(t *testing.T) {
 			t.Errorf("missing tool %s", w.Name)
 			continue
 		}
-		if d := pythonToGo.Replace(cleanDoc(w.Description)); tool.Description != d {
-			t.Errorf("%s description\n got: %q\nwant: %q", w.Name, tool.Description, d)
+		for _, d := range toolDiffs(t, tool, w) {
+			t.Errorf("%s: %s", w.Name, d)
 		}
-		schema := normalize(t, tool.InputSchema).(map[string]any)
-		props, _ := schema["properties"].(map[string]any)
-		if len(props) != len(w.InputSchema.Properties) {
-			t.Errorf("%s properties %v, want %v", w.Name, props, w.InputSchema.Properties)
+	}
+}
+
+// updateGolden keeps the records of the unchanged tools as they are, replaces those of the changed
+// ones and drops the removed ones.
+func updateGolden(t *testing.T, path string, tools []*mcp.Tool) {
+	var old []map[string]any
+	readJSON(t, path, &old)
+	var typed []goldenTool
+	readJSON(t, path, &typed)
+	byName := map[string]*mcp.Tool{}
+	for _, tool := range tools {
+		byName[tool.Name] = tool
+	}
+	record := func(tool *mcp.Tool) map[string]any {
+		return map[string]any{"name": tool.Name, "description": indentDoc(tool.Description),
+			"inputSchema": normalize(t, tool.InputSchema)}
+	}
+	// The recorded order first, then the new tools.
+	var out []map[string]any
+	for i, w := range typed {
+		tool := byName[w.Name]
+		switch {
+		case tool == nil:
+		case len(toolDiffs(t, tool, w)) == 0:
+			out = append(out, old[i])
+		default:
+			out = append(out, record(tool))
 		}
-		for name, p := range w.InputSchema.Properties {
-			gp, ok := props[name].(map[string]any)
-			if !ok {
-				t.Errorf("%s: missing argument %s", w.Name, name)
+		delete(byName, w.Name)
+	}
+	for _, tool := range tools {
+		if byName[tool.Name] != nil {
+			out = append(out, record(tool))
+		}
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	enc := json.NewEncoder(f)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(out); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The Args section of each description is what the model reads about the arguments, so it must
+// name every argument of the schema, and only those, with the schema's default.
+func TestDescriptionsMatchTheSchemas(t *testing.T) {
+	e := setup(t)
+	cs := e.connect(t, "a-read")
+	got, err := cs.ListTools(e.ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arg := regexp.MustCompile(`^    (\w+): .*?(?:\(default (.+)\))?$`)
+	pythonJSON := strings.NewReplacer("True", "true", "False", "false")
+	for _, tool := range got.Tools {
+		props, _ := normalize(t, tool.InputSchema).(map[string]any)["properties"].(map[string]any)
+		_, args, _ := strings.Cut(tool.Description, "Args:\n")
+		args, _, _ = strings.Cut(args, "\n\n")
+		described := map[string]bool{}
+		for _, line := range strings.Split(args, "\n") {
+			m := arg.FindStringSubmatch(line)
+			if m == nil {
 				continue
 			}
-			if p.Default != nil && !jsonEqual(gp["default"], p.Default) {
-				t.Errorf("%s.%s default %v, want %v", w.Name, name, gp["default"], p.Default)
+			described[m[1]] = true
+			prop, ok := props[m[1]].(map[string]any)
+			if !ok {
+				t.Errorf("%s describes %s, which is not an argument", tool.Name, m[1])
+				continue
 			}
-			if p.Enum != nil && !jsonEqual(gp["enum"], p.Enum) {
-				t.Errorf("%s.%s enum %v, want %v", w.Name, name, gp["enum"], p.Enum)
+			var want any
+			if m[2] != "" && (json.Unmarshal([]byte(pythonJSON.Replace(m[2])), &want) != nil || !jsonEqual(want, prop["default"])) {
+				t.Errorf("%s.%s: described default %s, schema default %v", tool.Name, m[1], m[2], prop["default"])
 			}
 		}
-		// Order carries no meaning in "required".
-		var required []string
-		names, _ := schema["required"].([]any)
-		for _, name := range names {
-			required = append(required, name.(string))
-		}
-		slices.Sort(required)
-		if want := slices.Sorted(slices.Values(w.InputSchema.Required)); !slices.Equal(required, want) {
-			t.Errorf("%s required %v, want %v", w.Name, required, w.InputSchema.Required)
+		for name := range props {
+			if !described[name] {
+				t.Errorf("%s does not describe argument %s", tool.Name, name)
+			}
 		}
 	}
 }

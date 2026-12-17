@@ -945,51 +945,41 @@
     }
   },
   {
-    "description": "Send a file such as a picture, raw audio, video or document via WhatsApp to the specified recipient. For group messages use the JID.\n\n    Args:\n        recipient: The recipient - either a phone number with country code but no + or other symbols,\n                 or a JID (e.g., \"123456789@s.whatsapp.net\" or a group JID like \"123456789@g.us\")\n        media_path: The absolute path to the media file to send (image, video, document)\n    ",
+    "description": "Send a file such as a picture, video or document via WhatsApp to the specified recipient. For group messages use the JID.\n    The kind comes from the file name's extension: images (jpg, png, gif, webp) and videos (mp4, mov, avi) are sent as such,\n    Ogg Opus audio (ogg, opus) as a voice note, anything else as a document. At most 16 MiB.\n\n    Args:\n        recipient: The recipient - either a phone number with country code but no + or other symbols,\n                 or a JID (e.g., \"123456789@s.whatsapp.net\" or a group JID like \"123456789@g.us\")\n        filename: The file name, with its extension (e.g. \"report.pdf\")\n        content_base64: The file content, base64 encoded\n        caption: Optional text shown with an image, video or document",
     "inputSchema": {
+      "additionalProperties": false,
       "properties": {
-        "media_path": {
-          "title": "Media Path",
+        "caption": {
+          "type": "string"
+        },
+        "content_base64": {
+          "type": "string"
+        },
+        "filename": {
           "type": "string"
         },
         "recipient": {
-          "title": "Recipient",
           "type": "string"
         }
       },
       "required": [
         "recipient",
-        "media_path"
+        "filename",
+        "content_base64"
       ],
-      "title": "send_fileArguments",
       "type": "object"
     },
-    "name": "send_file",
-    "outputSchema": {
-      "properties": {
-        "result": {
-          "additionalProperties": true,
-          "title": "Result",
-          "type": "object"
-        }
-      },
-      "required": [
-        "result"
-      ],
-      "title": "send_fileOutput",
-      "type": "object"
-    }
+    "name": "send_file"
   },
   {
-    "description": "Download media from a WhatsApp message and get the local file path.\n\n    Args:\n        message_id: The ID of the message containing the media\n        chat_jid: The JID of the chat containing the message\n\n    Returns:\n        A dictionary containing success status, a status message, and the file path if successful\n    ",
+    "description": "Download the media of a WhatsApp message (at most 16 MiB). Images and audio come back as image or audio content,\n    other files as an embedded resource; the result also has the media type, file name and MIME type.\n\n    Args:\n        message_id: The ID of the message containing the media\n        chat_jid: The JID of the chat containing the message",
     "inputSchema": {
+      "additionalProperties": false,
       "properties": {
         "chat_jid": {
-          "title": "Chat Jid",
           "type": "string"
         },
         "message_id": {
-          "title": "Message Id",
           "type": "string"
         }
       },
@@ -997,24 +987,9 @@
         "message_id",
         "chat_jid"
       ],
-      "title": "download_mediaArguments",
       "type": "object"
     },
-    "name": "download_media",
-    "outputSchema": {
-      "properties": {
-        "result": {
-          "additionalProperties": true,
-          "title": "Result",
-          "type": "object"
-        }
-      },
-      "required": [
-        "result"
-      ],
-      "title": "download_mediaOutput",
-      "type": "object"
-    }
+    "name": "download_media"
   },
   {
     "description": "Mark the unread incoming messages of a chat as read. Senders will see the blue ticks.\n\n    Args:\n        chat_jid: The JID of the chat (from list_unread_chats or list_chats)\n    ",
@@ -1367,38 +1342,22 @@
     }
   },
   {
-    "description": "Show who voted what in a poll sent with send_poll and, in groups, who has not voted yet.\n    Only votes received while the bridge was running are known.\n\n    Args:\n        chat_jid: The chat JID; uses the latest poll sent there when poll_id is empty\n        poll_id: The poll message ID returned by send_poll\n    ",
+    "description": "Show who voted what in a poll sent with send_poll and, in groups, who has not voted yet.\n    Only votes received while the session was connected are known.\n\n    Args:\n        chat_jid: The chat JID; uses the latest poll sent there when poll_id is empty\n        poll_id: The poll message ID returned by send_poll",
     "inputSchema": {
+      "additionalProperties": false,
       "properties": {
         "chat_jid": {
           "default": "",
-          "title": "Chat Jid",
           "type": "string"
         },
         "poll_id": {
           "default": "",
-          "title": "Poll Id",
           "type": "string"
         }
       },
-      "title": "get_poll_votesArguments",
       "type": "object"
     },
-    "name": "get_poll_votes",
-    "outputSchema": {
-      "properties": {
-        "result": {
-          "additionalProperties": true,
-          "title": "Result",
-          "type": "object"
-        }
-      },
-      "required": [
-        "result"
-      ],
-      "title": "get_poll_votesOutput",
-      "type": "object"
-    }
+    "name": "get_poll_votes"
   },
   {
     "description": "List the members of a WhatsApp group: count, then one \"name (number)\" per line.\n\n    Args:\n        group_jid: The group JID (ends with @g.us, from list_chats)\n    ",
@@ -1502,188 +1461,49 @@
     }
   },
   {
-    "description": "Send any audio file as a WhatsApp audio message to the specified recipient. For group messages use the JID. If it errors due to ffmpeg not being installed, use send_file instead.\n\n    Args:\n        recipient: The recipient - either a phone number with country code but no + or other symbols,\n                 or a JID (e.g., \"123456789@s.whatsapp.net\" or a group JID like \"123456789@g.us\")\n        media_path: The absolute path to the audio file to send (will be converted to Opus .ogg if it's not a .ogg file)\n    ",
+    "description": "Send an Ogg Opus audio file as a WhatsApp voice note to the specified recipient. For group messages use the JID.\n    Other audio formats are not converted: send them with send_file as a document.\n\n    Args:\n        recipient: The recipient - either a phone number with country code but no + or other symbols,\n                 or a JID (e.g., \"123456789@s.whatsapp.net\" or a group JID like \"123456789@g.us\")\n        content_base64: The Ogg Opus audio, base64 encoded",
     "inputSchema": {
+      "additionalProperties": false,
       "properties": {
-        "media_path": {
-          "title": "Media Path",
+        "content_base64": {
           "type": "string"
         },
         "recipient": {
-          "title": "Recipient",
           "type": "string"
         }
       },
       "required": [
         "recipient",
-        "media_path"
+        "content_base64"
       ],
-      "title": "send_audio_messageArguments",
       "type": "object"
     },
-    "name": "send_audio_message",
-    "outputSchema": {
-      "properties": {
-        "result": {
-          "additionalProperties": true,
-          "title": "Result",
-          "type": "object"
-        }
-      },
-      "required": [
-        "result"
-      ],
-      "title": "send_audio_messageOutput",
-      "type": "object"
-    }
+    "name": "send_audio_message"
   },
   {
-    "description": "Download the audio of a message and return its transcription in Portuguese, done locally with faster-whisper.\n\n    Args:\n        message_id: ID of the audio message\n        chat_jid: JID of the chat the message is in\n\n    Returns:\n        A dictionary with success, the transcribed text and the path of the downloaded file\n    ",
+    "description": "Block this session until an incoming message arrives or the time runs out.\n    Call it again with the returned `cursor` to keep waiting. When a message arrives, draft\n    the reply and show it to the user, without sending it.\n\n    Args:\n        chat_jids: Only wait for messages from these chats; all chats when omitted\n        timeout_seconds: How long to wait before returning with timed_out true (default 50)\n        cursor: The cursor returned by the previous call; omit on the first call\n\n    Returns:\n        A dictionary with the new incoming messages, the cursor to resume from, and timed_out",
     "inputSchema": {
-      "properties": {
-        "chat_jid": {
-          "title": "Chat Jid",
-          "type": "string"
-        },
-        "message_id": {
-          "title": "Message Id",
-          "type": "string"
-        }
-      },
-      "required": [
-        "message_id",
-        "chat_jid"
-      ],
-      "title": "transcribe_audioArguments",
-      "type": "object"
-    },
-    "name": "transcribe_audio",
-    "outputSchema": {
-      "properties": {
-        "result": {
-          "additionalProperties": true,
-          "title": "Result",
-          "type": "object"
-        }
-      },
-      "required": [
-        "result"
-      ],
-      "title": "transcribe_audioOutput",
-      "type": "object"
-    }
-  },
-  {
-    "description": "Follow these chats: each new incoming message reaches Claude Code as a channel event. Replaces any earlier watch.\n\n    Args:\n        chat_jids: The JIDs of the chats to follow (from list_chats)\n    ",
-    "inputSchema": {
+      "additionalProperties": false,
       "properties": {
         "chat_jids": {
           "items": {
             "type": "string"
           },
-          "title": "Chat Jids",
-          "type": "array"
-        }
-      },
-      "required": [
-        "chat_jids"
-      ],
-      "title": "watch_chatsArguments",
-      "type": "object"
-    },
-    "name": "watch_chats",
-    "outputSchema": {
-      "properties": {
-        "result": {
-          "additionalProperties": true,
-          "title": "Result",
-          "type": "object"
-        }
-      },
-      "required": [
-        "result"
-      ],
-      "title": "watch_chatsOutput",
-      "type": "object"
-    }
-  },
-  {
-    "description": "Stop following the chats set with watch_chats.",
-    "inputSchema": {
-      "properties": {},
-      "title": "unwatch_chatsArguments",
-      "type": "object"
-    },
-    "name": "unwatch_chats",
-    "outputSchema": {
-      "properties": {
-        "result": {
-          "additionalProperties": true,
-          "title": "Result",
-          "type": "object"
-        }
-      },
-      "required": [
-        "result"
-      ],
-      "title": "unwatch_chatsOutput",
-      "type": "object"
-    }
-  },
-  {
-    "description": "Block this session until an incoming message arrives or the time runs out.\n    Prefer `watch.py` running in the background (or `watch_chats` in Claude Code as a channel). Use this only in a\n    client without background runs, calling it again with the returned `cursor`. When a message arrives, draft\n    the reply and show it to the user, without sending it.\n\n    Args:\n        chat_jids: Only wait for messages from these chats; all chats when omitted\n        timeout_seconds: How long to wait before returning with timed_out true (default 50)\n        cursor: The cursor returned by the previous call; omit on the first call\n\n    Returns:\n        A dictionary with the new incoming messages, the cursor to resume from, and timed_out\n    ",
-    "inputSchema": {
-      "properties": {
-        "chat_jids": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Chat Jids"
+          "type": [
+            "null",
+            "array"
+          ]
         },
         "cursor": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Cursor"
+          "type": "string"
         },
         "timeout_seconds": {
           "default": 50,
-          "title": "Timeout Seconds",
-          "type": "integer"
+          "type": "number"
         }
       },
-      "title": "wait_for_messagesArguments",
       "type": "object"
     },
-    "name": "wait_for_messages",
-    "outputSchema": {
-      "properties": {
-        "result": {
-          "additionalProperties": true,
-          "title": "Result",
-          "type": "object"
-        }
-      },
-      "required": [
-        "result"
-      ],
-      "title": "wait_for_messagesOutput",
-      "type": "object"
-    }
+    "name": "wait_for_messages"
   }
 ]

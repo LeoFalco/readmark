@@ -63,22 +63,22 @@ type UnreadChat struct {
 
 // Result is the answer of the tools that act through the bridge.
 type Result struct {
-	Success bool    `json:"success"`
-	Message string  `json:"message,omitempty"`
-	Text    *string `json:"text,omitempty"`
-	// Set by download_media and transcribe_audio.
-	FilePath string `json:"file_path,omitempty"`
+	Success bool   `json:"success"`
+	Message string `json:"message,omitempty"`
+}
+
+// DownloadResult describes the media download_media returns next to it.
+type DownloadResult struct {
+	Success   bool   `json:"success"`
+	Message   string `json:"message,omitempty"`
+	MediaType string `json:"media_type"`
+	Filename  string `json:"filename"`
+	Mimetype  string `json:"mimetype"`
+	Size      int    `json:"size"`
 }
 
 type WaitResult struct {
 	Messages []Message `json:"messages"`
 	Cursor   string    `json:"cursor"`
 	TimedOut bool      `json:"timed_out"`
-}
-
-type WatchResult struct {
-	Success  bool     `json:"success"`
-	Message  string   `json:"message,omitempty"`
-	Watching []string `json:"watching,omitempty"`
-	Note     string   `json:"note,omitempty"`
 }
