@@ -310,6 +310,58 @@ func TestPairFailureRestoresStatus(t *testing.T) {
 	}
 }
 
+func TestFailedRepairDoesNotKeepTheSlot(t *testing.T) {
+	d := dbtest.Open(t)
+	d.Reset(t)
+	factory := &fakeFactory{code: "ABCD-1234"}
+	m := sessions.NewManager(d.App, factory, sessions.Options{MaxTenants: 1})
+	defer m.Close()
+	tenant := newTenant(t, d)
+	if _, err := m.Pair(context.Background(), tenant, "5511987654321"); err != nil {
+		t.Fatal(err)
+	}
+	// A second Pair replaces the pending one and fails: nothing is pairing any more.
+	factory.mu.Lock()
+	factory.pairErr = errors.New("boom")
+	factory.mu.Unlock()
+	if _, err := m.Pair(context.Background(), tenant, "5511987654321"); err == nil {
+		t.Fatal("second Pair succeeded")
+	}
+	if s := status(t, m, tenant); s != sessions.StatusUnpaired {
+		t.Fatalf("status = %s, want unpaired", s)
+	}
+	factory.mu.Lock()
+	factory.pairErr = nil
+	factory.mu.Unlock()
+	if _, err := m.Pair(context.Background(), newTenant(t, d), "5511987654322"); err != nil {
+		t.Fatalf("slot still taken: %v", err)
+	}
+}
+
+func TestStartAllResetsStalePairings(t *testing.T) {
+	d := dbtest.Open(t)
+	d.Reset(t)
+	ctx := context.Background()
+	stale, live := newTenant(t, d), newTenant(t, d)
+	m := sessions.NewManager(d.App, &fakeFactory{code: "ABCD-1234"}, sessions.Options{})
+	defer m.Close()
+	if _, err := m.Pair(ctx, live, "5511987654321"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Admin.Exec(ctx, "UPDATE tenants SET status = 'pairing' WHERE id = $1", stale); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.StartAll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if s := status(t, m, stale); s != sessions.StatusUnpaired {
+		t.Fatalf("stale pairing: %s", s)
+	}
+	if s := status(t, m, live); s != sessions.StatusPairing {
+		t.Fatalf("live pairing: %s", s)
+	}
+}
+
 func phone(t *testing.T, d *dbtest.DB, id uuid.UUID) string {
 	t.Helper()
 	var p *string

@@ -173,10 +173,16 @@ func (m *Manager) pair(ctx context.Context, tenantID uuid.UUID, phone string, p 
 	}
 	code, err := m.startPairing(ctx, tenantID, phone, p)
 	if err != nil {
-		// Give the slot back, with the number the tenant had before.
+		// Give the slot back, with the number the tenant had before. A previous "pairing" belonged
+		// to the pairing this call replaced, whose client is gone now: it becomes unpaired, or the
+		// slot would stay taken with nothing to free it.
+		restore := previous.status
+		if restore == StatusPairing {
+			restore = StatusUnpaired
+		}
 		if _, uerr := m.pool.Exec(context.WithoutCancel(ctx),
 			"UPDATE tenants SET status = $2, phone = $3 WHERE id = $1 AND status = 'pairing'",
-			tenantID, string(previous.status), previous.phone); uerr != nil {
+			tenantID, string(restore), previous.phone); uerr != nil {
 			m.opts.Log.Error("restore tenant status", "tenant", tenantID, "err", uerr)
 		}
 		return "", err
@@ -390,6 +396,20 @@ func (m *Manager) Logout(ctx context.Context, tenantID uuid.UUID) error {
 // disconnected and logged; one whose device is gone from the device store goes back to unpaired.
 // StartAll returns how many started and fails only when it cannot list the tenants.
 func (m *Manager) StartAll(ctx context.Context) (int, error) {
+	// A tenant left in "pairing" by an earlier process (restart while a code was pending) has no
+	// client that could finish the pairing; give its slot back.
+	m.mu.Lock()
+	live := make([]uuid.UUID, 0, len(m.pairings))
+	for id := range m.pairings {
+		live = append(live, id)
+	}
+	m.mu.Unlock()
+	if _, err := m.pool.Exec(ctx,
+		"UPDATE tenants SET status = 'unpaired' WHERE status = 'pairing' AND device_jid IS NULL AND NOT (id = ANY($1))",
+		live); err != nil {
+		return 0, fmt.Errorf("sessions: reset stale pairings: %w", err)
+	}
+
 	rows, err := m.pool.Query(ctx,
 		"SELECT id, device_jid FROM tenants WHERE device_jid IS NOT NULL AND status <> 'logged_out'")
 	if err != nil {
