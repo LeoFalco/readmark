@@ -31,10 +31,25 @@ One Go binary (`cmd/hub`) plus Postgres.
 | `internal/mcp` | the upstream tools served over `mcp.StreamableHTTPHandler`; each request carries the tenant and scopes from the access token in its context. Send/change tools require scope `wa:send`. |
 | `internal/oauth` | OAuth 2.1 authorization server: RFC 9728 protected resource metadata, RFC 8414 server metadata, RFC 7591 dynamic client registration, `/authorize` with PKCE S256 only, `/token` (authorization_code, refresh_token with rotation). Scopes `wa:read`, `wa:send`; consent screen pre-selects read-only. Access token TTL 1h. Tokens stored as SHA-256 hashes. |
 | `internal/login` | GitHub and Google login, signed session cookie. |
-| `internal/api` | REST `/v1` with personal API tokens (hashed). |
-| `internal/ratelimit` | per tenant: 60 requests/min on `/mcp` and `/v1`, 200 sends/day. Over the limit: HTTP 429 (MCP: tool error naming the limit). |
-| `internal/retention` | hourly job deleting messages older than the retention window. |
-| `internal/web` | server-rendered panel (`html/template` + htmx): login, pair number, session status (SSE), connected OAuth clients with revoke, API tokens, delete account. |
+| `internal/api` | REST `/v1` behind the same bearer middleware as `/mcp` (personal API tokens or OAuth access tokens): `GET /v1/chats`, `GET /v1/chats/{jid}/messages`, `GET /v1/messages/{id}?chat=`, `POST /v1/messages` (send text), `GET /v1/session`. Reads need `wa:read`, sending `wa:send` (403 otherwise). |
+| `internal/ratelimit` | in-memory token buckets: per tenant 60 requests/min shared by `/mcp` and `/v1` (HTTP 429 with `Retry-After`), 200 sends/day (every message the bridge sends: text, files, polls, reactions, edits, deletes, forwards; MCP tools answer a failed result naming the limit, REST answers 429), and 10 dynamic client registrations/hour per IP. |
+| `internal/jobs` | scheduler for the hourly jobs: retention (`store.DeleteOlderThan(now - HUB_RETENTION)`) and OAuth cleanup. Ticker and clock are injectable. |
+| `internal/web` | server-rendered panel (`html/template`): landing with the not-affiliated and waitlist notices, dashboard (session status polled every 4 s, pairing code, unpair), connected OAuth clients with revoke, API tokens, MCP connection instructions, delete account. |
+| `internal/app`, `cmd/hub` | configuration from the environment and the wiring of everything above; graceful shutdown on SIGTERM. |
+
+The panel's polling uses `internal/web/static/hx.js`, a few lines that implement the `hx-get` /
+`hx-trigger="every Ns"` / `hx-swap="outerHTML"` subset of htmx. The real htmx can replace that
+file (vendored, never from a CDN) without changing the templates.
+
+### Limits and the single instance
+
+The rate limits live in the memory of the process: the MVP runs one instance. With several
+instances each would apply its own copy of every limit (and a restart resets them). Moving to
+several instances needs a shared store for the buckets (Postgres or Redis).
+
+`wait_for_messages` waits at most 60 s per call (longer `timeout_seconds` are cut) and at most 2
+calls run at once per tenant; a third gets a tool error. Each poll of the store is its own short
+transaction, so no database connection is held while waiting.
 
 ## Data isolation
 
@@ -55,16 +70,43 @@ One Go binary (`cmd/hub`) plus Postgres.
 
 ## Configuration (env)
 
-`HUB_DATABASE_URL`, `HUB_BASE_URL`, `HUB_SESSION_KEY`, `HUB_GITHUB_CLIENT_ID`,
-`HUB_GITHUB_CLIENT_SECRET`, `HUB_GOOGLE_CLIENT_ID`, `HUB_GOOGLE_CLIENT_SECRET`,
-`HUB_MAX_TENANTS` (20), `HUB_RETENTION` (168h), `HUB_ADDR` (:8080).
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `HUB_DATABASE_URL` | required | the hub's Postgres; its role must not bypass row level security |
+| `HUB_DEVICE_DATABASE_URL` | `HUB_DATABASE_URL` | whatsmeow's device store (may use the owner role) |
+| `HUB_BASE_URL` | required | public URL, e.g. `https://hub.example`; issuer and `/mcp` resource |
+| `HUB_SESSION_KEY` | required | at least 32 bytes; signs cookies and CSRF tokens |
+| `HUB_GITHUB_CLIENT_ID`, `HUB_GITHUB_CLIENT_SECRET` | unset | GitHub login (both or neither) |
+| `HUB_GOOGLE_CLIENT_ID`, `HUB_GOOGLE_CLIENT_SECRET` | unset | Google login (both or neither) |
+| `HUB_MAX_TENANTS` | 20 | paired or pairing sessions; more pairings get the waitlist message |
+| `HUB_MAX_ACCOUNTS` | 200 | accounts login creates (0: no cap); signed-in accounts without a slot are the waitlist |
+| `HUB_RETENTION` | 168h | message history window (at least 1h) |
+| `HUB_ADDR` | `:8080` | listen address |
+| `HUB_RATE_REQUESTS_PER_MINUTE` | 60 | per tenant on `/mcp` and `/v1` (0 disables) |
+| `HUB_RATE_SENDS_PER_DAY` | 200 | per tenant (0 disables) |
+| `HUB_RATE_REGISTERS_PER_HOUR` | 10 | dynamic client registrations per client IP (0 disables) |
+| `HUB_TRUST_PROXY` | off | `1` takes the client IP from the last `X-Forwarded-For` entry; set it behind Caddy, never when the service is reachable directly |
+| `HUB_ALLOW_RLS_BYPASS` | off | `1` accepts a superuser or BYPASSRLS role; local development only |
+
+## Data lifecycle
+
+- Retention (hourly): messages older than `HUB_RETENTION`, polls created before it (with their
+  votes), and chats left without messages whose last activity is older. Contacts are kept: they are
+  the address book synced from the phone, not conversation history, and the tools need them to name
+  people; they go with the account.
+- OAuth cleanup (hourly): expired codes, token pairs whose refresh token expired, expired web
+  sessions, and clients registered more than 24 h ago with no code or token left.
+- Deleting the account (panel, confirmed by typing `delete`) unlinks the device, deletes its keys
+  from the device store and deletes the tenant row, which cascades to users, identities, web
+  sessions, chats, messages, contacts, polls, OAuth grants and API tokens.
+- A restart resets tenants left in `pairing` (their client is gone) to `unpaired`.
 
 ## Operations
 
 - GCP e2-micro (us-central1) running Docker Compose: `hub` + Caddy (automatic TLS). Postgres on
   Neon. 1 GB swap.
 - GitHub Actions: test, build image, push to GHCR, deploy over SSH (`docker compose pull && up -d`).
-- `/healthz` returns 200 when the database answers.
+- `/healthz` returns 200 when the database answers a ping, 503 otherwise; no auth.
 - Logs with `log/slog` as JSON.
 
 ## Definition of done
