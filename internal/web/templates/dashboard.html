@@ -1,0 +1,41 @@
+{{define "content"}}
+<h1>Dashboard</h1>
+{{template "status" .}}
+
+{{with .Data}}
+{{if .Code}}
+<section class="card pair-code">
+  <h2>Your pairing code</h2>
+  <p class="code" id="pair-code">{{.Code}}</p>
+  <ol>
+    <li>Open WhatsApp on your phone.</li>
+    <li>Go to <strong>WhatsApp &gt; Linked devices &gt; Link a device</strong>.</li>
+    <li>Choose <strong>Link with phone number instead</strong> and type the code above.</li>
+  </ol>
+  <p class="muted">The code expires after a few minutes. The status above changes to Connected when the phone accepts it.</p>
+</section>
+{{else if .Status.CanPair}}
+<section class="card">
+  <h2>Pair your number</h2>
+  <form method="post" action="/dashboard/pair">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label for="phone">Phone number with country code</label>
+    <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="5511987654321" value="{{.Phone}}" required>
+    <button type="submit">Get pairing code</button>
+  </form>
+  <p class="muted">You will type the code on your phone under WhatsApp &gt; Linked devices &gt; Link with phone number.</p>
+</section>
+{{end}}
+
+{{if .Status.Paired}}
+<section class="card">
+  <h2>Unpair</h2>
+  <p>Unlink this device from your WhatsApp. Stored messages stay until they expire; agents lose access to new ones.</p>
+  <form method="post" action="/dashboard/unpair">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <button type="submit" class="danger">Unpair</button>
+  </form>
+</section>
+{{end}}
+{{end}}
+{{end}}

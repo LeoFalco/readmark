@@ -1,0 +1,32 @@
+{{define "content"}}
+<h1>Connect an agent</h1>
+<p>The MCP server of your account is at:</p>
+<pre id="mcp-url">{{.Data}}</pre>
+<p class="muted">Agents sign in with OAuth: the first time, a browser window asks you to allow access. Read-only is the
+default; tick "Also allow sending" on that screen only for agents you trust to send messages.</p>
+
+<section class="card">
+  <h2>Claude Code</h2>
+  <pre>claude mcp add --transport http hub {{.Data}}</pre>
+  <p class="muted">Then run <code>/mcp</code> in Claude Code and choose hub to sign in.</p>
+</section>
+
+<section class="card">
+  <h2>Claude (web and desktop)</h2>
+  <p>Settings &gt; Connectors &gt; Add custom connector, and paste the URL above.</p>
+</section>
+
+<section class="card">
+  <h2>Codex</h2>
+  <p>Add to <code>~/.codex/config.toml</code>:</p>
+  <pre>[mcp_servers.hub]
+url = "{{.Data}}"</pre>
+  <p class="muted">Then run <code>codex mcp login hub</code>.</p>
+</section>
+
+<section class="card">
+  <h2>REST API</h2>
+  <p>Create a token under <a href="/tokens">API tokens</a>, then:</p>
+  <pre>curl -H "Authorization: Bearer $HUB_TOKEN" {{.BaseURL}}/v1/chats</pre>
+</section>
+{{end}}

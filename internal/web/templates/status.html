@@ -1,0 +1,5 @@
+{{define "status"}}{{with .Data.Status}}<section id="status" class="card status-{{.State}}" hx-get="/dashboard/status" hx-trigger="every 4s" hx-swap="outerHTML">
+  <h2>Session</h2>
+  <p class="state"><span class="dot"></span> <strong>{{.Label}}</strong>{{if .Phone}} &middot; {{.Phone}}{{end}}</p>
+  <p class="muted">{{.Help}}{{if .PairedAt}} Linked since {{time .PairedAt}}.{{end}}</p>
+</section>{{end}}{{end}}

@@ -1,0 +1,16 @@
+{{define "content"}}
+<h1>Account</h1>
+<p>Signed in{{if .User.Email}} as <strong>{{.User.Email}}</strong>{{end}} with {{.User.Provider}}.</p>
+
+<section class="card danger-zone">
+  <h2>Delete account</h2>
+  <p>This unlinks your WhatsApp number and deletes your account with all its data: stored messages, chats,
+  contacts, connected apps and API tokens. It cannot be undone.</p>
+  <form method="post" action="/account/delete">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label for="confirm">Type <strong>{{.Data}}</strong> to confirm</label>
+    <input id="confirm" name="confirm" autocomplete="off" required>
+    <button type="submit" class="danger">Delete my account</button>
+  </form>
+</section>
+{{end}}

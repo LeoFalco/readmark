@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{.Title}}{{if ne .Title "hub"}} - hub{{end}}</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/hx.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">hub</a>
+  {{if .User}}
+  <nav>
+    <a href="/dashboard"{{if eq .Active "dashboard"}} aria-current="page"{{end}}>Dashboard</a>
+    <a href="/connect"{{if eq .Active "connect"}} aria-current="page"{{end}}>Connect</a>
+    <a href="/apps"{{if eq .Active "apps"}} aria-current="page"{{end}}>Connected apps</a>
+    <a href="/tokens"{{if eq .Active "tokens"}} aria-current="page"{{end}}>API tokens</a>
+    <a href="/account"{{if eq .Active "account"}} aria-current="page"{{end}}>Account</a>
+  </nav>
+  <form method="post" action="/logout" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit" class="link">Sign out</button>
+  </form>
+  {{end}}
+</header>
+<main>
+{{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
+{{if .Notice}}<p class="notice">{{.Notice}}</p>{{end}}
+{{template "content" .}}
+</main>
+<footer>
+  hub is an independent hobby project. It is not affiliated with, endorsed by or sponsored by WhatsApp or Meta.
+</footer>
+</body>
+</html>
