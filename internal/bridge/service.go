@@ -100,8 +100,35 @@ type Service struct {
 	presenceWait      time.Duration
 	mediaRetryTimeout time.Duration
 
+	// sendGuard, when set, is asked before every message the tenant's client sends to WhatsApp
+	// (text, files, polls, reactions, edits, deletes, forwards); an error refuses the send.
+	sendGuard func(ctx context.Context, tenantID uuid.UUID) error
+
 	mu      sync.Mutex
 	tenants map[uuid.UUID]*tenantState
+}
+
+// SetSendGuard sets the check made before every message a tenant sends (the daily send limit).
+// Call it before serving requests.
+func (s *Service) SetSendGuard(fn func(ctx context.Context, tenantID uuid.UUID) error) {
+	s.sendGuard = fn
+}
+
+// Forget drops what the service keeps in memory for a tenant (after the account is deleted).
+func (s *Service) Forget(tenantID uuid.UUID) { s.forget(tenantID) }
+
+// guarded is a tenant's client whose sends pass the service's send guard first.
+type guarded struct {
+	WhatsApp
+	tenant uuid.UUID
+	guard  func(ctx context.Context, tenantID uuid.UUID) error
+}
+
+func (g guarded) SendMessage(ctx context.Context, to types.JID, msg *waE2E.Message, extra ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error) {
+	if err := g.guard(ctx, g.tenant); err != nil {
+		return whatsmeow.SendResponse{}, err
+	}
+	return g.WhatsApp.SendMessage(ctx, to, msg, extra...)
 }
 
 // tenantState is what a tenant's requests wait for from its events.
@@ -169,6 +196,9 @@ func (s *Service) session(tenantID uuid.UUID) (*session, error) {
 	}
 	if wa.DeviceID() == nil {
 		return nil, ErrNotConnected
+	}
+	if s.sendGuard != nil {
+		wa = guarded{WhatsApp: wa, tenant: tenantID, guard: s.sendGuard}
 	}
 	return &session{Service: s, tenant: tenantID, wa: wa, st: s.state(tenantID)}, nil
 }

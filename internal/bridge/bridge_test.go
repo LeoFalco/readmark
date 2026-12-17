@@ -347,3 +347,28 @@ func TestWhatsmeowClientIsABridgeClient(t *testing.T) {
 		t.Fatalf("%T does not implement bridge.WhatsApp", client)
 	}
 }
+
+func TestSendGuardRefusesEverySendKind(t *testing.T) {
+	e := setup(t)
+	limit := errors.New("rate limit reached: at most 0 sends per day")
+	calls := 0
+	e.svc.SetSendGuard(func(_ context.Context, tenant uuid.UUID) error {
+		calls++
+		if tenant != e.tenant {
+			t.Errorf("guard asked for tenant %s", tenant)
+		}
+		return limit
+	})
+	if _, err := e.svc.SendMessage(e.ctx, e.tenant, bridge.SendRequest{Recipient: alice, Message: "x"}); !errors.Is(err, limit) {
+		t.Fatalf("SendMessage: %v", err)
+	}
+	if _, err := e.svc.SendFile(e.ctx, e.tenant, bridge.FileRequest{Recipient: alice, Filename: "a.pdf", Data: []byte("x")}); !errors.Is(err, limit) {
+		t.Fatalf("SendFile: %v", err)
+	}
+	if out, err := e.svc.SendPoll(e.ctx, e.tenant, alice, "q", []string{"a", "b"}, 1); err == nil && !strings.Contains(out, "rate limit") {
+		t.Fatalf("SendPoll: %q", out)
+	}
+	if n := len(e.wa.SentMessages()); n != 0 || calls < 3 {
+		t.Fatalf("%d messages sent, guard asked %d times", n, calls)
+	}
+}
