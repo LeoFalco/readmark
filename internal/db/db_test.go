@@ -24,11 +24,14 @@ func TestMigrateIsIdempotent(t *testing.T) {
 		return n
 	}
 	before := count()
+	if before == 0 {
+		t.Fatal("schema_migrations is empty after the first Migrate")
+	}
 	if err := db.Migrate(ctx, d.Admin); err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if after := count(); before == 0 || after != before {
-		t.Fatalf("schema_migrations has %d rows after a second Migrate, %d before", after, before)
+	if n := count(); n != before {
+		t.Fatalf("schema_migrations has %d rows after the second Migrate, want %d", n, before)
 	}
 }
 
