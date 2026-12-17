@@ -18,6 +18,8 @@ services:
     env_file: .env
     environment:
       HUB_ADDR: ":8080"
+      # Caddy is the only way in, so client IPs come from X-Forwarded-For.
+      HUB_TRUST_PROXY: "1"
       # Soft heap limit below the container limit so the GC works harder before the OOM killer.
       GOMEMLIMIT: 360MiB
     restart: unless-stopped
