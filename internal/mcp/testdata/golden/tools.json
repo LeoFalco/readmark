@@ -1,0 +1,1689 @@
+[
+  {
+    "description": "Search WhatsApp contacts by name or phone number.\n\n    Args:\n        query: Search term to match against contact names or phone numbers\n    ",
+    "inputSchema": {
+      "properties": {
+        "query": {
+          "title": "Query",
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "title": "search_contactsArguments",
+      "type": "object"
+    },
+    "name": "search_contacts",
+    "outputSchema": {
+      "$defs": {
+        "Contact": {
+          "properties": {
+            "jid": {
+              "title": "Jid",
+              "type": "string"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            },
+            "phone_number": {
+              "title": "Phone Number",
+              "type": "string"
+            }
+          },
+          "required": [
+            "phone_number",
+            "name",
+            "jid"
+          ],
+          "title": "Contact",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "result": {
+          "items": {
+            "$ref": "#/$defs/Contact"
+          },
+          "title": "Result",
+          "type": "array"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "search_contactsOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Get WhatsApp messages matching specified criteria with optional context.\n\n    Args:\n        after: Optional ISO-8601 formatted string to only return messages after this date\n        before: Optional ISO-8601 formatted string to only return messages before this date\n        sender_phone_number: Optional phone number to filter messages by sender\n        chat_jid: Optional chat JID to filter messages by chat\n        query: Optional search term to filter messages by content\n        limit: Maximum number of messages to return (default 20)\n        page: Page number for pagination (default 0)\n        include_context: Whether to include messages before and after matches (default True)\n        context_before: Number of messages to include before each match (default 1)\n        context_after: Number of messages to include after each match (default 1)\n    ",
+    "inputSchema": {
+      "properties": {
+        "after": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "After"
+        },
+        "before": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Before"
+        },
+        "chat_jid": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chat Jid"
+        },
+        "context_after": {
+          "default": 1,
+          "title": "Context After",
+          "type": "integer"
+        },
+        "context_before": {
+          "default": 1,
+          "title": "Context Before",
+          "type": "integer"
+        },
+        "include_context": {
+          "default": true,
+          "title": "Include Context",
+          "type": "boolean"
+        },
+        "limit": {
+          "default": 20,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "page": {
+          "default": 0,
+          "title": "Page",
+          "type": "integer"
+        },
+        "query": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Query"
+        },
+        "sender_phone_number": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sender Phone Number"
+        }
+      },
+      "title": "list_messagesArguments",
+      "type": "object"
+    },
+    "name": "list_messages",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "title": "Result",
+          "type": "string"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "list_messagesOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Get WhatsApp chats matching specified criteria.\n\n    Args:\n        query: Optional search term to filter chats by name or JID\n        limit: Maximum number of chats to return (default 20)\n        page: Page number for pagination (default 0)\n        include_last_message: Whether to include the last message in each chat (default True)\n        sort_by: Field to sort results by, either \"last_active\" or \"name\" (default \"last_active\")\n    ",
+    "inputSchema": {
+      "properties": {
+        "include_last_message": {
+          "default": true,
+          "title": "Include Last Message",
+          "type": "boolean"
+        },
+        "limit": {
+          "default": 20,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "page": {
+          "default": 0,
+          "title": "Page",
+          "type": "integer"
+        },
+        "query": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Query"
+        },
+        "sort_by": {
+          "default": "last_active",
+          "enum": [
+            "last_active",
+            "name"
+          ],
+          "title": "Sort By",
+          "type": "string"
+        }
+      },
+      "title": "list_chatsArguments",
+      "type": "object"
+    },
+    "name": "list_chats",
+    "outputSchema": {
+      "$defs": {
+        "Chat": {
+          "properties": {
+            "jid": {
+              "title": "Jid",
+              "type": "string"
+            },
+            "last_is_from_me": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Last Is From Me"
+            },
+            "last_message": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Last Message"
+            },
+            "last_message_time": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last Message Time"
+            },
+            "last_sender": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Last Sender"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            }
+          },
+          "required": [
+            "jid",
+            "name",
+            "last_message_time"
+          ],
+          "title": "Chat",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "result": {
+          "items": {
+            "$ref": "#/$defs/Chat"
+          },
+          "title": "Result",
+          "type": "array"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "list_chatsOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Get WhatsApp chat metadata by JID.\n\n    Args:\n        chat_jid: The JID of the chat to retrieve\n        include_last_message: Whether to include the last message (default True)\n    ",
+    "inputSchema": {
+      "properties": {
+        "chat_jid": {
+          "title": "Chat Jid",
+          "type": "string"
+        },
+        "include_last_message": {
+          "default": true,
+          "title": "Include Last Message",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "chat_jid"
+      ],
+      "title": "get_chatArguments",
+      "type": "object"
+    },
+    "name": "get_chat",
+    "outputSchema": {
+      "$defs": {
+        "Chat": {
+          "properties": {
+            "jid": {
+              "title": "Jid",
+              "type": "string"
+            },
+            "last_is_from_me": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Last Is From Me"
+            },
+            "last_message": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Last Message"
+            },
+            "last_message_time": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last Message Time"
+            },
+            "last_sender": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Last Sender"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            }
+          },
+          "required": [
+            "jid",
+            "name",
+            "last_message_time"
+          ],
+          "title": "Chat",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "result": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Chat"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "get_chatOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Get WhatsApp chat metadata by sender phone number.\n\n    Args:\n        sender_phone_number: The phone number to search for\n    ",
+    "inputSchema": {
+      "properties": {
+        "sender_phone_number": {
+          "title": "Sender Phone Number",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sender_phone_number"
+      ],
+      "title": "get_direct_chat_by_contactArguments",
+      "type": "object"
+    },
+    "name": "get_direct_chat_by_contact",
+    "outputSchema": {
+      "$defs": {
+        "Chat": {
+          "properties": {
+            "jid": {
+              "title": "Jid",
+              "type": "string"
+            },
+            "last_is_from_me": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Last Is From Me"
+            },
+            "last_message": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Last Message"
+            },
+            "last_message_time": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last Message Time"
+            },
+            "last_sender": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Last Sender"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            }
+          },
+          "required": [
+            "jid",
+            "name",
+            "last_message_time"
+          ],
+          "title": "Chat",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "result": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Chat"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "get_direct_chat_by_contactOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Get all WhatsApp chats involving the contact.\n\n    Args:\n        jid: The contact's JID to search for\n        limit: Maximum number of chats to return (default 20)\n        page: Page number for pagination (default 0)\n    ",
+    "inputSchema": {
+      "properties": {
+        "jid": {
+          "title": "Jid",
+          "type": "string"
+        },
+        "limit": {
+          "default": 20,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "page": {
+          "default": 0,
+          "title": "Page",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "jid"
+      ],
+      "title": "get_contact_chatsArguments",
+      "type": "object"
+    },
+    "name": "get_contact_chats",
+    "outputSchema": {
+      "$defs": {
+        "Chat": {
+          "properties": {
+            "jid": {
+              "title": "Jid",
+              "type": "string"
+            },
+            "last_is_from_me": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Last Is From Me"
+            },
+            "last_message": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Last Message"
+            },
+            "last_message_time": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last Message Time"
+            },
+            "last_sender": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Last Sender"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            }
+          },
+          "required": [
+            "jid",
+            "name",
+            "last_message_time"
+          ],
+          "title": "Chat",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "result": {
+          "items": {
+            "$ref": "#/$defs/Chat"
+          },
+          "title": "Result",
+          "type": "array"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "get_contact_chatsOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Get most recent WhatsApp message involving the contact.\n\n    Args:\n        jid: The JID of the contact to search for\n    ",
+    "inputSchema": {
+      "properties": {
+        "jid": {
+          "title": "Jid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "jid"
+      ],
+      "title": "get_last_interactionArguments",
+      "type": "object"
+    },
+    "name": "get_last_interaction",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Result"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "get_last_interactionOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Get context around a specific WhatsApp message.\n\n    Args:\n        message_id: The ID of the message to get context for\n        before: Number of messages to include before the target message (default 5)\n        after: Number of messages to include after the target message (default 5)\n        chat_jid: Optional chat JID of the message, needed when the same ID exists in more than one chat\n    ",
+    "inputSchema": {
+      "properties": {
+        "after": {
+          "default": 5,
+          "title": "After",
+          "type": "integer"
+        },
+        "before": {
+          "default": 5,
+          "title": "Before",
+          "type": "integer"
+        },
+        "chat_jid": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chat Jid"
+        },
+        "message_id": {
+          "title": "Message Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message_id"
+      ],
+      "title": "get_message_contextArguments",
+      "type": "object"
+    },
+    "name": "get_message_context",
+    "outputSchema": {
+      "$defs": {
+        "Message": {
+          "properties": {
+            "chat_jid": {
+              "title": "Chat Jid",
+              "type": "string"
+            },
+            "chat_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Chat Name"
+            },
+            "content": {
+              "title": "Content",
+              "type": "string"
+            },
+            "deleted": {
+              "default": false,
+              "title": "Deleted",
+              "type": "boolean"
+            },
+            "edited": {
+              "default": false,
+              "title": "Edited",
+              "type": "boolean"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "is_from_me": {
+              "title": "Is From Me",
+              "type": "boolean"
+            },
+            "media_type": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Media Type"
+            },
+            "sender": {
+              "title": "Sender",
+              "type": "string"
+            },
+            "sender_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Sender Name"
+            },
+            "timestamp": {
+              "format": "date-time",
+              "title": "Timestamp",
+              "type": "string"
+            }
+          },
+          "required": [
+            "timestamp",
+            "sender",
+            "content",
+            "is_from_me",
+            "chat_jid",
+            "id"
+          ],
+          "title": "Message",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "after": {
+          "items": {
+            "$ref": "#/$defs/Message"
+          },
+          "title": "After",
+          "type": "array"
+        },
+        "before": {
+          "items": {
+            "$ref": "#/$defs/Message"
+          },
+          "title": "Before",
+          "type": "array"
+        },
+        "message": {
+          "$ref": "#/$defs/Message"
+        }
+      },
+      "required": [
+        "message",
+        "before",
+        "after"
+      ],
+      "title": "MessageContext",
+      "type": "object"
+    }
+  },
+  {
+    "description": "List chats with unread incoming messages, most recent first.\n\n    A chat counts as read up to the owner's last read receipt (reading on the phone)\n    or the owner's last sent message in it, whichever is later.\n\n    Args:\n        limit: Maximum number of chats to return (default 20)\n    ",
+    "inputSchema": {
+      "properties": {
+        "limit": {
+          "default": 20,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "title": "list_unread_chatsArguments",
+      "type": "object"
+    },
+    "name": "list_unread_chats",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Result",
+          "type": "array"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "list_unread_chatsOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Send a WhatsApp message to a person or group. For group chats use the JID.\n\n    Args:\n        recipient: The recipient - either a phone number with country code but no + or other symbols,\n                 or a JID (e.g., \"123456789@s.whatsapp.net\" or a group JID like \"123456789@g.us\")\n        message: The message text to send\n        reply_to: Optional message ID (from list_messages) to reply quoting it\n        mentions: Optional phone numbers or JIDs to mention; the text must contain \"@<number>\" for each\n    ",
+    "inputSchema": {
+      "properties": {
+        "mentions": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mentions"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "recipient": {
+          "title": "Recipient",
+          "type": "string"
+        },
+        "reply_to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reply To"
+        }
+      },
+      "required": [
+        "recipient",
+        "message"
+      ],
+      "title": "send_messageArguments",
+      "type": "object"
+    },
+    "name": "send_message",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "send_messageOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Send a file such as a picture, raw audio, video or document via WhatsApp to the specified recipient. For group messages use the JID.\n\n    Args:\n        recipient: The recipient - either a phone number with country code but no + or other symbols,\n                 or a JID (e.g., \"123456789@s.whatsapp.net\" or a group JID like \"123456789@g.us\")\n        media_path: The absolute path to the media file to send (image, video, document)\n    ",
+    "inputSchema": {
+      "properties": {
+        "media_path": {
+          "title": "Media Path",
+          "type": "string"
+        },
+        "recipient": {
+          "title": "Recipient",
+          "type": "string"
+        }
+      },
+      "required": [
+        "recipient",
+        "media_path"
+      ],
+      "title": "send_fileArguments",
+      "type": "object"
+    },
+    "name": "send_file",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "send_fileOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Download media from a WhatsApp message and get the local file path.\n\n    Args:\n        message_id: The ID of the message containing the media\n        chat_jid: The JID of the chat containing the message\n\n    Returns:\n        A dictionary containing success status, a status message, and the file path if successful\n    ",
+    "inputSchema": {
+      "properties": {
+        "chat_jid": {
+          "title": "Chat Jid",
+          "type": "string"
+        },
+        "message_id": {
+          "title": "Message Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message_id",
+        "chat_jid"
+      ],
+      "title": "download_mediaArguments",
+      "type": "object"
+    },
+    "name": "download_media",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "download_mediaOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Mark the unread incoming messages of a chat as read. Senders will see the blue ticks.\n\n    Args:\n        chat_jid: The JID of the chat (from list_unread_chats or list_chats)\n    ",
+    "inputSchema": {
+      "properties": {
+        "chat_jid": {
+          "title": "Chat Jid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "chat_jid"
+      ],
+      "title": "mark_chat_readArguments",
+      "type": "object"
+    },
+    "name": "mark_chat_read",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "mark_chat_readOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "React to a message with an emoji. An empty emoji removes the reaction.\n\n    Args:\n        chat_jid: The JID of the chat the message is in\n        message_id: The message ID (from list_messages)\n        emoji: A single emoji, e.g. \"👍\", or \"\" to remove\n    ",
+    "inputSchema": {
+      "properties": {
+        "chat_jid": {
+          "title": "Chat Jid",
+          "type": "string"
+        },
+        "emoji": {
+          "title": "Emoji",
+          "type": "string"
+        },
+        "message_id": {
+          "title": "Message Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "chat_jid",
+        "message_id",
+        "emoji"
+      ],
+      "title": "send_reactionArguments",
+      "type": "object"
+    },
+    "name": "send_reaction",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "send_reactionOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Replace the text of a text message you sent, up to 15 minutes after sending it.\n\n    Args:\n        chat_jid: The JID of the chat the message is in\n        message_id: The message ID (returned by send_message)\n        message: The new text\n    ",
+    "inputSchema": {
+      "properties": {
+        "chat_jid": {
+          "title": "Chat Jid",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "message_id": {
+          "title": "Message Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "chat_jid",
+        "message_id",
+        "message"
+      ],
+      "title": "edit_messageArguments",
+      "type": "object"
+    },
+    "name": "edit_message",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "edit_messageOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Delete a message you sent for everyone in the chat, up to 60 hours after sending it. It cannot be undone.\n\n    Args:\n        chat_jid: The JID of the chat the message is in\n        message_id: The message ID (returned by send_message)\n    ",
+    "inputSchema": {
+      "properties": {
+        "chat_jid": {
+          "title": "Chat Jid",
+          "type": "string"
+        },
+        "message_id": {
+          "title": "Message Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "chat_jid",
+        "message_id"
+      ],
+      "title": "delete_messageArguments",
+      "type": "object"
+    },
+    "name": "delete_message",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "delete_messageOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Show \"typing…\" or \"recording audio…\" in a chat while working out a reply, or stop it.\n    WhatsApp hides the indicator by itself after a while, or when a message is sent; call again to keep it.\n    Always finish with state \"paused\": until then the account shows as online and the phone gets no notifications.\n\n    Args:\n        chat_jid: The chat JID (group ends with @g.us) or a phone number with country code\n        state: \"typing\", \"recording\" (audio) or \"paused\" to stop\n    ",
+    "inputSchema": {
+      "properties": {
+        "chat_jid": {
+          "title": "Chat Jid",
+          "type": "string"
+        },
+        "state": {
+          "default": "typing",
+          "enum": [
+            "typing",
+            "recording",
+            "paused"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "chat_jid"
+      ],
+      "title": "set_typingArguments",
+      "type": "object"
+    },
+    "name": "set_typing",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "set_typingOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Tell whether a contact is online now and, if not, when they were last seen.\n    The contact's privacy settings (or yours) may hide the last seen; then the answer says so.\n    Takes a few seconds, and shows your account as online for that time.\n\n    Args:\n        recipient: Phone number with country code (no + or symbols) or the contact JID\n    ",
+    "inputSchema": {
+      "properties": {
+        "recipient": {
+          "title": "Recipient",
+          "type": "string"
+        }
+      },
+      "required": [
+        "recipient"
+      ],
+      "title": "get_last_seenArguments",
+      "type": "object"
+    },
+    "name": "get_last_seen",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "get_last_seenOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Forward a text, image, video, audio or document message to another chat, shown with WhatsApp's \"Forwarded\" label.\n\n    Args:\n        chat_jid: The JID of the chat the message is in\n        message_id: The message ID (from list_messages)\n        recipient: A phone number with country code but no + or other symbols, or a JID (group JIDs end with @g.us)\n    ",
+    "inputSchema": {
+      "properties": {
+        "chat_jid": {
+          "title": "Chat Jid",
+          "type": "string"
+        },
+        "message_id": {
+          "title": "Message Id",
+          "type": "string"
+        },
+        "recipient": {
+          "title": "Recipient",
+          "type": "string"
+        }
+      },
+      "required": [
+        "chat_jid",
+        "message_id",
+        "recipient"
+      ],
+      "title": "forward_messageArguments",
+      "type": "object"
+    },
+    "name": "forward_message",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "forward_messageOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Add people to a WhatsApp group. Requires being an admin of the group.\n\n    Args:\n        group_jid: The group JID (ends with @g.us, from list_chats)\n        participants: Phone numbers with country code (no + or symbols) or contact JIDs\n    ",
+    "inputSchema": {
+      "properties": {
+        "group_jid": {
+          "title": "Group Jid",
+          "type": "string"
+        },
+        "participants": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Participants",
+          "type": "array"
+        }
+      },
+      "required": [
+        "group_jid",
+        "participants"
+      ],
+      "title": "add_group_participantsArguments",
+      "type": "object"
+    },
+    "name": "add_group_participants",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "add_group_participantsOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Send a native WhatsApp poll to a chat or group.\n\n    Args:\n        chat_jid: The chat JID (group ends with @g.us) or a phone number with country code\n        question: The poll question\n        options: 2 to 12 answer options\n        selectable_count: How many options each person may pick; 1 = single choice, 0 = any number\n    ",
+    "inputSchema": {
+      "properties": {
+        "chat_jid": {
+          "title": "Chat Jid",
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "question": {
+          "title": "Question",
+          "type": "string"
+        },
+        "selectable_count": {
+          "default": 1,
+          "title": "Selectable Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "chat_jid",
+        "question",
+        "options"
+      ],
+      "title": "send_pollArguments",
+      "type": "object"
+    },
+    "name": "send_poll",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "send_pollOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Show who voted what in a poll sent with send_poll and, in groups, who has not voted yet.\n    Only votes received while the bridge was running are known.\n\n    Args:\n        chat_jid: The chat JID; uses the latest poll sent there when poll_id is empty\n        poll_id: The poll message ID returned by send_poll\n    ",
+    "inputSchema": {
+      "properties": {
+        "chat_jid": {
+          "default": "",
+          "title": "Chat Jid",
+          "type": "string"
+        },
+        "poll_id": {
+          "default": "",
+          "title": "Poll Id",
+          "type": "string"
+        }
+      },
+      "title": "get_poll_votesArguments",
+      "type": "object"
+    },
+    "name": "get_poll_votes",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "get_poll_votesOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "List the members of a WhatsApp group: count, then one \"name (number)\" per line.\n\n    Args:\n        group_jid: The group JID (ends with @g.us, from list_chats)\n    ",
+    "inputSchema": {
+      "properties": {
+        "group_jid": {
+          "title": "Group Jid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "group_jid"
+      ],
+      "title": "get_group_participantsArguments",
+      "type": "object"
+    },
+    "name": "get_group_participants",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "get_group_participantsOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Check whether phone numbers are on WhatsApp, one line per number.\n\n    A registered number comes with the JID WhatsApp resolved for it, which can differ from the number\n    given (for example a Brazilian mobile with or without the ninth digit); send to that JID. Business\n    accounts also show their verified name.\n\n    Args:\n        phones: Phone numbers with the country code, e.g. [\"5511999990000\"]\n    ",
+    "inputSchema": {
+      "properties": {
+        "phones": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Phones",
+          "type": "array"
+        }
+      },
+      "required": [
+        "phones"
+      ],
+      "title": "check_whatsapp_numbersArguments",
+      "type": "object"
+    },
+    "name": "check_whatsapp_numbers",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "check_whatsapp_numbersOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Ask the phone for messages older than the oldest one stored for a chat, then read them with list_messages.\n    The phone must be online. Waits up to 45 s for the answer and reports how many older messages were stored.\n    Call again to go further back.\n\n    Args:\n        chat_jid: The JID of the chat (from list_chats); the chat needs at least one stored message\n        count: How many older messages to ask for (default 50)\n    ",
+    "inputSchema": {
+      "properties": {
+        "chat_jid": {
+          "title": "Chat Jid",
+          "type": "string"
+        },
+        "count": {
+          "default": 50,
+          "title": "Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "chat_jid"
+      ],
+      "title": "request_chat_historyArguments",
+      "type": "object"
+    },
+    "name": "request_chat_history",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "request_chat_historyOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Send any audio file as a WhatsApp audio message to the specified recipient. For group messages use the JID. If it errors due to ffmpeg not being installed, use send_file instead.\n\n    Args:\n        recipient: The recipient - either a phone number with country code but no + or other symbols,\n                 or a JID (e.g., \"123456789@s.whatsapp.net\" or a group JID like \"123456789@g.us\")\n        media_path: The absolute path to the audio file to send (will be converted to Opus .ogg if it's not a .ogg file)\n    ",
+    "inputSchema": {
+      "properties": {
+        "media_path": {
+          "title": "Media Path",
+          "type": "string"
+        },
+        "recipient": {
+          "title": "Recipient",
+          "type": "string"
+        }
+      },
+      "required": [
+        "recipient",
+        "media_path"
+      ],
+      "title": "send_audio_messageArguments",
+      "type": "object"
+    },
+    "name": "send_audio_message",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "send_audio_messageOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Download the audio of a message and return its transcription in Portuguese, done locally with faster-whisper.\n\n    Args:\n        message_id: ID of the audio message\n        chat_jid: JID of the chat the message is in\n\n    Returns:\n        A dictionary with success, the transcribed text and the path of the downloaded file\n    ",
+    "inputSchema": {
+      "properties": {
+        "chat_jid": {
+          "title": "Chat Jid",
+          "type": "string"
+        },
+        "message_id": {
+          "title": "Message Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message_id",
+        "chat_jid"
+      ],
+      "title": "transcribe_audioArguments",
+      "type": "object"
+    },
+    "name": "transcribe_audio",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "transcribe_audioOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Follow these chats: each new incoming message reaches Claude Code as a channel event. Replaces any earlier watch.\n\n    Args:\n        chat_jids: The JIDs of the chats to follow (from list_chats)\n    ",
+    "inputSchema": {
+      "properties": {
+        "chat_jids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Chat Jids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "chat_jids"
+      ],
+      "title": "watch_chatsArguments",
+      "type": "object"
+    },
+    "name": "watch_chats",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "watch_chatsOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Stop following the chats set with watch_chats.",
+    "inputSchema": {
+      "properties": {},
+      "title": "unwatch_chatsArguments",
+      "type": "object"
+    },
+    "name": "unwatch_chats",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "unwatch_chatsOutput",
+      "type": "object"
+    }
+  },
+  {
+    "description": "Block this session until an incoming message arrives or the time runs out.\n    Prefer `watch.py` running in the background (or `watch_chats` in Claude Code as a channel). Use this only in a\n    client without background runs, calling it again with the returned `cursor`. When a message arrives, draft\n    the reply and show it to the user, without sending it.\n\n    Args:\n        chat_jids: Only wait for messages from these chats; all chats when omitted\n        timeout_seconds: How long to wait before returning with timed_out true (default 50)\n        cursor: The cursor returned by the previous call; omit on the first call\n\n    Returns:\n        A dictionary with the new incoming messages, the cursor to resume from, and timed_out\n    ",
+    "inputSchema": {
+      "properties": {
+        "chat_jids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chat Jids"
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cursor"
+        },
+        "timeout_seconds": {
+          "default": 50,
+          "title": "Timeout Seconds",
+          "type": "integer"
+        }
+      },
+      "title": "wait_for_messagesArguments",
+      "type": "object"
+    },
+    "name": "wait_for_messages",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "wait_for_messagesOutput",
+      "type": "object"
+    }
+  }
+]

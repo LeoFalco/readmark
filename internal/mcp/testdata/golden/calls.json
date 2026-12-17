@@ -1,0 +1,1833 @@
+[
+  {
+    "args": {
+      "query": "ali"
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"phone_number\": \"5511999990001\",\n  \"name\": \"Alice\",\n  \"jid\": \"5511999990001@s.whatsapp.net\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": [
+          {
+            "jid": "5511999990001@s.whatsapp.net",
+            "name": "Alice",
+            "phone_number": "5511999990001"
+          }
+        ]
+      }
+    },
+    "tool": "search_contacts"
+  },
+  {
+    "args": {
+      "query": "carol"
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"phone_number\": \"5511999990003\",\n  \"name\": \"Carol Smith\",\n  \"jid\": \"5511999990003@s.whatsapp.net\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": [
+          {
+            "jid": "5511999990003@s.whatsapp.net",
+            "name": "Carol Smith",
+            "phone_number": "5511999990003"
+          }
+        ]
+      }
+    },
+    "tool": "search_contacts"
+  },
+  {
+    "args": {
+      "query": "nobody"
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [],
+      "isError": false,
+      "structuredContent": {
+        "result": []
+      }
+    },
+    "tool": "search_contacts"
+  },
+  {
+    "args": {},
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "[2024-05-01 15:00:00] Chat: Eve Shop From: Eve Shop: from a lid\n[2024-05-01 13:00:00] Chat: Family From: Alice: group hello\n[2024-05-01 14:00:00] Chat: Family From: Carol Smith: dinner at eight\n[2024-05-01 13:00:00] Chat: Family From: Alice: group hello\n[2024-05-01 14:00:00] Chat: Family From: Carol Smith: dinner at eight\n[2024-05-01 11:00:00] Chat: Alice From: Me: hi Alice\n[2024-05-01 12:00:00] Chat: Alice From: Alice: [image - Message ID: m3 - Chat JID: 5511999990001@s.whatsapp.net] look at this\n[2024-05-01 10:00:00] Chat: Alice From: Alice: hello there\n[2024-05-01 11:00:00] Chat: Alice From: Me: hi Alice\n[2024-05-01 12:00:00] Chat: Alice From: Alice: [image - Message ID: m3 - Chat JID: 5511999990001@s.whatsapp.net] look at this\n[2024-05-01 10:00:00] Chat: Alice From: Alice: hello there\n[2024-05-01 11:00:00] Chat: Alice From: Me: hi Alice\n",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": "[2024-05-01 15:00:00] Chat: Eve Shop From: Eve Shop: from a lid\n[2024-05-01 13:00:00] Chat: Family From: Alice: group hello\n[2024-05-01 14:00:00] Chat: Family From: Carol Smith: dinner at eight\n[2024-05-01 13:00:00] Chat: Family From: Alice: group hello\n[2024-05-01 14:00:00] Chat: Family From: Carol Smith: dinner at eight\n[2024-05-01 11:00:00] Chat: Alice From: Me: hi Alice\n[2024-05-01 12:00:00] Chat: Alice From: Alice: [image - Message ID: m3 - Chat JID: 5511999990001@s.whatsapp.net] look at this\n[2024-05-01 10:00:00] Chat: Alice From: Alice: hello there\n[2024-05-01 11:00:00] Chat: Alice From: Me: hi Alice\n[2024-05-01 12:00:00] Chat: Alice From: Alice: [image - Message ID: m3 - Chat JID: 5511999990001@s.whatsapp.net] look at this\n[2024-05-01 10:00:00] Chat: Alice From: Alice: hello there\n[2024-05-01 11:00:00] Chat: Alice From: Me: hi Alice\n"
+      }
+    },
+    "tool": "list_messages"
+  },
+  {
+    "args": {
+      "chat_jid": "5511999990001@s.whatsapp.net",
+      "include_context": false
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "[2024-05-01 12:00:00] Chat: Alice From: Alice: [image - Message ID: m3 - Chat JID: 5511999990001@s.whatsapp.net] look at this\n[2024-05-01 11:00:00] Chat: Alice From: Me: hi Alice\n[2024-05-01 10:00:00] Chat: Alice From: Alice: hello there\n",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": "[2024-05-01 12:00:00] Chat: Alice From: Alice: [image - Message ID: m3 - Chat JID: 5511999990001@s.whatsapp.net] look at this\n[2024-05-01 11:00:00] Chat: Alice From: Me: hi Alice\n[2024-05-01 10:00:00] Chat: Alice From: Alice: hello there\n"
+      }
+    },
+    "tool": "list_messages"
+  },
+  {
+    "args": {
+      "context_after": 2,
+      "context_before": 0,
+      "query": "HELLO"
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "[2024-05-01 13:00:00] Chat: Family From: Alice: group hello\n[2024-05-01 14:00:00] Chat: Family From: Carol Smith: dinner at eight\n[2024-05-01 10:00:00] Chat: Alice From: Alice: hello there\n[2024-05-01 11:00:00] Chat: Alice From: Me: hi Alice\n[2024-05-01 12:00:00] Chat: Alice From: Alice: [image - Message ID: m3 - Chat JID: 5511999990001@s.whatsapp.net] look at this\n",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": "[2024-05-01 13:00:00] Chat: Family From: Alice: group hello\n[2024-05-01 14:00:00] Chat: Family From: Carol Smith: dinner at eight\n[2024-05-01 10:00:00] Chat: Alice From: Alice: hello there\n[2024-05-01 11:00:00] Chat: Alice From: Me: hi Alice\n[2024-05-01 12:00:00] Chat: Alice From: Alice: [image - Message ID: m3 - Chat JID: 5511999990001@s.whatsapp.net] look at this\n"
+      }
+    },
+    "tool": "list_messages"
+  },
+  {
+    "args": {
+      "after": "2024-05-01T11:30:00",
+      "before": "2024-05-01T14:30:00",
+      "include_context": false
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "[2024-05-01 14:00:00] Chat: Family From: Carol Smith: dinner at eight\n[2024-05-01 13:00:00] Chat: Family From: Alice: group hello\n[2024-05-01 12:00:00] Chat: Alice From: Alice: [image - Message ID: m3 - Chat JID: 5511999990001@s.whatsapp.net] look at this\n",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": "[2024-05-01 14:00:00] Chat: Family From: Carol Smith: dinner at eight\n[2024-05-01 13:00:00] Chat: Family From: Alice: group hello\n[2024-05-01 12:00:00] Chat: Alice From: Alice: [image - Message ID: m3 - Chat JID: 5511999990001@s.whatsapp.net] look at this\n"
+      }
+    },
+    "tool": "list_messages"
+  },
+  {
+    "args": {
+      "sender_phone_number": "5511999990003"
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "[2024-05-01 13:00:00] Chat: Family From: Alice: group hello\n[2024-05-01 14:00:00] Chat: Family From: Carol Smith: dinner at eight\n",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": "[2024-05-01 13:00:00] Chat: Family From: Alice: group hello\n[2024-05-01 14:00:00] Chat: Family From: Carol Smith: dinner at eight\n"
+      }
+    },
+    "tool": "list_messages"
+  },
+  {
+    "args": {
+      "include_context": false,
+      "limit": 2,
+      "page": 1
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "[2024-05-01 13:00:00] Chat: Family From: Alice: group hello\n[2024-05-01 12:00:00] Chat: Alice From: Alice: [image - Message ID: m3 - Chat JID: 5511999990001@s.whatsapp.net] look at this\n",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": "[2024-05-01 13:00:00] Chat: Family From: Alice: group hello\n[2024-05-01 12:00:00] Chat: Alice From: Alice: [image - Message ID: m3 - Chat JID: 5511999990001@s.whatsapp.net] look at this\n"
+      }
+    },
+    "tool": "list_messages"
+  },
+  {
+    "args": {
+      "after": "yesterday"
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "Error executing tool list_messages: Invalid date format for 'after': yesterday. Please use ISO-8601 format.",
+          "type": "text"
+        }
+      ],
+      "isError": true
+    },
+    "tool": "list_messages"
+  },
+  {
+    "args": {
+      "chat_jid": "none@s.whatsapp.net"
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "No messages to display.",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": "No messages to display."
+      }
+    },
+    "tool": "list_messages"
+  },
+  {
+    "args": {},
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"jid\": \"123456789012345@lid\",\n  \"name\": \"Eve Shop\",\n  \"last_message_time\": \"2024-05-01T15:00:00-03:00\",\n  \"last_message\": \"from a lid\",\n  \"last_sender\": \"123456789012345\",\n  \"last_is_from_me\": false\n}",
+          "type": "text"
+        },
+        {
+          "text": "{\n  \"jid\": \"120363000000000001@g.us\",\n  \"name\": \"Family\",\n  \"last_message_time\": \"2024-05-01T14:00:00-03:00\",\n  \"last_message\": \"dinner at eight\",\n  \"last_sender\": \"5511999990003\",\n  \"last_is_from_me\": false\n}",
+          "type": "text"
+        },
+        {
+          "text": "{\n  \"jid\": \"5511999990001@s.whatsapp.net\",\n  \"name\": \"Alice\",\n  \"last_message_time\": \"2024-05-01T12:00:00-03:00\",\n  \"last_message\": \"look at this\",\n  \"last_sender\": \"5511999990001\",\n  \"last_is_from_me\": false\n}",
+          "type": "text"
+        },
+        {
+          "text": "{\n  \"jid\": \"5511999990002@s.whatsapp.net\",\n  \"name\": \"Bob\",\n  \"last_message_time\": null,\n  \"last_message\": null,\n  \"last_sender\": null,\n  \"last_is_from_me\": null\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": [
+          {
+            "jid": "123456789012345@lid",
+            "last_is_from_me": false,
+            "last_message": "from a lid",
+            "last_message_time": "2024-05-01T15:00:00-03:00",
+            "last_sender": "123456789012345",
+            "name": "Eve Shop"
+          },
+          {
+            "jid": "120363000000000001@g.us",
+            "last_is_from_me": false,
+            "last_message": "dinner at eight",
+            "last_message_time": "2024-05-01T14:00:00-03:00",
+            "last_sender": "5511999990003",
+            "name": "Family"
+          },
+          {
+            "jid": "5511999990001@s.whatsapp.net",
+            "last_is_from_me": false,
+            "last_message": "look at this",
+            "last_message_time": "2024-05-01T12:00:00-03:00",
+            "last_sender": "5511999990001",
+            "name": "Alice"
+          },
+          {
+            "jid": "5511999990002@s.whatsapp.net",
+            "last_is_from_me": null,
+            "last_message": null,
+            "last_message_time": null,
+            "last_sender": null,
+            "name": "Bob"
+          }
+        ]
+      }
+    },
+    "tool": "list_chats"
+  },
+  {
+    "args": {
+      "include_last_message": false,
+      "query": "fam"
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"jid\": \"120363000000000001@g.us\",\n  \"name\": \"Family\",\n  \"last_message_time\": \"2024-05-01T14:00:00-03:00\",\n  \"last_message\": null,\n  \"last_sender\": null,\n  \"last_is_from_me\": null\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": [
+          {
+            "jid": "120363000000000001@g.us",
+            "last_is_from_me": null,
+            "last_message": null,
+            "last_message_time": "2024-05-01T14:00:00-03:00",
+            "last_sender": null,
+            "name": "Family"
+          }
+        ]
+      }
+    },
+    "tool": "list_chats"
+  },
+  {
+    "args": {
+      "limit": 2,
+      "page": 1,
+      "sort_by": "name"
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"jid\": \"5511999990002@s.whatsapp.net\",\n  \"name\": \"Bob\",\n  \"last_message_time\": null,\n  \"last_message\": null,\n  \"last_sender\": null,\n  \"last_is_from_me\": null\n}",
+          "type": "text"
+        },
+        {
+          "text": "{\n  \"jid\": \"120363000000000001@g.us\",\n  \"name\": \"Family\",\n  \"last_message_time\": \"2024-05-01T14:00:00-03:00\",\n  \"last_message\": \"dinner at eight\",\n  \"last_sender\": \"5511999990003\",\n  \"last_is_from_me\": false\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": [
+          {
+            "jid": "5511999990002@s.whatsapp.net",
+            "last_is_from_me": null,
+            "last_message": null,
+            "last_message_time": null,
+            "last_sender": null,
+            "name": "Bob"
+          },
+          {
+            "jid": "120363000000000001@g.us",
+            "last_is_from_me": false,
+            "last_message": "dinner at eight",
+            "last_message_time": "2024-05-01T14:00:00-03:00",
+            "last_sender": "5511999990003",
+            "name": "Family"
+          }
+        ]
+      }
+    },
+    "tool": "list_chats"
+  },
+  {
+    "args": {
+      "chat_jid": "5511999990001@s.whatsapp.net"
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"jid\": \"5511999990001@s.whatsapp.net\",\n  \"name\": \"Alice\",\n  \"last_message_time\": \"2024-05-01T12:00:00-03:00\",\n  \"last_message\": \"look at this\",\n  \"last_sender\": \"5511999990001\",\n  \"last_is_from_me\": false\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "jid": "5511999990001@s.whatsapp.net",
+          "last_is_from_me": false,
+          "last_message": "look at this",
+          "last_message_time": "2024-05-01T12:00:00-03:00",
+          "last_sender": "5511999990001",
+          "name": "Alice"
+        }
+      }
+    },
+    "tool": "get_chat"
+  },
+  {
+    "args": {
+      "chat_jid": "123456789012345@lid",
+      "include_last_message": false
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"jid\": \"123456789012345@lid\",\n  \"name\": \"Eve Shop\",\n  \"last_message_time\": \"2024-05-01T15:00:00-03:00\",\n  \"last_message\": null,\n  \"last_sender\": null,\n  \"last_is_from_me\": null\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "jid": "123456789012345@lid",
+          "last_is_from_me": null,
+          "last_message": null,
+          "last_message_time": "2024-05-01T15:00:00-03:00",
+          "last_sender": null,
+          "name": "Eve Shop"
+        }
+      }
+    },
+    "tool": "get_chat"
+  },
+  {
+    "args": {
+      "chat_jid": "none@s.whatsapp.net"
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [],
+      "isError": false,
+      "structuredContent": {
+        "result": null
+      }
+    },
+    "tool": "get_chat"
+  },
+  {
+    "args": {
+      "sender_phone_number": "5511999990002"
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"jid\": \"5511999990002@s.whatsapp.net\",\n  \"name\": \"Bob\",\n  \"last_message_time\": null,\n  \"last_message\": null,\n  \"last_sender\": null,\n  \"last_is_from_me\": null\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "jid": "5511999990002@s.whatsapp.net",
+          "last_is_from_me": null,
+          "last_message": null,
+          "last_message_time": null,
+          "last_sender": null,
+          "name": "Bob"
+        }
+      }
+    },
+    "tool": "get_direct_chat_by_contact"
+  },
+  {
+    "args": {
+      "sender_phone_number": "0000"
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [],
+      "isError": false,
+      "structuredContent": {
+        "result": null
+      }
+    },
+    "tool": "get_direct_chat_by_contact"
+  },
+  {
+    "args": {
+      "jid": "5511999990001"
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"jid\": \"120363000000000001@g.us\",\n  \"name\": \"Family\",\n  \"last_message_time\": \"2024-05-01T14:00:00-03:00\",\n  \"last_message\": \"dinner at eight\",\n  \"last_sender\": \"5511999990003\",\n  \"last_is_from_me\": false\n}",
+          "type": "text"
+        },
+        {
+          "text": "{\n  \"jid\": \"5511999990001@s.whatsapp.net\",\n  \"name\": \"Alice\",\n  \"last_message_time\": \"2024-05-01T12:00:00-03:00\",\n  \"last_message\": \"look at this\",\n  \"last_sender\": \"5511999990001\",\n  \"last_is_from_me\": false\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": [
+          {
+            "jid": "120363000000000001@g.us",
+            "last_is_from_me": false,
+            "last_message": "dinner at eight",
+            "last_message_time": "2024-05-01T14:00:00-03:00",
+            "last_sender": "5511999990003",
+            "name": "Family"
+          },
+          {
+            "jid": "5511999990001@s.whatsapp.net",
+            "last_is_from_me": false,
+            "last_message": "look at this",
+            "last_message_time": "2024-05-01T12:00:00-03:00",
+            "last_sender": "5511999990001",
+            "name": "Alice"
+          }
+        ]
+      }
+    },
+    "tool": "get_contact_chats"
+  },
+  {
+    "args": {
+      "jid": "120363000000000001@g.us"
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "[2024-05-01 14:00:00] Chat: Family From: Carol Smith: dinner at eight\n",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": "[2024-05-01 14:00:00] Chat: Family From: Carol Smith: dinner at eight\n"
+      }
+    },
+    "tool": "get_last_interaction"
+  },
+  {
+    "args": {
+      "jid": "nobody"
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [],
+      "isError": false,
+      "structuredContent": {
+        "result": null
+      }
+    },
+    "tool": "get_last_interaction"
+  },
+  {
+    "args": {
+      "message_id": "m2"
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"message\": {\n    \"timestamp\": \"2024-05-01T11:00:00-03:00\",\n    \"sender\": \"5511000000000\",\n    \"content\": \"hi Alice\",\n    \"is_from_me\": true,\n    \"chat_jid\": \"5511999990001@s.whatsapp.net\",\n    \"id\": \"m2\",\n    \"chat_name\": \"Alice\",\n    \"media_type\": null,\n    \"edited\": false,\n    \"deleted\": false,\n    \"sender_name\": null\n  },\n  \"before\": [\n    {\n      \"timestamp\": \"2024-05-01T10:00:00-03:00\",\n      \"sender\": \"5511999990001\",\n      \"content\": \"hello there\",\n      \"is_from_me\": false,\n      \"chat_jid\": \"5511999990001@s.whatsapp.net\",\n      \"id\": \"m1\",\n      \"chat_name\": \"Alice\",\n      \"media_type\": null,\n      \"edited\": false,\n      \"deleted\": false,\n      \"sender_name\": \"Alice\"\n    }\n  ],\n  \"after\": [\n    {\n      \"timestamp\": \"2024-05-01T12:00:00-03:00\",\n      \"sender\": \"5511999990001\",\n      \"content\": \"look at this\",\n      \"is_from_me\": false,\n      \"chat_jid\": \"5511999990001@s.whatsapp.net\",\n      \"id\": \"m3\",\n      \"chat_name\": \"Alice\",\n      \"media_type\": \"image\",\n      \"edited\": false,\n      \"deleted\": false,\n      \"sender_name\": \"Alice\"\n    }\n  ]\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "after": [
+          {
+            "chat_jid": "5511999990001@s.whatsapp.net",
+            "chat_name": "Alice",
+            "content": "look at this",
+            "deleted": false,
+            "edited": false,
+            "id": "m3",
+            "is_from_me": false,
+            "media_type": "image",
+            "sender": "5511999990001",
+            "sender_name": "Alice",
+            "timestamp": "2024-05-01T12:00:00-03:00"
+          }
+        ],
+        "before": [
+          {
+            "chat_jid": "5511999990001@s.whatsapp.net",
+            "chat_name": "Alice",
+            "content": "hello there",
+            "deleted": false,
+            "edited": false,
+            "id": "m1",
+            "is_from_me": false,
+            "media_type": null,
+            "sender": "5511999990001",
+            "sender_name": "Alice",
+            "timestamp": "2024-05-01T10:00:00-03:00"
+          }
+        ],
+        "message": {
+          "chat_jid": "5511999990001@s.whatsapp.net",
+          "chat_name": "Alice",
+          "content": "hi Alice",
+          "deleted": false,
+          "edited": false,
+          "id": "m2",
+          "is_from_me": true,
+          "media_type": null,
+          "sender": "5511000000000",
+          "sender_name": null,
+          "timestamp": "2024-05-01T11:00:00-03:00"
+        }
+      }
+    },
+    "tool": "get_message_context"
+  },
+  {
+    "args": {
+      "after": 0,
+      "before": 1,
+      "chat_jid": "120363000000000001@g.us",
+      "message_id": "g2"
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"message\": {\n    \"timestamp\": \"2024-05-01T14:00:00-03:00\",\n    \"sender\": \"5511999990003\",\n    \"content\": \"dinner at eight\",\n    \"is_from_me\": false,\n    \"chat_jid\": \"120363000000000001@g.us\",\n    \"id\": \"g2\",\n    \"chat_name\": \"Family\",\n    \"media_type\": null,\n    \"edited\": false,\n    \"deleted\": false,\n    \"sender_name\": \"Carol Smith\"\n  },\n  \"before\": [\n    {\n      \"timestamp\": \"2024-05-01T13:00:00-03:00\",\n      \"sender\": \"5511999990001\",\n      \"content\": \"group hello\",\n      \"is_from_me\": false,\n      \"chat_jid\": \"120363000000000001@g.us\",\n      \"id\": \"g1\",\n      \"chat_name\": \"Family\",\n      \"media_type\": null,\n      \"edited\": false,\n      \"deleted\": false,\n      \"sender_name\": \"Alice\"\n    }\n  ],\n  \"after\": []\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "after": [],
+        "before": [
+          {
+            "chat_jid": "120363000000000001@g.us",
+            "chat_name": "Family",
+            "content": "group hello",
+            "deleted": false,
+            "edited": false,
+            "id": "g1",
+            "is_from_me": false,
+            "media_type": null,
+            "sender": "5511999990001",
+            "sender_name": "Alice",
+            "timestamp": "2024-05-01T13:00:00-03:00"
+          }
+        ],
+        "message": {
+          "chat_jid": "120363000000000001@g.us",
+          "chat_name": "Family",
+          "content": "dinner at eight",
+          "deleted": false,
+          "edited": false,
+          "id": "g2",
+          "is_from_me": false,
+          "media_type": null,
+          "sender": "5511999990003",
+          "sender_name": "Carol Smith",
+          "timestamp": "2024-05-01T14:00:00-03:00"
+        }
+      }
+    },
+    "tool": "get_message_context"
+  },
+  {
+    "args": {
+      "message_id": "missing"
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "Error executing tool get_message_context: Message with ID missing not found",
+          "type": "text"
+        }
+      ],
+      "isError": true
+    },
+    "tool": "get_message_context"
+  },
+  {
+    "args": {},
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"jid\": \"123456789012345@lid\",\n  \"name\": \"Eve Shop\",\n  \"unread_count\": 1,\n  \"last_message_time\": \"2024-05-01 15:00:00-03:00\"\n}",
+          "type": "text"
+        },
+        {
+          "text": "{\n  \"jid\": \"120363000000000001@g.us\",\n  \"name\": \"Family\",\n  \"unread_count\": 2,\n  \"last_message_time\": \"2024-05-01 14:00:00-03:00\"\n}",
+          "type": "text"
+        },
+        {
+          "text": "{\n  \"jid\": \"5511999990001@s.whatsapp.net\",\n  \"name\": \"Alice\",\n  \"unread_count\": 1,\n  \"last_message_time\": \"2024-05-01 12:00:00-03:00\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": [
+          {
+            "jid": "123456789012345@lid",
+            "last_message_time": "2024-05-01 15:00:00-03:00",
+            "name": "Eve Shop",
+            "unread_count": 1
+          },
+          {
+            "jid": "120363000000000001@g.us",
+            "last_message_time": "2024-05-01 14:00:00-03:00",
+            "name": "Family",
+            "unread_count": 2
+          },
+          {
+            "jid": "5511999990001@s.whatsapp.net",
+            "last_message_time": "2024-05-01 12:00:00-03:00",
+            "name": "Alice",
+            "unread_count": 1
+          }
+        ]
+      }
+    },
+    "tool": "list_unread_chats"
+  },
+  {
+    "args": {
+      "limit": 1
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"jid\": \"123456789012345@lid\",\n  \"name\": \"Eve Shop\",\n  \"unread_count\": 1,\n  \"last_message_time\": \"2024-05-01 15:00:00-03:00\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": [
+          {
+            "jid": "123456789012345@lid",
+            "last_message_time": "2024-05-01 15:00:00-03:00",
+            "name": "Eve Shop",
+            "unread_count": 1
+          }
+        ]
+      }
+    },
+    "tool": "list_unread_chats"
+  },
+  {
+    "args": {
+      "cursor": "0|2024-05-01 00:00:00-03:00",
+      "timeout_seconds": 0
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"messages\": [\n    {\n      \"timestamp\": \"2024-05-01T10:00:00-03:00\",\n      \"sender\": \"5511999990001\",\n      \"content\": \"hello there\",\n      \"is_from_me\": false,\n      \"chat_jid\": \"5511999990001@s.whatsapp.net\",\n      \"id\": \"m1\",\n      \"chat_name\": \"Alice\",\n      \"media_type\": null,\n      \"edited\": false,\n      \"deleted\": false,\n      \"sender_name\": \"Alice\"\n    },\n    {\n      \"timestamp\": \"2024-05-01T12:00:00-03:00\",\n      \"sender\": \"5511999990001\",\n      \"content\": \"look at this\",\n      \"is_from_me\": false,\n      \"chat_jid\": \"5511999990001@s.whatsapp.net\",\n      \"id\": \"m3\",\n      \"chat_name\": \"Alice\",\n      \"media_type\": \"image\",\n      \"edited\": false,\n      \"deleted\": false,\n      \"sender_name\": \"Alice\"\n    },\n    {\n      \"timestamp\": \"2024-05-01T13:00:00-03:00\",\n      \"sender\": \"5511999990001\",\n      \"content\": \"group hello\",\n      \"is_from_me\": false,\n      \"chat_jid\": \"120363000000000001@g.us\",\n      \"id\": \"g1\",\n      \"chat_name\": \"Family\",\n      \"media_type\": null,\n      \"edited\": false,\n      \"deleted\": false,\n      \"sender_name\": \"Alice\"\n    },\n    {\n      \"timestamp\": \"2024-05-01T14:00:00-03:00\",\n      \"sender\": \"5511999990003\",\n      \"content\": \"dinner at eight\",\n      \"is_from_me\": false,\n      \"chat_jid\": \"120363000000000001@g.us\",\n      \"id\": \"g2\",\n      \"chat_name\": \"Family\",\n      \"media_type\": null,\n      \"edited\": false,\n      \"deleted\": false,\n      \"sender_name\": \"Carol Smith\"\n    },\n    {\n      \"timestamp\": \"2024-05-01T15:00:00-03:00\",\n      \"sender\": \"123456789012345\",\n      \"content\": \"from a lid\",\n      \"is_from_me\": false,\n      \"chat_jid\": \"123456789012345@lid\",\n      \"id\": \"l1\",\n      \"chat_name\": \"Eve Shop\",\n      \"media_type\": null,\n      \"edited\": false,\n      \"deleted\": false,\n      \"sender_name\": \"Eve Shop\"\n    }\n  ],\n  \"cursor\": \"6|2024-05-01 00:00:00-03:00\",\n  \"timed_out\": false\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "cursor": "6|2024-05-01 00:00:00-03:00",
+          "messages": [
+            {
+              "chat_jid": "5511999990001@s.whatsapp.net",
+              "chat_name": "Alice",
+              "content": "hello there",
+              "deleted": false,
+              "edited": false,
+              "id": "m1",
+              "is_from_me": false,
+              "media_type": null,
+              "sender": "5511999990001",
+              "sender_name": "Alice",
+              "timestamp": "2024-05-01T10:00:00-03:00"
+            },
+            {
+              "chat_jid": "5511999990001@s.whatsapp.net",
+              "chat_name": "Alice",
+              "content": "look at this",
+              "deleted": false,
+              "edited": false,
+              "id": "m3",
+              "is_from_me": false,
+              "media_type": "image",
+              "sender": "5511999990001",
+              "sender_name": "Alice",
+              "timestamp": "2024-05-01T12:00:00-03:00"
+            },
+            {
+              "chat_jid": "120363000000000001@g.us",
+              "chat_name": "Family",
+              "content": "group hello",
+              "deleted": false,
+              "edited": false,
+              "id": "g1",
+              "is_from_me": false,
+              "media_type": null,
+              "sender": "5511999990001",
+              "sender_name": "Alice",
+              "timestamp": "2024-05-01T13:00:00-03:00"
+            },
+            {
+              "chat_jid": "120363000000000001@g.us",
+              "chat_name": "Family",
+              "content": "dinner at eight",
+              "deleted": false,
+              "edited": false,
+              "id": "g2",
+              "is_from_me": false,
+              "media_type": null,
+              "sender": "5511999990003",
+              "sender_name": "Carol Smith",
+              "timestamp": "2024-05-01T14:00:00-03:00"
+            },
+            {
+              "chat_jid": "123456789012345@lid",
+              "chat_name": "Eve Shop",
+              "content": "from a lid",
+              "deleted": false,
+              "edited": false,
+              "id": "l1",
+              "is_from_me": false,
+              "media_type": null,
+              "sender": "123456789012345",
+              "sender_name": "Eve Shop",
+              "timestamp": "2024-05-01T15:00:00-03:00"
+            }
+          ],
+          "timed_out": false
+        }
+      }
+    },
+    "tool": "wait_for_messages"
+  },
+  {
+    "args": {
+      "chat_jids": [
+        "5511999990005@s.whatsapp.net"
+      ],
+      "cursor": "3|2024-05-01 00:00:00-03:00",
+      "timeout_seconds": 0
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"messages\": [\n    {\n      \"timestamp\": \"2024-05-01T15:00:00-03:00\",\n      \"sender\": \"123456789012345\",\n      \"content\": \"from a lid\",\n      \"is_from_me\": false,\n      \"chat_jid\": \"123456789012345@lid\",\n      \"id\": \"l1\",\n      \"chat_name\": \"Eve Shop\",\n      \"media_type\": null,\n      \"edited\": false,\n      \"deleted\": false,\n      \"sender_name\": \"Eve Shop\"\n    }\n  ],\n  \"cursor\": \"6|2024-05-01 00:00:00-03:00\",\n  \"timed_out\": false\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "cursor": "6|2024-05-01 00:00:00-03:00",
+          "messages": [
+            {
+              "chat_jid": "123456789012345@lid",
+              "chat_name": "Eve Shop",
+              "content": "from a lid",
+              "deleted": false,
+              "edited": false,
+              "id": "l1",
+              "is_from_me": false,
+              "media_type": null,
+              "sender": "123456789012345",
+              "sender_name": "Eve Shop",
+              "timestamp": "2024-05-01T15:00:00-03:00"
+            }
+          ],
+          "timed_out": false
+        }
+      }
+    },
+    "tool": "wait_for_messages"
+  },
+  {
+    "args": {
+      "cursor": "bad",
+      "timeout_seconds": 0
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "Error executing tool wait_for_messages: Invalid cursor: bad",
+          "type": "text"
+        }
+      ],
+      "isError": true
+    },
+    "tool": "wait_for_messages"
+  },
+  {
+    "args": {
+      "message": "hi",
+      "recipient": "5511999990001"
+    },
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "message": "hi",
+          "recipient": "5511999990001"
+        },
+        "path": "send"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "send_message"
+  },
+  {
+    "args": {
+      "mentions": [
+        "5511999990001"
+      ],
+      "message": "@5511999990001 hi",
+      "recipient": "120363000000000001@g.us",
+      "reply_to": "g1"
+    },
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "mentions": [
+            "5511999990001"
+          ],
+          "message": "@5511999990001 hi",
+          "recipient": "120363000000000001@g.us",
+          "reply_to": "g1"
+        },
+        "path": "send"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "send_message"
+  },
+  {
+    "args": {
+      "media_path": "/tmp/a.pdf",
+      "recipient": "5511999990001@s.whatsapp.net"
+    },
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "media_path": "/tmp/a.pdf",
+          "recipient": "5511999990001@s.whatsapp.net"
+        },
+        "path": "send_file"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "send_file"
+  },
+  {
+    "args": {
+      "media_path": "/tmp/a.ogg",
+      "recipient": "5511999990001@s.whatsapp.net"
+    },
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "media_path": "/tmp/a.ogg",
+          "recipient": "5511999990001@s.whatsapp.net"
+        },
+        "path": "send_file"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "send_audio_message"
+  },
+  {
+    "args": {
+      "chat_jid": "5511999990001@s.whatsapp.net",
+      "message_id": "m3"
+    },
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "chat_jid": "5511999990001@s.whatsapp.net",
+          "message_id": "m3"
+        },
+        "path": "download"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"Media downloaded successfully\",\n  \"file_path\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "file_path": "done",
+          "message": "Media downloaded successfully",
+          "success": true
+        }
+      }
+    },
+    "tool": "download_media"
+  },
+  {
+    "args": {
+      "chat_jid": "5511999990001@s.whatsapp.net"
+    },
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "chat_jid": "5511999990001@s.whatsapp.net"
+        },
+        "path": "mark_read"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "mark_chat_read"
+  },
+  {
+    "args": {
+      "chat_jid": "5511999990001@s.whatsapp.net",
+      "emoji": "👍",
+      "message_id": "m1"
+    },
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "chat_jid": "5511999990001@s.whatsapp.net",
+          "emoji": "👍",
+          "message_id": "m1"
+        },
+        "path": "react"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "send_reaction"
+  },
+  {
+    "args": {
+      "chat_jid": "5511999990001@s.whatsapp.net",
+      "message": "new",
+      "message_id": "m2"
+    },
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "chat_jid": "5511999990001@s.whatsapp.net",
+          "message": "new",
+          "message_id": "m2"
+        },
+        "path": "edit"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "edit_message"
+  },
+  {
+    "args": {
+      "chat_jid": "5511999990001@s.whatsapp.net",
+      "message_id": "m2"
+    },
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "chat_jid": "5511999990001@s.whatsapp.net",
+          "message_id": "m2"
+        },
+        "path": "delete"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "delete_message"
+  },
+  {
+    "args": {
+      "chat_jid": "5511999990001@s.whatsapp.net"
+    },
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "chat_jid": "5511999990001@s.whatsapp.net",
+          "state": "typing"
+        },
+        "path": "typing"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "set_typing"
+  },
+  {
+    "args": {
+      "chat_jid": "5511999990001@s.whatsapp.net",
+      "state": "paused"
+    },
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "chat_jid": "5511999990001@s.whatsapp.net",
+          "state": "paused"
+        },
+        "path": "typing"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "set_typing"
+  },
+  {
+    "args": {
+      "recipient": "5511999990001"
+    },
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "recipient": "5511999990001"
+        },
+        "path": "last_seen"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "get_last_seen"
+  },
+  {
+    "args": {
+      "chat_jid": "5511999990001@s.whatsapp.net",
+      "message_id": "m1",
+      "recipient": "120363000000000001@g.us"
+    },
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "chat_jid": "5511999990001@s.whatsapp.net",
+          "message_id": "m1",
+          "recipient": "120363000000000001@g.us"
+        },
+        "path": "forward"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "forward_message"
+  },
+  {
+    "args": {
+      "group_jid": "120363000000000001@g.us",
+      "participants": [
+        "5511999990004"
+      ]
+    },
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "group_jid": "120363000000000001@g.us",
+          "participants": [
+            "5511999990004"
+          ]
+        },
+        "path": "group_add"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "add_group_participants"
+  },
+  {
+    "args": {
+      "chat_jid": "120363000000000001@g.us",
+      "options": [
+        "a",
+        "b"
+      ],
+      "question": "Q?"
+    },
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "chat_jid": "120363000000000001@g.us",
+          "options": [
+            "a",
+            "b"
+          ],
+          "question": "Q?",
+          "selectable_count": 1
+        },
+        "path": "poll"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "send_poll"
+  },
+  {
+    "args": {},
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {},
+        "path": "poll_votes"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "get_poll_votes"
+  },
+  {
+    "args": {
+      "chat_jid": "120363000000000001@g.us",
+      "poll_id": "p1"
+    },
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "chat_jid": "120363000000000001@g.us",
+          "poll_id": "p1"
+        },
+        "path": "poll_votes"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "get_poll_votes"
+  },
+  {
+    "args": {
+      "group_jid": "120363000000000001@g.us"
+    },
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "group_jid": "120363000000000001@g.us"
+        },
+        "path": "group_info"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "get_group_participants"
+  },
+  {
+    "args": {
+      "phones": [
+        "5511999990001"
+      ]
+    },
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "phones": [
+            "5511999990001"
+          ]
+        },
+        "path": "check_numbers"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "check_whatsapp_numbers"
+  },
+  {
+    "args": {
+      "chat_jid": "5511999990001@s.whatsapp.net"
+    },
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "chat_jid": "5511999990001@s.whatsapp.net",
+          "count": 50
+        },
+        "path": "request_history"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "request_chat_history"
+  },
+  {
+    "args": {
+      "chat_jid": "5511999990001@s.whatsapp.net",
+      "count": 10
+    },
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "chat_jid": "5511999990001@s.whatsapp.net",
+          "count": 10
+        },
+        "path": "request_history"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "request_chat_history"
+  },
+  {
+    "args": {
+      "chat_jids": []
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": false,\n  \"message\": \"chat_jids must not be empty\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "chat_jids must not be empty",
+          "success": false
+        }
+      }
+    },
+    "tool": "watch_chats"
+  },
+  {
+    "args": {
+      "chat_jids": [
+        "5511999990001@s.whatsapp.net"
+      ]
+    },
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"watching\": [\n    \"5511999990001@s.whatsapp.net\"\n  ],\n  \"note\": \"Events only reach Claude Code started with --dangerously-load-development-channels server:whatsapp; otherwise run watch.py in the background or use wait_for_messages.\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "note": "Events only reach Claude Code started with --dangerously-load-development-channels server:whatsapp; otherwise run watch.py in the background or use wait_for_messages.",
+          "success": true,
+          "watching": [
+            "5511999990001@s.whatsapp.net"
+          ]
+        }
+      }
+    },
+    "tool": "watch_chats"
+  },
+  {
+    "args": {},
+    "label": "",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "success": true
+        }
+      }
+    },
+    "tool": "unwatch_chats"
+  },
+  {
+    "args": {
+      "chat_jid": "5511999990001@s.whatsapp.net",
+      "message_id": "m3"
+    },
+    "label": "bridge error",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "chat_jid": "5511999990001@s.whatsapp.net",
+          "message_id": "m3"
+        },
+        "path": "download"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": false,\n  \"message\": \"Failed to download media: boom\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "Failed to download media: boom",
+          "success": false
+        }
+      }
+    },
+    "tool": "download_media"
+  },
+  {
+    "args": {
+      "message": "x",
+      "recipient": "1"
+    },
+    "label": "bridge error",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "message": "x",
+          "recipient": "1"
+        },
+        "path": "send"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": false,\n  \"message\": \"boom\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "boom",
+          "success": false
+        }
+      }
+    },
+    "tool": "send_message"
+  },
+  {
+    "args": {
+      "message": "x",
+      "recipient": "1"
+    },
+    "label": "read only",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": false,\n  \"message\": \"WhatsApp MCP is in read-only mode (WHATSAPP_MCP_READ_ONLY=1): nothing was sent.\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "WhatsApp MCP is in read-only mode (WHATSAPP_MCP_READ_ONLY=1): nothing was sent.",
+          "success": false
+        }
+      }
+    },
+    "tool": "send_message"
+  },
+  {
+    "args": {
+      "media_path": "/tmp/a.mp3",
+      "recipient": "1"
+    },
+    "label": "read only",
+    "posts": [],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": false,\n  \"message\": \"WhatsApp MCP is in read-only mode (WHATSAPP_MCP_READ_ONLY=1): nothing was sent.\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "WhatsApp MCP is in read-only mode (WHATSAPP_MCP_READ_ONLY=1): nothing was sent.",
+          "success": false
+        }
+      }
+    },
+    "tool": "send_audio_message"
+  },
+  {
+    "args": {
+      "recipient": "1"
+    },
+    "label": "read only",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "recipient": "1"
+        },
+        "path": "last_seen"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "get_last_seen"
+  }
+]

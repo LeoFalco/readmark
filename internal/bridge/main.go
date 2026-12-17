@@ -1,0 +1,165 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"whatsapp-mcp/bridgeapi"
+
+	"github.com/mdp/qrterminal"
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/store"
+	"go.mau.fi/whatsmeow/store/sqlstore"
+	waLog "go.mau.fi/whatsmeow/util/log"
+)
+
+func main() {
+	logFile, out, err := openLog()
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer logFile.Close()
+	logger := dateLogger{module: "Client", out: out}
+	appLog = dateLogger{module: "Bridge", out: out}
+	logger.Infof("Starting WhatsApp client...")
+
+	deviceStore, err := openDevice(logger, dateLogger{module: "Database", out: out})
+	if err != nil {
+		logger.Errorf("%v", err)
+		return
+	}
+
+	messageStore, err := NewMessageStore()
+	if err != nil {
+		logger.Errorf("Failed to initialize message store: %v", err)
+		return
+	}
+	defer messageStore.Close()
+
+	wmClient := whatsmeow.NewClient(deviceStore, logger)
+	client := newBridgeClient(wmClient, messageStore)
+	wmClient.AddEventHandler(eventHandler(client))
+
+	if err := login(client, logger, os.Stdout); err != nil {
+		logger.Errorf("%v", err)
+		return
+	}
+
+	exitChan := make(chan os.Signal, 1)
+	signal.Notify(exitChan, syscall.SIGINT, syscall.SIGTERM)
+	if err := serve(client, bridgeapi.Addr, exitChan, logger); err != nil {
+		logger.Errorf("%v", err)
+	}
+}
+
+// openLog logs with the full date to stdout and logs/bridge.log, so that disconnections can be measured later.
+func openLog() (*os.File, *log.Logger, error) {
+	if err := os.MkdirAll("logs", 0700); err != nil {
+		return nil, nil, fmt.Errorf("failed to create logs directory: %w", err)
+	}
+	logFile, err := os.OpenFile("logs/bridge.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to open log file: %w", err)
+	}
+	// OpenFile applies the mode only when it creates the file, so an existing log gets the mode here.
+	os.Chmod("logs/bridge.log", 0600)
+	return logFile, log.New(io.MultiWriter(os.Stdout, logFile), "", log.LstdFlags), nil
+}
+
+func openDevice(logger, dbLog waLog.Logger) (*store.Device, error) {
+	if err := os.MkdirAll(bridgeapi.StoreDir, 0700); err != nil {
+		return nil, fmt.Errorf("failed to create store directory: %w", err)
+	}
+	// MkdirAll does not change the mode of an existing directory, and store/ holds the session keys and the media.
+	if err := os.Chmod(bridgeapi.StoreDir, 0700); err != nil {
+		logger.Warnf("Failed to restrict store directory: %v", err)
+	}
+
+	container, err := sqlstore.New(context.Background(), "sqlite3", "file:"+bridgeapi.SessionDB+"?_foreign_keys=on", dbLog)
+	if err != nil {
+		return nil, fmt.Errorf("failed to connect to database: %w", err)
+	}
+
+	deviceStore, err := container.GetFirstDevice(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("failed to get device: %w", err)
+	}
+	return deviceStore, nil
+}
+
+var connectTimeout = 30 * time.Second
+
+func login(client *bridgeClient, logger waLog.Logger, qrOut io.Writer) error {
+	if client.Store.ID == nil {
+		qrChan, err := client.GetQRChannel(context.Background())
+		if err != nil {
+			// On error the channel is nil, and a range over a nil channel blocks forever.
+			return fmt.Errorf("failed to start QR pairing: %w", err)
+		}
+		if err := client.Connect(); err != nil {
+			return fmt.Errorf("failed to connect: %w", err)
+		}
+
+		// The channel closes when pairing ends (success, QR timeout or error).
+		paired := false
+		for evt := range qrChan {
+			switch evt.Event {
+			case "code":
+				// update-bridge.sh greps the log for this line to tell that the session is gone.
+				fmt.Fprintln(qrOut, "\nScan this QR code with your WhatsApp app:")
+				qrterminal.GenerateHalfBlock(evt.Code, qrterminal.L, qrOut)
+			case "success":
+				paired = true
+			default:
+				logger.Warnf("QR pairing: %s", evt.Event)
+			}
+		}
+		if !paired {
+			return errors.New("QR pairing ended without success")
+		}
+		logger.Infof("Paired with the phone")
+	} else if err := client.Connect(); err != nil {
+		return fmt.Errorf("failed to connect: %w", err)
+	}
+
+	if !client.WaitForConnection(connectTimeout) {
+		return errors.New("failed to establish stable connection")
+	}
+	logger.Infof("Connected and ready")
+	return nil
+}
+
+func serve(client *bridgeClient, addr string, stop <-chan os.Signal, logger waLog.Logger) error {
+	serveErr := make(chan error, 1)
+	srv, err := startRESTServer(client, addr, serveErr)
+	if err != nil {
+		client.Disconnect()
+		return fmt.Errorf("REST API server: %w", err)
+	}
+
+	logger.Infof(bridgeapi.ReadyLog + ". Press Ctrl+C to disconnect and exit.")
+
+	select {
+	case <-stop:
+	case err := <-serveErr:
+		logger.Errorf("REST API server stopped: %v", err)
+	}
+
+	// Finish in-flight requests before disconnecting and closing the database (the caller's defer).
+	logger.Infof("Disconnecting")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		logger.Warnf("REST API server shutdown: %v", err)
+	}
+	client.Disconnect()
+	return nil
+}
