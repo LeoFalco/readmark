@@ -1,5 +1,6 @@
 # Production stack on the e2-micro: hub + Caddy (automatic TLS). Postgres runs on Neon.
-# Lives in ~deploy/hub next to Caddyfile and .env (copied from .env.example and filled in).
+# Lives in ~/hub of the deploy user on the VM, next to Caddyfile and .env (copy deploy/env.example
+# to ~/hub/.env and fill it in).
 #
 #   docker compose pull && docker compose up -d
 #
@@ -23,10 +24,14 @@ services:
       # Soft heap limit below the container limit so the GC works harder before the OOM killer.
       GOMEMLIMIT: 360MiB
     restart: unless-stopped
+    # The app waits up to 15s for requests on SIGTERM, then closes the WhatsApp sessions; Docker's
+    # default 10s would kill it first.
+    stop_grace_period: 30s
     mem_limit: 448m
     memswap_limit: 768m
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      # /livez does not touch the database; the deploy workflow checks /healthz, which does.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/livez"]
       interval: 30s
       timeout: 5s
       start_period: 30s
@@ -42,6 +47,7 @@ services:
     environment:
       HUB_DOMAIN: ${HUB_DOMAIN:?set HUB_DOMAIN in .env}
     restart: unless-stopped
+    stop_grace_period: 30s
     mem_limit: 128m
     memswap_limit: 256m
     ports:

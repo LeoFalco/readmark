@@ -23,5 +23,5 @@ USER 65532:65532
 ENV HUB_ADDR=:8080
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-    CMD wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1
+    CMD wget -q -O /dev/null http://127.0.0.1:8080/livez || exit 1
 ENTRYPOINT ["/usr/local/bin/hub"]

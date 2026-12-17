@@ -93,6 +93,7 @@ jobs:
             StrictHostKeyChecking yes
           CONF
 
+      # ~/hub/.env is not copied: it is created once on the VM from deploy/env.example.
       - name: Copy compose files
         run: scp deploy/compose.yaml deploy/Caddyfile deploy-target:hub/
 
