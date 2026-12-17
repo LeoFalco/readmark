@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -184,5 +185,54 @@ func TestConfigFromEnv(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("error %v does not mention %s", err, want)
 		}
+	}
+}
+
+func TestServeShutsDownGracefully(t *testing.T) {
+	h := newHarness(t, nil)
+	tenant := h.signIn("serving")
+	if _, err := h.d.Admin.Exec(h.ctx, "UPDATE tenants SET device_jid = $2, status = 'connected' WHERE id = $1", tenant, deviceJID); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- h.app.Serve(ctx, ln, 5*time.Second) }()
+
+	url := "http://" + ln.Addr().String() + "/healthz"
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		resp, err := http.Get(url)
+		if err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("server did not answer: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, ok := h.app.Sessions.Client(tenant); !ok {
+		t.Fatal("Serve did not start the paired session")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Serve: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Serve did not return after cancel")
+	}
+	if _, ok := h.app.Sessions.Client(tenant); ok {
+		t.Fatal("sessions still running after shutdown")
+	}
+	if _, err := http.Get(url); err == nil {
+		t.Fatal("server still accepts requests")
 	}
 }
