@@ -56,6 +56,8 @@ type Message struct {
 	ForwardingScore uint32
 	EditedAt        *time.Time
 	DeletedAt       *time.Time
+	// Seq orders the messages by when they were first stored. It is set on reads only.
+	Seq int64
 }
 
 // Contact is a row of contacts, the address book synced from the phone.
@@ -84,31 +86,48 @@ func (s *Store) StoreChat(ctx context.Context, tenantID uuid.UUID, c Chat) error
 // again (history sync) keeps its edited text and its forwarding score, and a deleted one stays
 // deleted.
 func (s *Store) StoreMessage(ctx context.Context, tenantID uuid.UUID, m Message) error {
+	return s.StoreMessages(ctx, tenantID, []Message{m})
+}
+
+// StoreMessages stores several messages as StoreMessage does, in one transaction.
+func (s *Store) StoreMessages(ctx context.Context, tenantID uuid.UUID, msgs []Message) error {
+	if len(msgs) == 0 {
+		return nil
+	}
 	return s.tenant(ctx, tenantID, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx,
-			`INSERT INTO chats (tenant_id, jid) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-			tenantID, m.ChatJID); err != nil {
-			return err
+		for _, m := range msgs {
+			if err := putMessage(ctx, tx, tenantID, m); err != nil {
+				return err
+			}
 		}
-		_, err := tx.Exec(ctx,
-			`INSERT INTO messages
-			(tenant_id, id, chat_jid, sender, content, timestamp, is_from_me, media_type, filename, url,
-			 media_key, file_sha256, file_enc_sha256, file_length, forwarding_score)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), NULLIF($9, ''), NULLIF($10, ''),
-			 $11, $12, $13, NULLIF($14, 0), NULLIF($15, 0))
-			ON CONFLICT (tenant_id, chat_jid, id) DO UPDATE SET
-				sender = excluded.sender,
-				content = CASE WHEN messages.edited_at IS NULL THEN excluded.content ELSE messages.content END,
-				timestamp = excluded.timestamp, is_from_me = excluded.is_from_me,
-				media_type = excluded.media_type, filename = excluded.filename, url = excluded.url,
-				media_key = excluded.media_key, file_sha256 = excluded.file_sha256,
-				file_enc_sha256 = excluded.file_enc_sha256, file_length = excluded.file_length,
-				forwarding_score = COALESCE(excluded.forwarding_score, messages.forwarding_score)
-			WHERE messages.deleted_at IS NULL`,
-			tenantID, m.ID, m.ChatJID, m.Sender, m.Content, m.Timestamp, m.IsFromMe, m.MediaType, m.Filename, m.URL,
-			m.MediaKey, m.FileSHA256, m.FileEncSHA256, int64(m.FileLength), int64(m.ForwardingScore))
-		return err
+		return nil
 	})
+}
+
+func putMessage(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, m Message) error {
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO chats (tenant_id, jid) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+		tenantID, m.ChatJID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx,
+		`INSERT INTO messages
+		(tenant_id, id, chat_jid, sender, content, timestamp, is_from_me, media_type, filename, url,
+		 media_key, file_sha256, file_enc_sha256, file_length, forwarding_score)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), NULLIF($9, ''), NULLIF($10, ''),
+		 $11, $12, $13, NULLIF($14, 0), NULLIF($15, 0))
+		ON CONFLICT (tenant_id, chat_jid, id) DO UPDATE SET
+			sender = excluded.sender,
+			content = CASE WHEN messages.edited_at IS NULL THEN excluded.content ELSE messages.content END,
+			timestamp = excluded.timestamp, is_from_me = excluded.is_from_me,
+			media_type = excluded.media_type, filename = excluded.filename, url = excluded.url,
+			media_key = excluded.media_key, file_sha256 = excluded.file_sha256,
+			file_enc_sha256 = excluded.file_enc_sha256, file_length = excluded.file_length,
+			forwarding_score = COALESCE(excluded.forwarding_score, messages.forwarding_score)
+		WHERE messages.deleted_at IS NULL`,
+		tenantID, m.ID, m.ChatJID, m.Sender, m.Content, m.Timestamp, m.IsFromMe, m.MediaType, m.Filename, m.URL,
+		m.MediaKey, m.FileSHA256, m.FileEncSHA256, int64(m.FileLength), int64(m.ForwardingScore))
+	return err
 }
 
 // UpsertContact creates or replaces a contact's names. An empty name keeps the stored one.
