@@ -1,0 +1,327 @@
+package sessions_test
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+
+	"github.com/LeoFalco/hub/internal/db/dbtest"
+	"github.com/LeoFalco/hub/internal/sessions"
+	"github.com/google/uuid"
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+)
+
+func TestMain(m *testing.M) { dbtest.Main(m) }
+
+type pairCall struct {
+	phone       string
+	push        bool
+	clientType  whatsmeow.PairClientType
+	displayName string
+}
+
+// fakeClient stands in for *whatsmeow.Client. Connect emits the QR event a real connection sends
+// when it is ready to pair.
+type fakeClient struct {
+	mu         sync.Mutex
+	device     *types.JID
+	handlers   []whatsmeow.EventHandler
+	connected  bool
+	pairCalls  []pairCall
+	code       string
+	pairErr    error
+	loggedOut  bool
+	disconnect int
+}
+
+func (f *fakeClient) Connect() error {
+	f.mu.Lock()
+	f.connected = true
+	handlers := append([]whatsmeow.EventHandler(nil), f.handlers...)
+	paired := f.device != nil
+	f.mu.Unlock()
+	if !paired {
+		for _, h := range handlers {
+			h(&events.QR{Codes: []string{"qr"}})
+		}
+	}
+	return nil
+}
+
+func (f *fakeClient) Disconnect() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.connected = false
+	f.disconnect++
+}
+
+func (f *fakeClient) PairPhone(_ context.Context, phone string, push bool, ct whatsmeow.PairClientType, name string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pairCalls = append(f.pairCalls, pairCall{phone, push, ct, name})
+	return f.code, f.pairErr
+}
+
+func (f *fakeClient) IsConnected() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.connected
+}
+
+func (f *fakeClient) Logout(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.loggedOut = true
+	return nil
+}
+
+func (f *fakeClient) AddEventHandler(h whatsmeow.EventHandler) uint32 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.handlers = append(f.handlers, h)
+	return uint32(len(f.handlers))
+}
+
+func (f *fakeClient) DeviceID() *types.JID {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.device
+}
+
+// emit sends an event to the client's handlers, as whatsmeow does.
+func (f *fakeClient) emit(evt any) {
+	f.mu.Lock()
+	handlers := append([]whatsmeow.EventHandler(nil), f.handlers...)
+	f.mu.Unlock()
+	for _, h := range handlers {
+		h(evt)
+	}
+}
+
+type fakeFactory struct {
+	mu      sync.Mutex
+	code    string
+	pairErr error
+	devices []*types.JID
+	clients []*fakeClient
+}
+
+func (f *fakeFactory) NewClient(_ context.Context, device *types.JID) (sessions.Client, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := &fakeClient{device: device, code: f.code, pairErr: f.pairErr}
+	f.devices = append(f.devices, device)
+	f.clients = append(f.clients, c)
+	return c, nil
+}
+
+func (f *fakeFactory) last() *fakeClient {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.clients[len(f.clients)-1]
+}
+
+func newTenant(t *testing.T, d *dbtest.DB) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	if err := d.Admin.QueryRow(context.Background(), "INSERT INTO tenants DEFAULT VALUES RETURNING id").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func status(t *testing.T, m *sessions.Manager, id uuid.UUID) sessions.Status {
+	t.Helper()
+	s, err := m.Status(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestPairReturnsCodeAndMarksPairing(t *testing.T) {
+	d := dbtest.Open(t)
+	d.Reset(t)
+	ctx := context.Background()
+	factory := &fakeFactory{code: "ABCD-1234"}
+	m := sessions.NewManager(d.App, factory, sessions.Options{MaxTenants: 5})
+	defer m.Close()
+	tenant := newTenant(t, d)
+
+	code, err := m.Pair(ctx, tenant, "+55 (11) 98765-4321")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code != "ABCD-1234" {
+		t.Fatalf("code = %q", code)
+	}
+	client := factory.last()
+	if len(client.pairCalls) != 1 {
+		t.Fatalf("PairPhone called %d times", len(client.pairCalls))
+	}
+	call := client.pairCalls[0]
+	if call.phone != "5511987654321" || call.clientType != whatsmeow.PairClientChrome || call.displayName != "Chrome (Linux)" {
+		t.Fatalf("PairPhone(%+v)", call)
+	}
+	if factory.devices[0] != nil {
+		t.Fatal("pairing loaded a stored device instead of a new one")
+	}
+	if s := status(t, m, tenant); s != sessions.StatusPairing {
+		t.Fatalf("status = %s, want pairing", s)
+	}
+
+	// The phone accepts the code: the device is stored and the tenant is connected.
+	jid := types.NewJID("5511987654321", types.DefaultUserServer)
+	jid.Device = 7
+	client.emit(&events.PairSuccess{ID: jid})
+	var stored string
+	if err := d.Admin.QueryRow(ctx, "SELECT device_jid FROM tenants WHERE id = $1", tenant).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored != jid.String() {
+		t.Fatalf("device_jid = %q, want %q", stored, jid)
+	}
+	if s := status(t, m, tenant); s != sessions.StatusConnected {
+		t.Fatalf("status after PairSuccess = %s", s)
+	}
+	if _, err := m.Pair(ctx, tenant, "5511987654321"); !errors.Is(err, sessions.ErrAlreadyPaired) {
+		t.Fatalf("second pairing: err = %v, want ErrAlreadyPaired", err)
+	}
+}
+
+func TestPairRejectsInvalidPhone(t *testing.T) {
+	d := dbtest.Open(t)
+	d.Reset(t)
+	factory := &fakeFactory{code: "X"}
+	m := sessions.NewManager(d.App, factory, sessions.Options{})
+	tenant := newTenant(t, d)
+
+	for _, phone := range []string{"", "123", "abc5511987654321", "55119876543210000", "0011987654321", "55+11987654321"} {
+		if _, err := m.Pair(context.Background(), tenant, phone); !errors.Is(err, sessions.ErrInvalidPhone) {
+			t.Errorf("Pair(%q): err = %v, want ErrInvalidPhone", phone, err)
+		}
+	}
+	if len(factory.clients) != 0 {
+		t.Fatal("a client was created for an invalid phone")
+	}
+	if s := status(t, m, tenant); s != sessions.StatusUnpaired {
+		t.Fatalf("status = %s, want unpaired", s)
+	}
+}
+
+func TestPairEnforcesCapacity(t *testing.T) {
+	d := dbtest.Open(t)
+	d.Reset(t)
+	ctx := context.Background()
+	factory := &fakeFactory{code: "CODE"}
+	m := sessions.NewManager(d.App, factory, sessions.Options{MaxTenants: 2})
+	defer m.Close()
+
+	first, second, third := newTenant(t, d), newTenant(t, d), newTenant(t, d)
+	if _, err := m.Pair(ctx, first, "5511900000001"); err != nil {
+		t.Fatal(err)
+	}
+	// A paired tenant takes a slot too.
+	if _, err := d.Admin.Exec(ctx, "UPDATE tenants SET status = 'disconnected', device_jid = '1@s.whatsapp.net' WHERE id = $1", second); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Pair(ctx, third, "5511900000003"); !errors.Is(err, sessions.ErrCapacity) {
+		t.Fatalf("third tenant: err = %v, want ErrCapacity", err)
+	}
+	if s := status(t, m, third); s != sessions.StatusUnpaired {
+		t.Fatalf("rejected tenant status = %s", s)
+	}
+	// Retrying for a tenant that is already pairing does not count itself.
+	if _, err := m.Pair(ctx, first, "5511900000001"); err != nil {
+		t.Fatalf("re-pair of the pairing tenant: %v", err)
+	}
+	// A logout frees the slot.
+	if err := m.Logout(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Pair(ctx, third, "5511900000003"); err != nil {
+		t.Fatalf("after logout: %v", err)
+	}
+}
+
+func TestPairFailureRestoresStatus(t *testing.T) {
+	d := dbtest.Open(t)
+	d.Reset(t)
+	factory := &fakeFactory{pairErr: errors.New("rate limited")}
+	m := sessions.NewManager(d.App, factory, sessions.Options{})
+	tenant := newTenant(t, d)
+
+	if _, err := m.Pair(context.Background(), tenant, "5511987654321"); err == nil {
+		t.Fatal("Pair succeeded with a failing PairPhone")
+	}
+	if s := status(t, m, tenant); s != sessions.StatusUnpaired {
+		t.Fatalf("status = %s, want unpaired", s)
+	}
+	if c := factory.last(); c.connected {
+		t.Fatal("client left connected after a failed pairing")
+	}
+}
+
+func TestStartAllAndLogout(t *testing.T) {
+	d := dbtest.Open(t)
+	d.Reset(t)
+	ctx := context.Background()
+	factory := &fakeFactory{}
+	m := sessions.NewManager(d.App, factory, sessions.Options{})
+	defer m.Close()
+
+	paired, unpaired, gone := newTenant(t, d), newTenant(t, d), newTenant(t, d)
+	if _, err := d.Admin.Exec(ctx, `UPDATE tenants SET status = 'disconnected', device_jid = '5511900000009.0:3@s.whatsapp.net'
+		WHERE id = $1`, paired); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Admin.Exec(ctx, `UPDATE tenants SET status = 'logged_out', device_jid = '5511900000008.0:3@s.whatsapp.net'
+		WHERE id = $1`, gone); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := m.StartAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || len(factory.devices) != 1 || factory.devices[0] == nil || factory.devices[0].User != "5511900000009" {
+		t.Fatalf("started %d with devices %v", n, factory.devices)
+	}
+	client := factory.last()
+	if !client.IsConnected() {
+		t.Fatal("client not connected")
+	}
+	client.emit(&events.Connected{})
+	if s := status(t, m, paired); s != sessions.StatusConnected {
+		t.Fatalf("status = %s, want connected", s)
+	}
+	if s := status(t, m, unpaired); s != sessions.StatusUnpaired {
+		t.Fatalf("unpaired tenant status = %s", s)
+	}
+
+	if err := m.Logout(ctx, paired); err != nil {
+		t.Fatal(err)
+	}
+	if !client.loggedOut || client.IsConnected() {
+		t.Fatal("Logout did not log out and disconnect the client")
+	}
+	if s := status(t, m, paired); s != sessions.StatusLoggedOut {
+		t.Fatalf("status = %s, want logged_out", s)
+	}
+	if _, ok := m.Client(paired); ok {
+		t.Fatal("client still registered after logout")
+	}
+	if err := m.Logout(ctx, uuid.New()); !errors.Is(err, sessions.ErrTenantNotFound) {
+		t.Fatalf("unknown tenant: err = %v", err)
+	}
+}
+
+func TestNormalizePhone(t *testing.T) {
+	got, err := sessions.NormalizePhone(" +1 (415) 555-0100 ")
+	if err != nil || got != "14155550100" {
+		t.Fatalf("NormalizePhone = %q, %v", got, err)
+	}
+}
