@@ -59,6 +59,8 @@ type App struct {
 	// Requests limits /mcp and /v1 per tenant, Sends the messages per tenant, Registers the
 	// dynamic client registrations per IP.
 	Requests, Sends, Registers *ratelimit.Limiter
+	// MCP serves /mcp; Serve closes its sessions on shutdown.
+	MCP *hubmcp.Handler
 	// Handler serves every route.
 	Handler http.Handler
 
@@ -152,12 +154,22 @@ func (a *App) routes() http.Handler {
 		id, ok := oauth.TenantID(auth.TokenInfoFromContext(r.Context()))
 		return id.String(), ok
 	})
-	mcpHandler := hubmcp.NewHandler(hubmcp.Deps{Store: a.Store, Bridge: a.Bridge, Log: a.log, PollInterval: a.opts.MCPPollInterval})
-	mux.Handle("/mcp", a.OAuth.Middleware(limit(mcpHandler)))
+	a.MCP = hubmcp.NewHandler(hubmcp.Deps{Store: a.Store, Bridge: a.Bridge, Log: a.log, PollInterval: a.opts.MCPPollInterval,
+		SessionIdle: a.Config.MCPSessionIdle, MaxSessionsPerTenant: a.Config.MCPMaxSessions})
+	mux.Handle("/mcp", a.OAuth.Middleware(limit(a.MCP)))
 	apiHandler := api.NewHandler(api.Deps{Store: a.Store, Bridge: a.Bridge, Sessions: a.Sessions, Log: a.log})
 	mux.Handle("/v1/", a.OAuth.Middleware(limit(apiHandler)))
 	mux.HandleFunc("GET /healthz", a.healthz)
+	mux.HandleFunc("GET /livez", livez)
 	return mux
+}
+
+// livez answers 200 while the process serves HTTP, without touching the database: the container
+// healthcheck uses it so it does not ping the database every 30 seconds.
+func livez(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	fmt.Fprintln(w, "ok")
 }
 
 // healthz answers 200 when the database answers a ping, 503 otherwise. It needs no auth.
@@ -183,8 +195,10 @@ func (a *App) Jobs() []jobs.Job {
 }
 
 // Serve starts the paired sessions, the background jobs and the HTTP server on ln, and runs until
-// ctx ends. Then it stops accepting requests, waits up to shutdownTimeout for running ones, stops
-// the jobs and disconnects every WhatsApp session.
+// ctx ends. Then it stops accepting requests, cancels the running ones (so streams and long polls
+// such as wait_for_messages end at once instead of holding the shutdown), closes the MCP sessions,
+// waits up to shutdownTimeout for the handlers to return, stops the jobs and disconnects every
+// WhatsApp session.
 func (a *App) Serve(ctx context.Context, ln net.Listener, shutdownTimeout time.Duration) error {
 	started, err := a.Sessions.StartAll(ctx)
 	if err != nil {
@@ -204,12 +218,19 @@ func (a *App) Serve(ctx context.Context, ln net.Listener, shutdownTimeout time.D
 		<-jobsDone
 	}()
 
+	// Every request context derives from base, which shutdown cancels.
+	base, cancelRequests := context.WithCancel(context.Background())
+	defer cancelRequests()
 	srv := &http.Server{
 		Handler:           a.Handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		// No WriteTimeout: MCP responses stream (wait_for_messages, SSE).
+		BaseContext: func(net.Listener) context.Context { return base },
 	}
+	// Shutdown runs these once it has closed the listener.
+	srv.RegisterOnShutdown(cancelRequests)
+	srv.RegisterOnShutdown(a.MCP.Close)
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 	a.log.Info("listening", "addr", ln.Addr().String())

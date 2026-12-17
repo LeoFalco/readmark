@@ -17,6 +17,7 @@ import (
 	"github.com/LeoFalco/hub/internal/oauth"
 	"github.com/LeoFalco/hub/internal/store"
 	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestHealthz(t *testing.T) {
@@ -32,6 +33,10 @@ func TestHealthz(t *testing.T) {
 	pool.Close()
 	if resp, _ := h.get("/healthz"); resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("healthz with closed pool: %d", resp.StatusCode)
+	}
+	// livez does not depend on the database.
+	if resp, body := h.get("/livez"); resp.StatusCode != http.StatusOK || strings.TrimSpace(body) != "ok" {
+		t.Fatalf("livez with closed pool: %d %q", resp.StatusCode, body)
 	}
 }
 
@@ -174,14 +179,21 @@ func TestConfigFromEnv(t *testing.T) {
 	}
 	if c.DeviceDatabaseURL != c.DatabaseURL || c.BaseURL != "https://hub.example" || c.MaxTenants != 20 ||
 		c.Retention != 168*time.Hour || c.Addr != ":8080" || c.RequestsPerMinute != 60 || c.SendsPerDay != 200 ||
-		c.RegistersPerHour != 10 || c.AllowRLSBypass || c.TrustProxy {
+		c.RegistersPerHour != 10 || c.AllowRLSBypass || c.TrustProxy || c.MCPSessionIdle != 30*time.Minute ||
+		c.MCPMaxSessions != 20 {
 		t.Fatalf("defaults: %+v", c)
 	}
+	env["HUB_MCP_SESSION_IDLE"], env["HUB_MCP_MAX_SESSIONS"] = "45m", "5"
+	if c, err = app.ConfigFromEnv(func(k string) string { return env[k] }); err != nil ||
+		c.MCPSessionIdle != 45*time.Minute || c.MCPMaxSessions != 5 {
+		t.Fatalf("MCP session settings: %v %+v", err, c)
+	}
+	env["HUB_MCP_SESSION_IDLE"] = "1s"
 	env["HUB_RETENTION"] = "10m"
 	env["HUB_GITHUB_CLIENT_ID"] = "only-id"
 	delete(env, "HUB_SESSION_KEY")
 	_, err = app.ConfigFromEnv(func(k string) string { return env[k] })
-	for _, want := range []string{"HUB_RETENTION", "HUB_GITHUB_CLIENT_SECRET", "HUB_SESSION_KEY"} {
+	for _, want := range []string{"HUB_RETENTION", "HUB_GITHUB_CLIENT_SECRET", "HUB_SESSION_KEY", "HUB_MCP_SESSION_IDLE"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("error %v does not mention %s", err, want)
 		}
@@ -220,6 +232,26 @@ func TestServeShutsDownGracefully(t *testing.T) {
 	if _, ok := h.app.Sessions.Client(tenant); !ok {
 		t.Fatal("Serve did not start the paired session")
 	}
+
+	// A long poll in flight must not hold the shutdown.
+	transport := &mcp.StreamableClientTransport{Endpoint: "http://" + ln.Addr().String() + "/mcp",
+		HTTPClient: &http.Client{Transport: bearerTransport{apiToken(t, h, tenant, oauth.ScopeRead), http.DefaultTransport}}}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "shutdown"}, nil).Connect(h.ctx, transport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	waitDone := make(chan struct{})
+	go func() {
+		cs.CallTool(h.ctx, &mcp.CallToolParams{Name: "wait_for_messages", Arguments: map[string]any{"timeout_seconds": 60}})
+		close(waitDone)
+	}()
+	time.Sleep(300 * time.Millisecond) // let the wait start
+	if h.app.MCP.LiveSessions() != 1 {
+		t.Fatalf("%d MCP sessions, want 1", h.app.MCP.LiveSessions())
+	}
+
+	start := time.Now()
 	cancel()
 	select {
 	case err := <-done:
@@ -228,6 +260,18 @@ func TestServeShutsDownGracefully(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("Serve did not return after cancel")
+	}
+	// The shutdown timeout is 5s: returning well before it means nothing held the server.
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("Serve took %s to shut down", d)
+	}
+	select {
+	case <-waitDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("wait_for_messages still running after shutdown")
+	}
+	if n := h.app.MCP.LiveSessions(); n != 0 {
+		t.Fatalf("%d MCP sessions after shutdown", n)
 	}
 	if _, ok := h.app.Sessions.Client(tenant); ok {
 		t.Fatal("sessions still running after shutdown")

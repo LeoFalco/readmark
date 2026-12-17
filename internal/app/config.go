@@ -38,6 +38,11 @@ type Config struct {
 	RegistersPerHour  int
 	// TrustProxy takes the client IP from the last X-Forwarded-For entry (behind Caddy).
 	TrustProxy bool
+	// MCPSessionIdle closes an MCP session after this long without a request
+	// (HUB_MCP_SESSION_IDLE); MCPMaxSessions caps the live MCP sessions per tenant
+	// (HUB_MCP_MAX_SESSIONS), closing the least recently used one when a new one opens.
+	MCPSessionIdle time.Duration
+	MCPMaxSessions int
 }
 
 // Defaults of the optional settings.
@@ -49,6 +54,8 @@ const (
 	DefaultRequestsPerMinute = 60
 	DefaultSendsPerDay       = 200
 	DefaultRegistersPerHour  = 10
+	DefaultMCPSessionIdle    = 30 * time.Minute
+	DefaultMCPMaxSessions    = 20
 )
 
 // ConfigFromEnv reads the configuration with getenv (os.Getenv in production).
@@ -106,8 +113,21 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	intVar("HUB_RATE_REQUESTS_PER_MINUTE", DefaultRequestsPerMinute, &c.RequestsPerMinute)
 	intVar("HUB_RATE_SENDS_PER_DAY", DefaultSendsPerDay, &c.SendsPerDay)
 	intVar("HUB_RATE_REGISTERS_PER_HOUR", DefaultRegistersPerHour, &c.RegistersPerHour)
+	intVar("HUB_MCP_MAX_SESSIONS", DefaultMCPMaxSessions, &c.MCPMaxSessions)
 	if c.MaxTenants == 0 {
 		c.MaxTenants = DefaultMaxTenants
+	}
+	if c.MCPMaxSessions == 0 {
+		c.MCPMaxSessions = DefaultMCPMaxSessions
+	}
+	c.MCPSessionIdle = DefaultMCPSessionIdle
+	if v := getenv("HUB_MCP_SESSION_IDLE"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < time.Minute {
+			errs = append(errs, errors.New("HUB_MCP_SESSION_IDLE must be a duration of at least 1m (e.g. 30m)"))
+		} else {
+			c.MCPSessionIdle = d
+		}
 	}
 	c.Retention = DefaultRetention
 	if v := getenv("HUB_RETENTION"); v != "" {

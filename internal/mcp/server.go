@@ -47,18 +47,143 @@ type Deps struct {
 	MaxWait time.Duration
 	// MaxWaitsPerTenant caps the wait_for_messages calls running at once per tenant. Default 2.
 	MaxWaitsPerTenant int
+	// SessionIdle closes an MCP session after this long without a request. Default
+	// DefaultSessionIdle.
+	SessionIdle time.Duration
+	// MaxSessionsPerTenant caps the live MCP sessions per tenant; opening one more closes the
+	// tenant's least recently used session. Default DefaultMaxSessionsPerTenant.
+	MaxSessionsPerTenant int
 }
+
+// Defaults of the session limits.
+const (
+	DefaultSessionIdle          = 30 * time.Minute
+	DefaultMaxSessionsPerTenant = 20
+)
+
+// MaxRequestBodyBytes bounds one MCP request body. send_file and send_audio_message accept files up
+// to bridge.MaxFileSize (16 MiB) as base64, which is 4/3 larger (about 21.4 MiB), plus the JSON-RPC
+// envelope and the other arguments.
+const MaxRequestBodyBytes = 24 << 20
 
 // ErrNoTenant is returned for a call whose access token names no valid tenant.
 var ErrNoTenant = errors.New("the access token does not name a tenant")
 
+// Handler is the MCP Streamable HTTP handler.
+type Handler struct {
+	server *mcp.Server
+	stop   context.CancelFunc
+	inner  http.Handler
+	max    int
+
+	mu       sync.Mutex
+	sessions map[string]*sessionUse // by Mcp-Session-Id
+}
+
+// sessionUse is what Handler tracks about a session to enforce MaxSessionsPerTenant.
+type sessionUse struct {
+	tenant   uuid.UUID
+	lastUsed time.Time
+}
+
+const sessionIDHeader = "Mcp-Session-Id"
+
 // NewHandler returns the MCP Streamable HTTP handler. It does not authenticate: the caller wraps it
 // with the middleware that verifies the access token and puts its auth.TokenInfo in the request
 // context.
-func NewHandler(deps Deps) http.Handler {
-	server := NewServer(deps)
-	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
-		&mcp.StreamableHTTPOptions{Logger: deps.Log})
+func NewHandler(deps Deps) *Handler {
+	if deps.SessionIdle <= 0 {
+		deps.SessionIdle = DefaultSessionIdle
+	}
+	if deps.MaxSessionsPerTenant <= 0 {
+		deps.MaxSessionsPerTenant = DefaultMaxSessionsPerTenant
+	}
+	server, stop := newServer(deps)
+	h := &Handler{server: server, stop: stop, max: deps.MaxSessionsPerTenant, sessions: map[string]*sessionUse{}}
+	h.inner = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
+		&mcp.StreamableHTTPOptions{Logger: deps.Log, SessionTimeout: deps.SessionIdle,
+			MaxRequestBodyBytes: MaxRequestBodyBytes})
+	return h
+}
+
+// ServeHTTP serves MCP. A request that opens a session (no Mcp-Session-Id) first makes room for it
+// under MaxSessionsPerTenant.
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	tenant, _, err := tenantOf(r.Context(), nil)
+	if err != nil {
+		// No tenant: nothing to account; the tool calls refuse it.
+		h.inner.ServeHTTP(w, r)
+		return
+	}
+	if id := r.Header.Get(sessionIDHeader); id != "" {
+		h.mu.Lock()
+		if u, ok := h.sessions[id]; ok {
+			u.lastUsed = time.Now()
+		}
+		h.mu.Unlock()
+		h.inner.ServeHTTP(w, r)
+		return
+	}
+	if r.Method == http.MethodPost {
+		h.makeRoom(tenant)
+	}
+	h.inner.ServeHTTP(w, r)
+	if id := w.Header().Get(sessionIDHeader); id != "" {
+		h.mu.Lock()
+		h.sessions[id] = &sessionUse{tenant: tenant, lastUsed: time.Now()}
+		h.mu.Unlock()
+	}
+}
+
+// makeRoom forgets the sessions that are gone and, when tenant already has the maximum, closes its
+// least recently used ones.
+func (h *Handler) makeRoom(tenant uuid.UUID) {
+	live := map[string]*mcp.ServerSession{}
+	for ss := range h.server.Sessions() {
+		live[ss.ID()] = ss
+	}
+	var evict []*mcp.ServerSession
+	h.mu.Lock()
+	var mine []string
+	for id, u := range h.sessions {
+		if live[id] == nil {
+			delete(h.sessions, id)
+		} else if u.tenant == tenant {
+			mine = append(mine, id)
+		}
+	}
+	slices.SortFunc(mine, func(a, b string) int { return h.sessions[a].lastUsed.Compare(h.sessions[b].lastUsed) })
+	for len(mine) >= h.max {
+		evict = append(evict, live[mine[0]])
+		delete(h.sessions, mine[0])
+		mine = mine[1:]
+	}
+	h.mu.Unlock()
+	for _, ss := range evict {
+		ss.Close()
+	}
+}
+
+// LiveSessions returns the number of open MCP sessions.
+func (h *Handler) LiveSessions() int {
+	n := 0
+	for range h.server.Sessions() {
+		n++
+	}
+	return n
+}
+
+// Close closes every MCP session, which ends their open streams and cancels their running tool
+// calls (such as wait_for_messages). Call it when shutting down.
+func (h *Handler) Close() {
+	h.stop()
+	var all []*mcp.ServerSession
+	for ss := range h.server.Sessions() {
+		all = append(all, ss)
+	}
+	for _, ss := range all {
+		ss.Close()
+	}
 }
 
 const instructions = `WhatsApp tools of the hub, for the WhatsApp number paired in the hub's panel.
@@ -200,6 +325,13 @@ func toolResult(name string, value any, err error) *mcp.CallToolResult {
 
 // NewServer returns the MCP server with every tool.
 func NewServer(deps Deps) *mcp.Server {
+	s, _ := newServer(deps)
+	return s
+}
+
+// newServer returns the MCP server and a function that cancels every request it is handling and
+// every later one.
+func newServer(deps Deps) (*mcp.Server, context.CancelFunc) {
 	if deps.Log == nil {
 		deps.Log = slog.Default()
 	}
@@ -216,7 +348,18 @@ func NewServer(deps Deps) *mcp.Server {
 	t := &tools{Deps: deps, waits: map[uuid.UUID]int{}}
 	t.addReadTools(s)
 	t.addActionTools(s)
-	return s
+	// The SDK runs requests detached from their HTTP request and closing a session waits for
+	// them, so long calls such as wait_for_messages need their own way to stop.
+	closing, stop := context.WithCancel(context.Background())
+	s.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			ctx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			defer context.AfterFunc(closing, cancel)()
+			return next(ctx, method, req)
+		}
+	})
+	return s, stop
 }
 
 // tools holds the dependencies of the tool functions.
