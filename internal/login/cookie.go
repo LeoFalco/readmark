@@ -63,6 +63,16 @@ func (s signer) decode(name, value string, v any) error {
 	return nil
 }
 
+// cookieName is the name the browser stores: on https it carries the __Host- prefix, which makes
+// the browser accept the cookie only when it is Secure, has Path=/ and no Domain, so a sibling
+// subdomain cannot set or shadow it. Plain http (local development, tests) cannot use the prefix.
+func (s *Service) cookieName(name string) string {
+	if s.secure {
+		return "__Host-" + name
+	}
+	return name
+}
+
 // setCookie writes a signed, HttpOnly, SameSite=Lax cookie. Secure is set when the service runs on
 // https (always in production; tests run on plain http).
 func (s *Service) setCookie(w http.ResponseWriter, name string, v any, ttl time.Duration) error {
@@ -71,7 +81,7 @@ func (s *Service) setCookie(w http.ResponseWriter, name string, v any, ttl time.
 		return err
 	}
 	http.SetCookie(w, &http.Cookie{
-		Name:     name,
+		Name:     s.cookieName(name),
 		Value:    value,
 		Path:     "/",
 		MaxAge:   int(ttl / time.Second),
@@ -85,7 +95,7 @@ func (s *Service) setCookie(w http.ResponseWriter, name string, v any, ttl time.
 
 func (s *Service) clearCookie(w http.ResponseWriter, name string) {
 	http.SetCookie(w, &http.Cookie{
-		Name:     name,
+		Name:     s.cookieName(name),
 		Value:    "",
 		Path:     "/",
 		MaxAge:   -1,
@@ -96,7 +106,7 @@ func (s *Service) clearCookie(w http.ResponseWriter, name string) {
 }
 
 func (s *Service) readCookie(r *http.Request, name string, v any) error {
-	c, err := r.Cookie(name)
+	c, err := r.Cookie(s.cookieName(name))
 	if err != nil {
 		return err
 	}

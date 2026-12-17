@@ -144,6 +144,27 @@ func TestCallbackRejectsWrongState(t *testing.T) {
 	}
 }
 
+func TestHTTPSCookiesUseTheHostPrefix(t *testing.T) {
+	d := dbtest.Open(t)
+	fake := logintest.NewFake(t)
+	svc, err := login.New(login.Config{Pool: d.App, BaseURL: "https://hub.example",
+		SessionKey: []byte(strings.Repeat("k", 32)), Providers: []login.Provider{fake.Provider()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	svc.Register(mux)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://hub.example/login/fake", nil))
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("cookies %v", cookies)
+	}
+	if c := cookies[0]; c.Name != "__Host-hub_login" || !c.Secure || c.Path != "/" || c.Domain != "" {
+		t.Fatalf("flow cookie %+v", c)
+	}
+}
+
 func TestTamperedSessionCookieIsIgnored(t *testing.T) {
 	e := newEnv(t, 0)
 	req, _ := http.NewRequest(http.MethodGet, e.srv.URL+"/whoami", nil)
