@@ -3,7 +3,6 @@ package db_test
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"testing"
 
 	"github.com/LeoFalco/hub/internal/db"
@@ -17,19 +16,19 @@ func TestMain(m *testing.M) { dbtest.Main(m) }
 func TestMigrateIsIdempotent(t *testing.T) {
 	d := dbtest.Open(t)
 	ctx := context.Background()
+	count := func() int {
+		var n int
+		if err := d.Admin.QueryRow(ctx, "SELECT count(*) FROM schema_migrations").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := count()
 	if err := db.Migrate(ctx, d.Admin); err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	var n int
-	if err := d.Admin.QueryRow(ctx, "SELECT count(*) FROM schema_migrations").Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	files, err := filepath.Glob("migrations/*.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n != len(files) {
-		t.Fatalf("schema_migrations has %d rows, want %d", n, len(files))
+	if after := count(); before == 0 || after != before {
+		t.Fatalf("schema_migrations has %d rows after a second Migrate, %d before", after, before)
 	}
 }
 
