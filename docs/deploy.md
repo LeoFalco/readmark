@@ -3,7 +3,7 @@
 Production is one GCP e2-micro running Docker Compose (`hub` + Caddy for TLS) with Postgres on
 Neon. GitHub Actions tests every push to `main`, pushes the image to GHCR and deploys over SSH.
 
-Files: `deploy/compose.yaml`, `deploy/Caddyfile`, `deploy/.env.example`, `deploy/vm-setup.sh`,
+Files: `deploy/compose.yaml`, `deploy/Caddyfile`, `deploy/env.example`, `deploy/vm-setup.sh`,
 `.github/workflows/deploy.yml`. Local development uses `compose.dev.yaml` (see the end).
 
 ## 1. Create the VM
@@ -103,11 +103,21 @@ that IP and gets a normal Let's Encrypt certificate. Use the same host in `HUB_D
 gcloud compute ssh hub --zone=us-central1-a
 sudo -iu deploy
 cd ~/hub
-nano .env        # paste deploy/.env.example and fill it in
+nano .env        # paste deploy/env.example and fill it in
 chmod 600 .env
 ```
 
+Copy `deploy/env.example` from the repository to `~/hub/.env` on the VM (pasting it as above, or
+`gcloud compute scp deploy/env.example hub:~` and then `sudo install -m 600 -o deploy -g deploy
+~/env.example ~deploy/hub/.env`). It lists every variable with its default. The file in the
+repository has no leading dot because `.gitignore` ignores `.env*`; the copy on the VM must be
+named `.env`, which `compose.yaml` reads.
+
 Generate `HUB_SESSION_KEY` with `openssl rand -hex 32`. Never set `HUB_ALLOW_RLS_BYPASS` here.
+
+The hub container's healthcheck calls `/livez` (no database access); `/healthz` also pings the
+database and is what the deploy workflow checks. `stop_grace_period: 30s` leaves room for the
+app's graceful shutdown.
 
 ## 7. GitHub configuration
 
@@ -168,6 +178,7 @@ forward: rolling back past a migration needs a compatible schema.
 
 ```sh
 docker compose -f compose.dev.yaml up -d --build
+curl http://localhost:8080/livez
 curl http://localhost:8080/healthz
 docker compose -f compose.dev.yaml down -v
 ```

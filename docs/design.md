@@ -85,6 +85,8 @@ transaction, so no database connection is held while waiting.
 | `HUB_RATE_REQUESTS_PER_MINUTE` | 60 | per tenant on `/mcp` and `/v1` (0 disables) |
 | `HUB_RATE_SENDS_PER_DAY` | 200 | per tenant (0 disables) |
 | `HUB_RATE_REGISTERS_PER_HOUR` | 10 | dynamic client registrations per client IP (0 disables) |
+| `HUB_MCP_SESSION_IDLE` | 30m | MCP sessions close after this long without a request (at least 1m) |
+| `HUB_MCP_MAX_SESSIONS` | 20 | live MCP sessions per tenant; opening one more closes the least recently used |
 | `HUB_TRUST_PROXY` | off | `1` takes the client IP from the last `X-Forwarded-For` entry; set it behind Caddy, never when the service is reachable directly |
 | `HUB_ALLOW_RLS_BYPASS` | off | `1` accepts a superuser or BYPASSRLS role; local development only |
 
@@ -106,8 +108,21 @@ transaction, so no database connection is held while waiting.
 - GCP e2-micro (us-central1) running Docker Compose: `hub` + Caddy (automatic TLS). Postgres on
   Neon. 1 GB swap.
 - GitHub Actions: test, build image, push to GHCR, deploy over SSH (`docker compose pull && up -d`).
-- `/healthz` returns 200 when the database answers a ping, 503 otherwise; no auth.
+- `/healthz` returns 200 when the database answers a ping, 503 otherwise; no auth. The deploy
+  workflow checks it after each deploy.
+- `/livez` returns 200 while the process serves HTTP, without touching the database; the container
+  healthcheck uses it.
+- MCP request bodies may be up to 24 MiB, so the 16 MiB files of `send_file` and
+  `send_audio_message` fit as base64. Caddy allows 32 MB.
+- Shutdown (SIGTERM): stop accepting connections, cancel every request context and close the MCP
+  sessions (ending SSE streams and `wait_for_messages`), wait up to 15 s, stop the jobs and close
+  the WhatsApp sessions. Compose gives the container 30 s (`stop_grace_period`).
 - Logs with `log/slog` as JSON.
+
+## Known gaps
+
+- OAuth redirect URIs must be https or http on a loopback host; custom schemes (for example
+  `cursor://` or `vscode://`) used by some desktop clients are rejected at registration.
 
 ## Definition of done
 
