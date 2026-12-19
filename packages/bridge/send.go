@@ -9,7 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"whatsapp-mcp/bridgeapi"
+	"github.com/LeoFalco/whatsapp-mcp/packages/bridgeapi"
+	"github.com/LeoFalco/whatsapp-mcp/packages/whatsapp"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -20,7 +21,7 @@ import (
 func buildContextInfo(client *bridgeClient, replyTo string, mentions []string) (*waE2E.ContextInfo, error) {
 	info := &waE2E.ContextInfo{}
 	for _, m := range mentions {
-		jid, err := toJID(m)
+		jid, err := whatsapp.ToJID(m)
 		if err != nil {
 			return nil, fmt.Errorf("invalid mention %q: %w", m, err)
 		}
@@ -158,7 +159,7 @@ func buildMediaMessage(ctx context.Context, client *bridgeClient, caption, path 
 }
 
 func sendMessage(ctx context.Context, client *bridgeClient, req bridgeapi.SendRequest) (string, error) {
-	recipientJID, err := toJID(req.Recipient)
+	recipientJID, err := whatsapp.ToJID(req.Recipient)
 	if err != nil {
 		return "", fmt.Errorf("error parsing JID: %w", err)
 	}
@@ -174,7 +175,7 @@ func sendMessage(ctx context.Context, client *bridgeClient, req bridgeapi.SendRe
 }
 
 func sendFile(ctx context.Context, client *bridgeClient, req bridgeapi.SendFileRequest) (string, error) {
-	recipientJID, err := toJID(req.Recipient)
+	recipientJID, err := whatsapp.ToJID(req.Recipient)
 	if err != nil {
 		return "", fmt.Errorf("error parsing JID: %w", err)
 	}
@@ -238,7 +239,7 @@ func forwardingScore(msg *waE2E.Message) uint32 {
 // and uploaded again: the store lacks the mimetype, duration and dimensions a reused upload needs, and the
 // download asks the phone for a new copy when the stored one expired.
 func forwardMessage(ctx context.Context, client *bridgeClient, req bridgeapi.ForwardRequest) (string, error) {
-	recipientJID, err := toJID(req.Recipient)
+	recipientJID, err := whatsapp.ToJID(req.Recipient)
 	if err != nil {
 		return "", fmt.Errorf("error parsing JID: %w", err)
 	}

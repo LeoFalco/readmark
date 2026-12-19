@@ -6,7 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"whatsapp-mcp/bridgeapi"
+	"github.com/LeoFalco/whatsapp-mcp/packages/bridgeapi"
+	"github.com/LeoFalco/whatsapp-mcp/packages/whatsapp"
 
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -40,7 +41,7 @@ func presenceKeys(client *bridgeClient, jid types.JID) []string {
 
 // lastSeen reports a contact's online state and last seen, as far as the contact's privacy settings allow.
 func lastSeen(ctx context.Context, client *bridgeClient, req bridgeapi.LastSeenRequest) (string, error) {
-	jid, err := toJID(req.Recipient)
+	jid, err := whatsapp.ToJID(req.Recipient)
 	if err == nil && (jid.User == "" || jid.Server == types.GroupServer) {
 		err = errors.New("not a contact")
 	}
@@ -51,7 +52,7 @@ func lastSeen(ctx context.Context, client *bridgeClient, req bridgeapi.LastSeenR
 }
 
 func setTyping(ctx context.Context, client *bridgeClient, req bridgeapi.TypingRequest) (string, error) {
-	chat, err := toJID(req.ChatJID)
+	chat, err := whatsapp.ToJID(req.ChatJID)
 	if err != nil {
 		return "", fmt.Errorf("invalid chat_jid: %w", err)
 	}

@@ -6,7 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"whatsapp-mcp/bridgeapi"
+	"github.com/LeoFalco/whatsapp-mcp/packages/bridgeapi"
+	"github.com/LeoFalco/whatsapp-mcp/packages/whatsapp"
 
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/types"
@@ -23,7 +24,7 @@ var historyAnswerTimeout = bridgeapi.HistoryAnswerTimeout
 // requestChatHistory asks the phone for up to count messages older than the oldest stored message of
 // the chat and waits for the answer, which handleHistorySync stores.
 func requestChatHistory(ctx context.Context, client *bridgeClient, req bridgeapi.HistoryRequest) (string, error) {
-	chat, err := parseChatJID(req.ChatJID)
+	chat, err := whatsapp.ParseChatJID(req.ChatJID)
 	if err != nil {
 		return "", fmt.Errorf("invalid chat_jid: %w", err)
 	}

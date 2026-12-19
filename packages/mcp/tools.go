@@ -9,7 +9,8 @@ import (
 	"reflect"
 	"strings"
 
-	"whatsapp-mcp/bridgeapi"
+	"github.com/LeoFalco/whatsapp-mcp/packages/bridgeapi"
+	"github.com/LeoFalco/whatsapp-mcp/packages/whatsapp"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -302,17 +303,8 @@ Args:
     message_id: The message ID (from list_messages)
     recipient: A phone number with country code but no + or other symbols, or a JID (group JIDs end with @g.us)`,
 		writeTool(bridgeapi.Forward))
-	addTool(s, "add_group_participants", `Add people to a WhatsApp group. Requires being an admin of the group.
-
-Args:
-    group_jid: The group JID (ends with @g.us, from list_chats)
-    participants: Phone numbers with country code (no + or symbols) or contact JIDs`,
-		writeTool(bridgeapi.GroupAdd))
-	addTool(s, "leave_group", `Leave a WhatsApp group. Only someone in the group, or an invite link, can bring you back, so confirm with the user first.
-
-Args:
-    group_jid: The group JID (ends with @g.us, from list_chats)`,
-		writeTool(bridgeapi.GroupLeave))
+	addTool(s, whatsapp.AddGroupParticipantsTool.Name, whatsapp.AddGroupParticipantsTool.Description, writeTool(bridgeapi.GroupAdd))
+	addTool(s, whatsapp.LeaveGroupTool.Name, whatsapp.LeaveGroupTool.Description, writeTool(bridgeapi.GroupLeave))
 	addTool(s, "send_poll", fmt.Sprintf(`Send a native WhatsApp poll to a chat or group.
 
 Args:
@@ -328,11 +320,7 @@ Args:
     chat_jid: The chat JID; uses the latest poll sent there when poll_id is empty
     poll_id: The poll message ID returned by send_poll`,
 		lookupTool(bridgeapi.PollVotes), defaults(map[string]any{"chat_jid": "", "poll_id": ""}))
-	addTool(s, "get_group_participants", `List the members of a WhatsApp group: count, then one "name (number)" per line.
-
-Args:
-    group_jid: The group JID (ends with @g.us, from list_chats)`,
-		lookupTool(bridgeapi.GroupInfo))
+	addTool(s, whatsapp.GroupParticipantsTool.Name, whatsapp.GroupParticipantsTool.Description, lookupTool(bridgeapi.GroupInfo))
 	addTool(s, "check_whatsapp_numbers", `Check whether phone numbers are on WhatsApp, one line per number.
 
 A registered number comes with the JID WhatsApp resolved for it, which can differ from the number

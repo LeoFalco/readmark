@@ -9,7 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"whatsapp-mcp/bridgeapi"
+	"github.com/LeoFalco/whatsapp-mcp/packages/bridgeapi"
+	"github.com/LeoFalco/whatsapp-mcp/packages/whatsapp"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/types"
@@ -17,7 +18,7 @@ import (
 )
 
 func sendPoll(ctx context.Context, client *bridgeClient, req bridgeapi.PollRequest) (string, error) {
-	chat, err := toJID(req.ChatJID)
+	chat, err := whatsapp.ToJID(req.ChatJID)
 	if err != nil {
 		return "", fmt.Errorf("invalid chat_jid: %w", err)
 	}
@@ -114,7 +115,7 @@ func pollVotes(ctx context.Context, client *bridgeClient, req bridgeapi.PollVote
 				if votedBy[p.JID.User] || votedBy[p.PhoneNumber.User] || p.JID.User == client.Store.GetLID().User || p.PhoneNumber.User == client.Store.GetJID().User {
 					continue
 				}
-				jid := participantJID(p)
+				jid := whatsapp.ParticipantJID(p)
 				notVoted = append(notVoted, fmt.Sprintf("%s (%s)", contactName(client, jid), jid.User))
 			}
 			output += fmt.Sprintf("\n\nnot voted yet: %d\n%s", len(notVoted), strings.Join(notVoted, "\n"))

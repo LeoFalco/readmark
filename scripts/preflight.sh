@@ -13,7 +13,7 @@ lint() {
 }
 
 # go_checks <dir>: vet, tests with the race detector and at least 90% coverage, staticcheck.
-# The contract package both programs import has no tests of its own, so each program's checks cover it.
+# The contract package both programs import has no tests of its own, so the other packages' checks cover it.
 go_checks() {
   (
     cd "$1"
@@ -27,6 +27,9 @@ go_checks() {
 }
 
 bridge() {
+  echo "== shared library"
+  go_checks packages/whatsapp
+
   echo "== bridge"
   go_checks packages/bridge
 }

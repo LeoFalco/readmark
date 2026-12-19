@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"whatsapp-mcp/bridgeapi"
+	"github.com/LeoFalco/whatsapp-mcp/packages/bridgeapi"
 )
 
 var (

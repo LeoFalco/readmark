@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"whatsapp-mcp/bridgeapi"
+	"github.com/LeoFalco/whatsapp-mcp/packages/bridgeapi"
 
 	"github.com/mdp/qrterminal"
 	"go.mau.fi/whatsmeow"

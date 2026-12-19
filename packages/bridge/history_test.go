@@ -3,10 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/LeoFalco/whatsapp-mcp/packages/bridgeapi"
 	"strings"
 	"testing"
 	"time"
-	"whatsapp-mcp/bridgeapi"
 
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/types"

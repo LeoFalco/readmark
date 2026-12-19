@@ -9,7 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"whatsapp-mcp/bridgeapi"
+	"github.com/LeoFalco/whatsapp-mcp/packages/bridgeapi"
+	"github.com/LeoFalco/whatsapp-mcp/packages/whatsapp"
 
 	_ "github.com/mattn/go-sqlite3"
 	"go.mau.fi/whatsmeow/types"
@@ -153,7 +154,7 @@ func (store *MessageStore) Message(chatJID, id string) (storedMessage, error) {
 }
 
 func storedInChat(messageStore *MessageStore, chatJID, messageID string) (storedMessage, types.JID, error) {
-	chat, err := parseChatJID(chatJID)
+	chat, err := whatsapp.ParseChatJID(chatJID)
 	if err != nil {
 		return storedMessage{}, chat, fmt.Errorf("invalid chat_jid: %w", err)
 	}

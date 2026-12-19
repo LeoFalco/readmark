@@ -5,14 +5,15 @@ import (
 	"fmt"
 	"time"
 
-	"whatsapp-mcp/bridgeapi"
+	"github.com/LeoFalco/whatsapp-mcp/packages/bridgeapi"
+	"github.com/LeoFalco/whatsapp-mcp/packages/whatsapp"
 
 	"go.mau.fi/whatsmeow/types"
 )
 
 // markRead marks the chat's unread incoming messages as read (the other people see the blue ticks).
 func markRead(ctx context.Context, client *bridgeClient, req bridgeapi.ChatRequest) (string, error) {
-	chat, err := parseChatJID(req.ChatJID)
+	chat, err := whatsapp.ParseChatJID(req.ChatJID)
 	if err != nil {
 		return "", fmt.Errorf("invalid chat_jid: %w", err)
 	}

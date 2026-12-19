@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/LeoFalco/whatsapp-mcp/packages/bridgeapi"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-	"whatsapp-mcp/bridgeapi"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"

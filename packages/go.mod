@@ -1,4 +1,4 @@
-module whatsapp-mcp
+module github.com/LeoFalco/whatsapp-mcp/packages
 
 go 1.26.0
 

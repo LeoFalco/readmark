@@ -2,39 +2,14 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
-	"whatsapp-mcp/bridgeapi"
+	"github.com/LeoFalco/whatsapp-mcp/packages/bridgeapi"
 
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
-
-// toJID accepts a full JID or only a phone number.
-func toJID(recipient string) (types.JID, error) {
-	if strings.Contains(recipient, "@") {
-		return types.ParseJID(recipient)
-	}
-	return types.JID{User: recipient, Server: types.DefaultUserServer}, nil
-}
-
-func parseChatJID(s string) (types.JID, error) {
-	jid, err := types.ParseJID(s)
-	if err == nil && jid.User == "" {
-		err = errors.New("missing user")
-	}
-	return jid, err
-}
-
-func parseGroupJID(s string) (types.JID, error) {
-	jid, err := parseChatJID(s)
-	if err == nil && jid.Server != types.GroupServer {
-		err = errors.New("not a group JID")
-	}
-	return jid, err
-}
 
 // ownJID is empty after a logout, when the ID is nil. The send that follows fails with an error
 // instead of a panic here.

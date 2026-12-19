@@ -33,6 +33,7 @@ by following the "Installation" section of its README:
 - **Bridge** (`packages/bridge/`, Go): logs in with a QR code, keeps the SQLite database in `packages/bridge/store/` up to date and serves a REST API on `127.0.0.1:8080` for sending, downloading media and other actions that need WhatsApp.
 - **MCP server** (`packages/mcp/`, Go): exposes the tools. Reads come straight from SQLite and work with the bridge stopped; everything else goes through the bridge.
 - **Contract** (`packages/bridgeapi/`, Go): the routes, request bodies, limits and file names the two programs share.
+- **Library** (`packages/whatsapp/`, Go): WhatsApp actions and tool texts that do not depend on the storage, so another Go program can import `github.com/LeoFalco/whatsapp-mcp/packages/whatsapp` instead of copying them. So far it covers the group tools.
 
 ## Tools
 
