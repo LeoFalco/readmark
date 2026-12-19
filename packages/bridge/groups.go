@@ -66,3 +66,14 @@ func addParticipants(ctx context.Context, client *bridgeClient, req bridgeapi.Gr
 	}
 	return fmt.Sprintf("%d participant(s) added", len(result)), nil
 }
+
+func leaveGroup(ctx context.Context, client *bridgeClient, req bridgeapi.GroupRequest) (string, error) {
+	group, err := parseGroupJID(req.GroupJID)
+	if err != nil {
+		return "", fmt.Errorf("invalid group_jid: %w", err)
+	}
+	if err := client.LeaveGroup(ctx, group); err != nil {
+		return "", fmt.Errorf("error leaving group: %w", err)
+	}
+	return "left group " + group.String(), nil
+}

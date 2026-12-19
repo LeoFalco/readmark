@@ -41,7 +41,7 @@ by following the "Installation" section of its README:
 | Read and search | `list_chats`, `get_chat`, `list_unread_chats`, `list_messages`, `get_message_context`, `search_contacts`, `get_direct_chat_by_contact`, `get_contact_chats`, `get_last_interaction`, `get_last_seen`, `request_chat_history` |
 | Send | `send_message`, `send_file`, `send_audio_message`, `send_poll`, `forward_message`, `send_reaction`, `set_typing`, `mark_chat_read` |
 | Change your messages | `edit_message`, `delete_message` |
-| Groups and contacts | `get_group_participants`, `add_group_participants`, `check_whatsapp_numbers`, `get_poll_votes` |
+| Groups and contacts | `get_group_participants`, `add_group_participants`, `leave_group`, `check_whatsapp_numbers`, `get_poll_votes` |
 | Media | `download_media`, `transcribe_audio` |
 | Incoming messages | `watch_chats`, `unwatch_chats`, `wait_for_messages` |
 

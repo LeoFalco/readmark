@@ -243,6 +243,19 @@ func TestGroupAddRoute(t *testing.T) {
 	rt.expect("/api/group_add", `{"group_jid":"`+group+`","participants":["5511888"]}`, false, "error adding participants: not admin")
 }
 
+func TestGroupLeaveRoute(t *testing.T) {
+	rt := newRouteTester(t)
+	const group = "120-leave@g.us"
+	rt.expectBadRequest("/api/group_leave", `{`, `{}`)
+	rt.expect("/api/group_leave", `{"group_jid":"5511999@s.whatsapp.net"}`, false, "invalid group_jid")
+	rt.expect("/api/group_leave", `{"group_jid":"`+group+`"}`, true, "left group "+group)
+	if len(rt.api.left) != 1 || rt.api.left[0].String() != group {
+		t.Errorf("left = %v", rt.api.left)
+	}
+	rt.api.leaveErr = errors.New("not a participant")
+	rt.expect("/api/group_leave", `{"group_jid":"`+group+`"}`, false, "error leaving group: not a participant")
+}
+
 func TestPollRoute(t *testing.T) {
 	rt := newRouteTester(t)
 	rt.expectBadRequest("/api/poll", `{`, `{"chat_jid":"120@g.us","question":"Q","options":["a"]}`, `{"chat_jid":"120@g.us","options":["a","b"]}`,

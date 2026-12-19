@@ -1383,6 +1383,37 @@
   },
   {
     "args": {
+      "group_jid": "120363000000000001@g.us"
+    },
+    "label": "",
+    "posts": [
+      {
+        "auth": "Bearer secret",
+        "json": {
+          "group_jid": "120363000000000001@g.us"
+        },
+        "path": "group_leave"
+      }
+    ],
+    "result": {
+      "content": [
+        {
+          "text": "{\n  \"success\": true,\n  \"message\": \"done\"\n}",
+          "type": "text"
+        }
+      ],
+      "isError": false,
+      "structuredContent": {
+        "result": {
+          "message": "done",
+          "success": true
+        }
+      }
+    },
+    "tool": "leave_group"
+  },
+  {
+    "args": {
       "chat_jid": "120363000000000001@g.us",
       "options": [
         "a",

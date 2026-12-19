@@ -1318,6 +1318,37 @@
     }
   },
   {
+    "description": "Leave a WhatsApp group. Only someone in the group, or an invite link, can bring you back, so confirm with the user first.\n\n    Args:\n        group_jid: The group JID (ends with @g.us, from list_chats)\n    ",
+    "inputSchema": {
+      "properties": {
+        "group_jid": {
+          "title": "Group Jid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "group_jid"
+      ],
+      "title": "leave_groupArguments",
+      "type": "object"
+    },
+    "name": "leave_group",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "leave_groupOutput",
+      "type": "object"
+    }
+  },
+  {
     "description": "Send a native WhatsApp poll to a chat or group.\n\n    Args:\n        chat_jid: The chat JID (group ends with @g.us) or a phone number with country code\n        question: The poll question\n        options: 2 to 12 answer options\n        selectable_count: How many options each person may pick; 1 = single choice, 0 = any number\n    ",
     "inputSchema": {
       "properties": {

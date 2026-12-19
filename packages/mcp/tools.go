@@ -308,6 +308,11 @@ Args:
     group_jid: The group JID (ends with @g.us, from list_chats)
     participants: Phone numbers with country code (no + or symbols) or contact JIDs`,
 		writeTool(bridgeapi.GroupAdd))
+	addTool(s, "leave_group", `Leave a WhatsApp group. Only someone in the group, or an invite link, can bring you back, so confirm with the user first.
+
+Args:
+    group_jid: The group JID (ends with @g.us, from list_chats)`,
+		writeTool(bridgeapi.GroupLeave))
 	addTool(s, "send_poll", fmt.Sprintf(`Send a native WhatsApp poll to a chat or group.
 
 Args:

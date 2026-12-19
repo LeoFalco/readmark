@@ -66,6 +66,8 @@ type fakeAPI struct {
 	added       []types.JID
 	addResult   []types.GroupParticipant
 	addErr      error
+	left        []types.JID
+	leaveErr    error
 	download    func(msg whatsmeow.DownloadableMessage) ([]byte, error)
 	retryErr    error
 	retryInfo   *types.MessageInfo
@@ -199,6 +201,14 @@ func (f *fakeAPI) SendMessage(ctx context.Context, to types.JID, msg *waE2E.Mess
 	}
 	f.sent = append(f.sent, sentMessage{to, msg})
 	return f.sendResp, nil
+}
+
+func (f *fakeAPI) LeaveGroup(ctx context.Context, jid types.JID) error {
+	if f.leaveErr != nil {
+		return f.leaveErr
+	}
+	f.left = append(f.left, jid)
+	return nil
 }
 
 func (f *fakeAPI) UpdateGroupParticipants(ctx context.Context, jid types.JID, changes []types.JID, action whatsmeow.ParticipantChange) ([]types.GroupParticipant, error) {

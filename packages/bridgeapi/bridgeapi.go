@@ -73,6 +73,7 @@ const (
 	LastSeen       Route[LastSeenRequest]     = "last_seen"
 	GroupAdd       Route[GroupAddRequest]     = "group_add"
 	GroupInfo      Route[GroupRequest]        = "group_info"
+	GroupLeave     Route[GroupRequest]        = "group_leave"
 	Poll           Route[PollRequest]         = "poll"
 	PollVotes      Route[PollVotesRequest]    = "poll_votes"
 	RequestHistory Route[HistoryRequest]      = "request_history"
