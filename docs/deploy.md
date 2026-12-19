@@ -1,9 +1,10 @@
 # Deploying hub
 
 Production is one GCP e2-micro running Docker Compose (`hub` + Caddy for TLS) with Postgres on
-Neon. GitHub Actions tests every push to `main`, pushes the image to GHCR and deploys over SSH.
+Supabase. GitHub Actions tests every push to `main`, pushes the image to GHCR and deploys over SSH.
 
 Files: `deploy/compose.yaml`, `deploy/Caddyfile`, `deploy/env.example`, `deploy/vm-setup.sh`,
+`deploy/supabase-init.sql`,
 `.github/workflows/deploy.yml`. Local development uses `compose.dev.yaml` (see the end).
 
 ## 1. Create the VM
@@ -53,32 +54,64 @@ It adds a 1 GB swapfile, installs Docker Engine and the compose plugin from Dock
 repository, creates the `deploy` user (docker group, `~/hub`, the authorized key), enables
 unattended-upgrades and turns on ufw allowing 22, 80 and 443.
 
-## 3. Database on Neon
+## 3. Database on Supabase
 
-1. Create a Neon project in the region closest to `us-central1` (for example AWS `us-east-2`) and
-   a database `hub`.
-2. Roles created in the Neon console are members of `neon_superuser`; do not use them for the app.
-   In the SQL editor, as the database owner (for example `neondb_owner`), connected to `hub`:
+1. Create a Supabase project (Free plan) in the AWS region closest to `us-central1`, for example
+   `us-east-2` (Ohio). The database password asked there belongs to the `postgres` role; keep it,
+   but the app never uses it. The hub uses the project's default database, `postgres`.
+2. In the SQL editor, run `deploy/supabase-init.sql` after replacing `CHANGE_ME` with a strong
+   password. It creates the login role `hub_app` (not a superuser, no BYPASSRLS) and the schema
+   `hub`, and makes `hub` the role's `search_path`.
 
-   ```sql
-   CREATE ROLE hub_app LOGIN PASSWORD '<strong password>' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
-   GRANT CONNECT, TEMPORARY ON DATABASE hub TO hub_app;
-   GRANT USAGE, CREATE ON SCHEMA public TO hub_app;
-   ```
+   Supabase's own `postgres` and `service_role` roles have BYPASSRLS: never use them for the app;
+   the service refuses to start with such a role. The schema is `hub` and not `public` because
+   the Data API serves `public` to the `anon` and `authenticated` roles, and whatsmeow's device
+   store tables have no row level security. The hub does not use the Data API: turn it off in
+   Project Settings, Data API.
 
    The app runs its migrations at startup, so `hub_app` creates and owns the tables. That is
    intended: every tenant table uses `FORCE ROW LEVEL SECURITY`, which applies the policies to the
-   owner too. What must never happen is the app role being a superuser or having BYPASSRLS; the
-   service refuses to start in that case. Check:
+   owner too.
+3. `HUB_DATABASE_URL` is the **session pooler** connection string (Connect, Session pooler) with
+   the user changed to `hub_app.<project ref>` and `hub_app`'s password:
 
-   ```sql
-   SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = 'hub_app';
-   -- expected: hub_app | f | f
+   ```text
+   postgres://hub_app.<project ref>:<password>@<pooler host>:5432/postgres?sslmode=require
    ```
 
-3. Use the pooled or direct connection string with `sslmode=require` as `HUB_DATABASE_URL`, with
-   user `hub_app`. `HUB_DEVICE_DATABASE_URL` (whatsmeow device store, no row level security) is
-   optional; leave it unset to use the same connection.
+   Copy the pooler host from the Connect dialog (it looks like
+   `aws-1-us-east-2.pooler.supabase.com`); do not build it by hand.
+
+   - Not the direct connection (`db.<project ref>.supabase.co`): it is IPv6 only and the VM and
+     Docker's network are IPv4.
+   - Not the transaction pooler (port 6543): it does not keep prepared statements, which pgx
+     uses.
+   - Do not add `pool_max_conns` or other pool parameters to the URL: the device store opens the
+     same URL with `database/sql`, which would send them to the server as settings.
+
+   The free plan allows 15 pooled connections per role in session mode. The hub uses at most 9:
+   4 in its own pool (pgxpool's default up to 4 CPUs; the e2-micro has 2) plus 5 for the device store (`sessions.DeviceStoreMaxConns`).
+   `HUB_DEVICE_DATABASE_URL` is optional; leave it unset to use the same connection.
+4. After the first deploy, check in the SQL editor that the tables landed in `hub` and that row
+   level security is on:
+
+   ```sql
+   SELECT schemaname, count(*) FROM pg_tables WHERE schemaname IN ('hub', 'public') GROUP BY 1;
+   -- expected: only hub
+   SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class
+   WHERE relnamespace = 'hub'::regnamespace AND relname IN
+     ('chats', 'messages', 'contacts', 'users', 'polls', 'poll_votes');
+   -- expected: t | t on every row
+   ```
+
+Limits of the free plan to keep in mind:
+
+- 500 MB database quota (`HUB_RETENTION` bounds the messages). Staying above it can bring a fair
+  use restriction; the database turns read-only only when the 2 GB disk is about 95% full.
+- No backups: use `pg_dump` (or `supabase db dump`) if the data matters.
+- A project without enough database activity for 7 days is paused. Supabase does not say whether
+  pooled connections count, so watch for the warning email; a paused project is restored in the
+  dashboard and `/healthz` recovers.
 
 ## 4. OAuth apps
 

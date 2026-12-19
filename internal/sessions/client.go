@@ -2,7 +2,10 @@ package sessions
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
+	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver for sqlstore
 	"go.mau.fi/whatsmeow"
@@ -45,12 +48,27 @@ type WhatsmeowFactory struct {
 	log       waLog.Logger
 }
 
+// DeviceStoreMaxConns caps the device store's connections. database/sql has no limit by default,
+// and a hosted Postgres reached through a session pooler allows few connections per role (15 on
+// Supabase's free plan, shared with the hub's own pool of 4); past the cap queries wait instead of
+// failing.
+const DeviceStoreMaxConns = 5
+
 // NewWhatsmeowFactory opens whatsmeow's device store at the Postgres databaseURL (its tables are
 // prefixed whatsmeow_ and live next to the hub's) and upgrades its schema.
 func NewWhatsmeowFactory(ctx context.Context, databaseURL string, log waLog.Logger) (*WhatsmeowFactory, error) {
-	container, err := sqlstore.New(ctx, "pgx", databaseURL, log.Sub("Database"))
+	sqlDB, err := sql.Open("pgx", databaseURL)
 	if err != nil {
-		return nil, fmt.Errorf("sessions: open device store: %w", err)
+		// The error can quote the URL, password included.
+		return nil, errors.New("sessions: invalid device store URL")
+	}
+	sqlDB.SetMaxOpenConns(DeviceStoreMaxConns)
+	sqlDB.SetMaxIdleConns(DeviceStoreMaxConns)
+	sqlDB.SetConnMaxIdleTime(5 * time.Minute)
+	container := sqlstore.NewWithDB(sqlDB, "pgx", log.Sub("Database"))
+	if err := container.Upgrade(ctx); err != nil {
+		_ = container.Close()
+		return nil, fmt.Errorf("sessions: upgrade device store: %w", err)
 	}
 	return &WhatsmeowFactory{container: container, log: log}, nil
 }

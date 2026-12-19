@@ -106,7 +106,7 @@ transaction, so no database connection is held while waiting.
 ## Operations
 
 - GCP e2-micro (us-central1) running Docker Compose: `hub` + Caddy (automatic TLS). Postgres on
-  Neon. 1 GB swap.
+  Supabase (session pooler, schema `hub`). 1 GB swap.
 - GitHub Actions: test, build image, push to GHCR, deploy over SSH (`docker compose pull && up -d`).
 - `/healthz` returns 200 when the database answers a ping, 503 otherwise; no auth. The deploy
   workflow checks it after each deploy.

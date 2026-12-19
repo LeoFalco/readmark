@@ -1,4 +1,4 @@
-# Production stack on the e2-micro: hub + Caddy (automatic TLS). Postgres runs on Neon.
+# Production stack on the e2-micro: hub + Caddy (automatic TLS). Postgres runs on Supabase.
 # Lives in ~/hub of the deploy user on the VM, next to Caddyfile and .env (copy deploy/env.example
 # to ~/hub/.env and fill it in).
 #
