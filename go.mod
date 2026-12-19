@@ -3,6 +3,7 @@ module github.com/LeoFalco/hub
 go 1.26.0
 
 require (
+	github.com/LeoFalco/whatsapp-mcp/packages v0.0.0-20261219115157-062d8344ebe2
 	github.com/google/jsonschema-go v0.4.3
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0

@@ -34,6 +34,7 @@ type Fake struct {
 	Contacts  map[types.JID]types.ContactInfo
 	LIDs      map[types.JID]types.JID
 	Groups    map[types.JID]*types.GroupInfo
+	Left      []types.JID
 	// Media is what Download returns; Vote is what DecryptPollVote returns.
 	Media  []byte
 	Vote   *waE2E.PollVoteMessage
@@ -143,6 +144,12 @@ func (f *Fake) SendMessage(_ context.Context, to types.JID, msg *waE2E.Message, 
 	f.Sent = append(f.Sent, Sent{to, msg})
 	f.NextID++
 	return whatsmeow.SendResponse{ID: fmt.Sprintf("SENT%d", f.NextID), Timestamp: time.Now().Truncate(time.Microsecond)}, nil
+}
+func (f *Fake) LeaveGroup(_ context.Context, jid types.JID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Left = append(f.Left, jid)
+	return nil
 }
 func (f *Fake) UpdateGroupParticipants(_ context.Context, _ types.JID, jids []types.JID, _ whatsmeow.ParticipantChange) ([]types.GroupParticipant, error) {
 	var out []types.GroupParticipant

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -316,6 +317,10 @@ func TestFilesMediaHistoryPollsAndNumbers(t *testing.T) {
 	}
 	if !strings.Contains(votes, `(5511999990001): ["no"]`) || !strings.Contains(votes, "not voted yet: 1\n (5511999990002)") {
 		t.Fatalf("votes:\n%s", votes)
+	}
+
+	if out, err := e.svc.LeaveGroup(ctx, e.tenant, group); err != nil || out != "left group "+group || !slices.Equal(e.wa.Left, []types.JID{groupJID}) {
+		t.Fatalf("LeaveGroup = %q, %v; left %v", out, err, e.wa.Left)
 	}
 
 	numbers, err := e.svc.CheckNumbers(ctx, e.tenant, []string{"+55 11 99999-0001", "5511000000009"})

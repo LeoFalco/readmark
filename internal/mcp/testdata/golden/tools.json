@@ -1505,5 +1505,21 @@
       "type": "object"
     },
     "name": "wait_for_messages"
+  },
+  {
+    "description": "Leave a WhatsApp group. Only someone in the group, or an invite link, can bring you back, so confirm with the user first.\n\n    Args:\n        group_jid: The group JID (ends with @g.us, from list_chats)",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "group_jid": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "group_jid"
+      ],
+      "type": "object"
+    },
+    "name": "leave_group"
   }
 ]

@@ -10,12 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/LeoFalco/hub/internal/sessions"
 	"github.com/LeoFalco/hub/internal/store"
+	"github.com/LeoFalco/whatsapp-mcp/packages/whatsapp"
 	"github.com/google/uuid"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -32,9 +32,9 @@ type WhatsApp interface {
 	BuildEdit(chat types.JID, id types.MessageID, newContent *waE2E.Message) *waE2E.Message
 	BuildReaction(chat, sender types.JID, id types.MessageID, reaction string) *waE2E.Message
 	BuildRevoke(chat, sender types.JID, id types.MessageID) *waE2E.Message
+	whatsapp.GroupClient
 	DecryptPollVote(ctx context.Context, vote *events.Message) (*waE2E.PollVoteMessage, error)
 	Download(ctx context.Context, msg whatsmeow.DownloadableMessage) ([]byte, error)
-	GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error)
 	IsOnWhatsApp(ctx context.Context, phones []string) ([]types.IsOnWhatsAppResponse, error)
 	MarkRead(ctx context.Context, ids []types.MessageID, timestamp time.Time, chat, sender types.JID, receiptTypeExtra ...types.ReceiptType) error
 	SendChatPresence(ctx context.Context, jid types.JID, state types.ChatPresence, media types.ChatPresenceMedia) error
@@ -43,7 +43,6 @@ type WhatsApp interface {
 	SendMessage(ctx context.Context, to types.JID, message *waE2E.Message, extra ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error)
 	SendPresence(ctx context.Context, state types.Presence) error
 	SubscribePresence(ctx context.Context, jid types.JID) error
-	UpdateGroupParticipants(ctx context.Context, jid types.JID, participantChanges []types.JID, action whatsmeow.ParticipantChange) ([]types.GroupParticipant, error)
 	Upload(ctx context.Context, plaintext []byte, appInfo whatsmeow.MediaType) (whatsmeow.UploadResponse, error)
 	// OwnLID is the LID of the paired account.
 	OwnLID() types.JID
@@ -211,33 +210,6 @@ func (ss *session) explain(err error) error {
 		return fmt.Errorf("not connected to WhatsApp right now (reconnecting): %w", err)
 	}
 	return err
-}
-
-// toJID accepts a full JID or only a phone number.
-func toJID(recipient string) (types.JID, error) {
-	if strings.Contains(recipient, "@") {
-		return types.ParseJID(recipient)
-	}
-	if recipient == "" || strings.Trim(recipient, "0123456789") != "" {
-		return types.JID{}, errors.New("use a phone number with the country code (digits only) or a JID")
-	}
-	return types.JID{User: recipient, Server: types.DefaultUserServer}, nil
-}
-
-func parseChatJID(s string) (types.JID, error) {
-	jid, err := types.ParseJID(s)
-	if err == nil && jid.User == "" {
-		err = errors.New("missing user")
-	}
-	return jid, err
-}
-
-func parseGroupJID(s string) (types.JID, error) {
-	jid, err := parseChatJID(s)
-	if err == nil && jid.Server != types.GroupServer {
-		err = errors.New("not a group JID")
-	}
-	return jid, err
 }
 
 // ownJID is the owner's JID, empty after a logout.

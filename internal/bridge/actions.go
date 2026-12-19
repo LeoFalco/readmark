@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/LeoFalco/hub/internal/store"
+	"github.com/LeoFalco/whatsapp-mcp/packages/whatsapp"
 	"github.com/google/uuid"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -34,7 +35,7 @@ func (s *Service) SendMessage(ctx context.Context, tenantID uuid.UUID, req SendR
 	if err != nil {
 		return "", err
 	}
-	to, err := toJID(req.Recipient)
+	to, err := whatsapp.ToJID(req.Recipient)
 	if err != nil {
 		return "", fmt.Errorf("invalid recipient: %w", err)
 	}
@@ -52,7 +53,7 @@ func (s *Service) SendMessage(ctx context.Context, tenantID uuid.UUID, req SendR
 func (ss *session) contextInfo(ctx context.Context, replyTo string, mentions []string) (*waE2E.ContextInfo, error) {
 	info := &waE2E.ContextInfo{}
 	for _, m := range mentions {
-		jid, err := toJID(m)
+		jid, err := whatsapp.ToJID(m)
 		if err != nil {
 			return nil, fmt.Errorf("invalid mention %q: %w", m, err)
 		}
@@ -144,7 +145,7 @@ func (s *Service) SendFile(ctx context.Context, tenantID uuid.UUID, req FileRequ
 	if err != nil {
 		return "", err
 	}
-	to, err := toJID(req.Recipient)
+	to, err := whatsapp.ToJID(req.Recipient)
 	if err != nil {
 		return "", fmt.Errorf("invalid recipient: %w", err)
 	}
@@ -233,7 +234,7 @@ func forwardingScore(msg *waE2E.Message) uint32 {
 }
 
 func (ss *session) storedInChat(ctx context.Context, chatJID, messageID string) (store.Message, types.JID, error) {
-	chat, err := parseChatJID(chatJID)
+	chat, err := whatsapp.ParseChatJID(chatJID)
 	if err != nil {
 		return store.Message{}, chat, fmt.Errorf("invalid chat_jid: %w", err)
 	}
@@ -254,7 +255,7 @@ func (s *Service) Forward(ctx context.Context, tenantID uuid.UUID, chatJID, mess
 	if err != nil {
 		return "", err
 	}
-	to, err := toJID(recipient)
+	to, err := whatsapp.ToJID(recipient)
 	if err != nil {
 		return "", fmt.Errorf("invalid recipient: %w", err)
 	}
@@ -369,7 +370,7 @@ func (s *Service) MarkRead(ctx context.Context, tenantID uuid.UUID, chatJID stri
 	if err != nil {
 		return "", err
 	}
-	chat, err := parseChatJID(chatJID)
+	chat, err := whatsapp.ParseChatJID(chatJID)
 	if err != nil {
 		return "", fmt.Errorf("invalid chat_jid: %w", err)
 	}
@@ -534,7 +535,7 @@ func (s *Service) RequestHistory(ctx context.Context, tenantID uuid.UUID, chatJI
 	if err != nil {
 		return "", err
 	}
-	chat, err := parseChatJID(chatJID)
+	chat, err := whatsapp.ParseChatJID(chatJID)
 	if err != nil {
 		return "", fmt.Errorf("invalid chat_jid: %w", err)
 	}

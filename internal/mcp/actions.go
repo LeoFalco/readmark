@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/LeoFalco/hub/internal/bridge"
+	"github.com/LeoFalco/whatsapp-mcp/packages/bridgeapi"
+	"github.com/LeoFalco/whatsapp-mcp/packages/whatsapp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -54,13 +56,6 @@ type (
 		ChatJID   string `json:"chat_jid"`
 		MessageID string `json:"message_id"`
 		Recipient string `json:"recipient"`
-	}
-	GroupArgs struct {
-		GroupJID string `json:"group_jid"`
-	}
-	GroupAddArgs struct {
-		GroupJID     string   `json:"group_jid"`
-		Participants []string `json:"participants"`
 	}
 	PollArgs struct {
 		ChatJID         string   `json:"chat_jid"`
@@ -208,13 +203,13 @@ Args:
 		func(c call, a ForwardArgs) (any, error) {
 			return result(b.Forward(c.ctx, c.tenant, a.ChatJID, a.MessageID, a.Recipient))
 		})
-	addTool(send("add_group_participants", `Add people to a WhatsApp group. Requires being an admin of the group.
-
-Args:
-    group_jid: The group JID (ends with @g.us, from list_chats)
-    participants: Phone numbers with country code (no + or symbols) or contact JIDs`),
-		func(c call, a GroupAddArgs) (any, error) {
+	addTool(send(whatsapp.AddGroupParticipantsTool.Name, whatsapp.AddGroupParticipantsTool.Description),
+		func(c call, a bridgeapi.GroupAddRequest) (any, error) {
 			return result(b.AddGroupParticipants(c.ctx, c.tenant, a.GroupJID, a.Participants))
+		})
+	addTool(send(whatsapp.LeaveGroupTool.Name, whatsapp.LeaveGroupTool.Description),
+		func(c call, a bridgeapi.GroupRequest) (any, error) {
+			return result(b.LeaveGroup(c.ctx, c.tenant, a.GroupJID))
 		})
 	addTool(send("send_poll", fmt.Sprintf(`Send a native WhatsApp poll to a chat or group.
 
@@ -238,11 +233,8 @@ Args:
 			}
 			return result(b.PollVotes(c.ctx, c.tenant, a.ChatJID, a.PollID))
 		}, defaults(map[string]any{"chat_jid": "", "poll_id": ""}))
-	addTool(read("get_group_participants", `List the members of a WhatsApp group: count, then one "name (number)" per line.
-
-Args:
-    group_jid: The group JID (ends with @g.us, from list_chats)`),
-		func(c call, a GroupArgs) (any, error) {
+	addTool(read(whatsapp.GroupParticipantsTool.Name, whatsapp.GroupParticipantsTool.Description),
+		func(c call, a bridgeapi.GroupRequest) (any, error) {
 			return result(b.GroupParticipants(c.ctx, c.tenant, a.GroupJID))
 		})
 	addTool(read("check_whatsapp_numbers", `Check whether phone numbers are on WhatsApp, one line per number.

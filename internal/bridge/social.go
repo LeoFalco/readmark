@@ -8,19 +8,11 @@ import (
 	"time"
 
 	"github.com/LeoFalco/hub/internal/store"
+	"github.com/LeoFalco/whatsapp-mcp/packages/whatsapp"
 	"github.com/google/uuid"
-	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
-
-// participantJID is the phone number JID of a group member when WhatsApp gives one, else its LID.
-func participantJID(p types.GroupParticipant) types.JID {
-	if !p.PhoneNumber.IsEmpty() {
-		return p.PhoneNumber
-	}
-	return p.JID
-}
 
 // contactName is the address book name of jid, else the name the person chose on WhatsApp.
 func (ss *session) contactName(ctx context.Context, jid types.JID) string {
@@ -40,20 +32,9 @@ func (s *Service) GroupParticipants(ctx context.Context, tenantID uuid.UUID, gro
 	if err != nil {
 		return "", err
 	}
-	group, err := parseGroupJID(groupJID)
-	if err != nil {
-		return "", fmt.Errorf("invalid group_jid: %w", err)
-	}
-	info, err := ss.wa.GetGroupInfo(ctx, group)
-	if err != nil {
-		return "", ss.explain(fmt.Errorf("error getting group info: %w", err))
-	}
-	lines := make([]string, 0, len(info.Participants))
-	for _, p := range info.Participants {
-		jid := participantJID(p)
-		lines = append(lines, fmt.Sprintf("%s (%s)", ss.contactName(ctx, jid), jid.User))
-	}
-	return fmt.Sprintf("%s: %d participant(s)\n%s", info.Name, len(lines), strings.Join(lines, "\n")), nil
+	names := func(jid types.JID) string { return ss.contactName(ctx, jid) }
+	message, err := whatsapp.GroupParticipants(ctx, ss.wa, names, groupJID)
+	return message, ss.explain(err)
 }
 
 // AddGroupParticipants adds people to a group; the owner must be a group admin.
@@ -62,33 +43,18 @@ func (s *Service) AddGroupParticipants(ctx context.Context, tenantID uuid.UUID, 
 	if err != nil {
 		return "", err
 	}
-	group, err := parseGroupJID(groupJID)
+	message, err := whatsapp.AddGroupParticipants(ctx, ss.wa, groupJID, participants)
+	return message, ss.explain(err)
+}
+
+// LeaveGroup takes the owner out of a group.
+func (s *Service) LeaveGroup(ctx context.Context, tenantID uuid.UUID, groupJID string) (string, error) {
+	ss, err := s.session(tenantID)
 	if err != nil {
-		return "", fmt.Errorf("invalid group_jid: %w", err)
+		return "", err
 	}
-	jids := make([]types.JID, 0, len(participants))
-	for _, p := range participants {
-		jid, err := toJID(p)
-		if err != nil {
-			return "", fmt.Errorf("invalid participant %s: %w", p, err)
-		}
-		jids = append(jids, jid)
-	}
-	result, err := ss.wa.UpdateGroupParticipants(ctx, group, jids, whatsmeow.ParticipantChangeAdd)
-	if err != nil {
-		return "", ss.explain(fmt.Errorf("error adding participants: %w", err))
-	}
-	// Error 403: privacy settings block the add (an invite is needed); 409: already in the group.
-	var failures []string
-	for _, p := range result {
-		if p.Error != 0 {
-			failures = append(failures, fmt.Sprintf("%s (error %d)", p.JID, p.Error))
-		}
-	}
-	if len(failures) > 0 {
-		return "", fmt.Errorf("not added: %s", strings.Join(failures, ", "))
-	}
-	return fmt.Sprintf("%d participant(s) added", len(result)), nil
+	message, err := whatsapp.LeaveGroup(ctx, ss.wa, groupJID)
+	return message, ss.explain(err)
 }
 
 // SendPoll sends a native poll and stores it, so the votes can be decoded.
@@ -100,7 +66,7 @@ func (s *Service) SendPoll(ctx context.Context, tenantID uuid.UUID, chatJID, que
 	if question == "" || len(options) < MinPollOptions || len(options) > MaxPollOptions {
 		return "", fmt.Errorf("a poll needs a question and %d to %d options", MinPollOptions, MaxPollOptions)
 	}
-	chat, err := toJID(chatJID)
+	chat, err := whatsapp.ToJID(chatJID)
 	if err != nil {
 		return "", fmt.Errorf("invalid chat_jid: %w", err)
 	}
@@ -164,7 +130,7 @@ func (s *Service) PollVotes(ctx context.Context, tenantID uuid.UUID, chatJID, po
 				if votedBy[p.JID.User] || votedBy[p.PhoneNumber.User] || p.JID.User == ownLID.User || p.PhoneNumber.User == own.User || p.JID.User == own.User {
 					continue
 				}
-				jid := participantJID(p)
+				jid := whatsapp.ParticipantJID(p)
 				notVoted = append(notVoted, fmt.Sprintf("%s (%s)", ss.contactName(ctx, jid), jid.User))
 			}
 			output += fmt.Sprintf("\n\nnot voted yet: %d\n%s", len(notVoted), strings.Join(notVoted, "\n"))
@@ -179,7 +145,7 @@ func (s *Service) SetTyping(ctx context.Context, tenantID uuid.UUID, chatJID, st
 	if err != nil {
 		return "", err
 	}
-	chat, err := toJID(chatJID)
+	chat, err := whatsapp.ToJID(chatJID)
 	if err != nil {
 		return "", fmt.Errorf("invalid chat_jid: %w", err)
 	}
@@ -233,7 +199,7 @@ func (s *Service) LastSeen(ctx context.Context, tenantID uuid.UUID, recipient st
 	if err != nil {
 		return "", err
 	}
-	jid, err := toJID(recipient)
+	jid, err := whatsapp.ToJID(recipient)
 	if err == nil && (jid.User == "" || jid.Server == types.GroupServer) {
 		err = errors.New("not a contact")
 	}
