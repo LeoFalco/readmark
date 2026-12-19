@@ -3,10 +3,11 @@ module github.com/LeoFalco/hub
 go 1.26.0
 
 require (
-	github.com/LeoFalco/whatsapp-mcp/packages v0.0.0-20261219121013-351b7dd63800
 	github.com/google/jsonschema-go v0.4.3
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
+	github.com/mattn/go-sqlite3 v1.14.52
+	github.com/mdp/qrterminal v1.0.1
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	go.mau.fi/whatsmeow v0.0.0-20261102152715-54038813c47f
 	golang.org/x/oauth2 v0.35.0
@@ -38,4 +39,5 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
+	rsc.io/qr v0.2.0 // indirect
 )

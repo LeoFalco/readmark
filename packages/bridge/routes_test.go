@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/LeoFalco/whatsapp-mcp/packages/bridgeapi"
+	"github.com/LeoFalco/hub/packages/bridgeapi"
 	"net/http"
 	"net/http/httptest"
 	"os"

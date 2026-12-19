@@ -1,5 +1,12 @@
 # WhatsApp MCP Server
 
+This repository holds two programs that share one Go module:
+
+- **Local server** (`packages/`): runs on your machine for one WhatsApp account. The rest of this README is about it.
+- **Hub** (`cmd/hub`, `internal/`): a hosted version for several accounts, with OAuth and Postgres. See [docs/design.md](docs/design.md) and [docs/deploy.md](docs/deploy.md).
+
+## Local server
+
 An MCP server that connects Claude (or any MCP client) to your **personal WhatsApp account**: read and search messages, send messages, media and polls, react, edit and delete your messages, manage groups and transcribe voice notes locally.
 
 It talks to WhatsApp through the multi-device web API using [whatsmeow](https://github.com/tulir/whatsmeow). Messages are stored in a local SQLite database and only reach the LLM when the agent calls a tool.
@@ -13,7 +20,7 @@ It talks to WhatsApp through the multi-device web API using [whatsmeow](https://
 Paste this into Claude Code (or any coding agent with a terminal):
 
 ```text
-Install the WhatsApp MCP server from https://github.com/LeoFalco/whatsapp-mcp
+Install the WhatsApp MCP server from https://github.com/LeoFalco/hub
 by following the "Installation" section of its README:
 1. Check the prerequisites and tell me what is missing before installing anything.
 2. Clone the repo, build the bridge (`go build -o whatsapp-bridge .` inside
@@ -33,7 +40,7 @@ by following the "Installation" section of its README:
 - **Bridge** (`packages/bridge/`, Go): logs in with a QR code, keeps the SQLite database in `packages/bridge/store/` up to date and serves a REST API on `127.0.0.1:8080` for sending, downloading media and other actions that need WhatsApp.
 - **MCP server** (`packages/mcp/`, Go): exposes the tools. Reads come straight from SQLite and work with the bridge stopped; everything else goes through the bridge.
 - **Contract** (`packages/bridgeapi/`, Go): the routes, request bodies, limits and file names the two programs share.
-- **Library** (`packages/whatsapp/`, Go): WhatsApp actions and tool texts that do not depend on the storage, so another Go program can import `github.com/LeoFalco/whatsapp-mcp/packages/whatsapp` instead of copying them. So far it covers the group tools.
+- **Library** (`packages/whatsapp/`, Go): WhatsApp actions and tool texts that do not depend on the storage, shared with the hub. So far it covers the group tools.
 
 ## Tools
 
@@ -52,15 +59,15 @@ Your MCP client lists each tool's arguments once connected; the descriptions liv
 
 ### Prerequisites
 
-- Go (version in [`go.mod`](packages/go.mod))
+- Go (version in [`go.mod`](go.mod))
 - FFmpeg, _optional_: to send audio that isn't already `.ogg` Opus as a voice message, and to transcribe voice notes
 - [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a model, _optional_: only to transcribe voice notes (see [Media](#media))
 
 ### 1. Clone
 
 ```bash
-git clone https://github.com/LeoFalco/whatsapp-mcp.git
-cd whatsapp-mcp
+git clone https://github.com/LeoFalco/hub.git
+cd hub
 ```
 
 ### 2. Run the bridge
@@ -89,7 +96,7 @@ The binary finds the bridge's `store/` through its own location (`../bridge`); p
 **Claude Code:**
 
 ```bash
-claude mcp add whatsapp -- /path/to/whatsapp-mcp/packages/mcp/whatsapp-mcp-server
+claude mcp add whatsapp -- /path/to/hub/packages/mcp/whatsapp-mcp-server
 ```
 
 **Claude Desktop** (`~/Library/Application Support/Claude/claude_desktop_config.json`) or **Cursor** (`~/.cursor/mcp.json`):
@@ -98,7 +105,7 @@ claude mcp add whatsapp -- /path/to/whatsapp-mcp/packages/mcp/whatsapp-mcp-serve
 {
   "mcpServers": {
     "whatsapp": {
-      "command": "/path/to/whatsapp-mcp/packages/mcp/whatsapp-mcp-server"
+      "command": "/path/to/hub/packages/mcp/whatsapp-mcp-server"
     }
   }
 }

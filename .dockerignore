@@ -8,6 +8,10 @@
 **/.env.*
 *.env
 bin/
+node_modules/
+# The local bridge keeps its WhatsApp session and messages here.
+packages/bridge/store/
+packages/bridge/logs/
 docs/
 deploy/
 scripts/

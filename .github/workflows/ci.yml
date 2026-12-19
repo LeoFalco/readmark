@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   test:
+    name: Hub
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -57,4 +58,61 @@ jobs:
         run: go build ./...
 
       - name: go test (race)
-        run: go test -race -count=1 ./...
+        run: go test -race -count=1 ./cmd/... ./internal/...
+
+  lint:
+    name: Spelling and Markdown
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: scripts/preflight.sh lint
+
+  bridge:
+    name: Bridge
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/bridge
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          # The latest patch release, so govulncheck judges the standard library the bridge is built with today.
+          go-version: stable
+          check-latest: true
+          cache-dependency-path: go.sum
+      - run: ../../scripts/preflight.sh bridge
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+  server:
+    name: MCP server
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/mcp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          # The latest patch release, so govulncheck judges the standard library the server is built with today.
+          go-version: stable
+          check-latest: true
+          cache-dependency-path: go.sum
+      - run: ../../scripts/preflight.sh server
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...

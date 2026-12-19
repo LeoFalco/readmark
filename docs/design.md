@@ -1,7 +1,7 @@
 # hub: hosted WhatsApp MCP for hobbyists (codename)
 
-Hosted, multi-tenant version of whatsapp-mcp (seeded from LeoFalco/whatsapp-mcp at the commit in
-`UPSTREAM_COMMIT`, MIT, see `LICENSE.whatsapp-mcp`). Each customer pairs one personal WhatsApp
+Hosted, multi-tenant version of whatsapp-mcp (seeded from the local server in `packages/` at the commit in
+`UPSTREAM_COMMIT`, MIT, see `LICENSE`). Each customer pairs one personal WhatsApp
 number with a pairing code and connects AI agents (Claude, Codex) to it through a remote MCP server.
 
 The product uses the unofficial WhatsApp Web protocol (whatsmeow). Never put "WhatsApp" in the

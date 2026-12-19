@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/LeoFalco/whatsapp-mcp/packages/bridgeapi"
+	"github.com/LeoFalco/hub/packages/bridgeapi"
 
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"

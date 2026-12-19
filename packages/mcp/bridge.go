@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LeoFalco/whatsapp-mcp/packages/bridgeapi"
+	"github.com/LeoFalco/hub/packages/bridgeapi"
 )
 
 // Longer than the bridge's deadline, so the bridge always answers before this gives up.

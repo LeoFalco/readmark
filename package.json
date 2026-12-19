@@ -1,8 +1,8 @@
 {
-  "name": "whatsapp-mcp",
+  "name": "hub",
   "private": true,
   "scripts": {
-    "spell": "cspell lint --dot --no-progress \"**\" \"!.git/**\"",
+    "spell": "cspell lint --dot --gitignore --no-progress \"**\" \"!.git/**\"",
     "lint:md": "markdownlint-cli2",
     "preflight": "scripts/preflight.sh"
   },

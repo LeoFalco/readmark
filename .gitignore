@@ -1,4 +1,16 @@
 /bin/
 *.env
 .env*
-.claude/
+*.db
+claude_desktop_config.json
+whatsapp.log
+packages/bridge/store/
+packages/bridge/logs/
+packages/bridge/whatsapp-bridge
+packages/bridge/bridge
+packages/bridge/whatsapp-client
+packages/*/coverage.out
+
+node_modules/
+.claude/worktrees/
+.claude/settings.local.json

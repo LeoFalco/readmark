@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/LeoFalco/hub/internal/store"
-	"github.com/LeoFalco/whatsapp-mcp/packages/whatsapp"
+	"github.com/LeoFalco/hub/packages/whatsapp"
 	"github.com/google/uuid"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"

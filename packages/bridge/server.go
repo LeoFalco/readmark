@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LeoFalco/whatsapp-mcp/packages/bridgeapi"
+	"github.com/LeoFalco/hub/packages/bridgeapi"
 
 	"go.mau.fi/whatsmeow"
 )
