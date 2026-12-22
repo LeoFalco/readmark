@@ -237,12 +237,20 @@ func (e *env) exchange(code, verifier string) (int, tokens) {
 }
 
 func (e *env) refresh(rt string) (int, tokens) {
+	return e.refreshWithScope(rt, "")
+}
+
+func (e *env) refreshWithScope(rt, scope string) (int, tokens) {
 	e.t.Helper()
-	resp, body := e.postForm("/token", url.Values{
+	form := url.Values{
 		"grant_type":    {"refresh_token"},
 		"refresh_token": {rt},
 		"client_id":     {e.client},
-	})
+	}
+	if scope != "" {
+		form.Set("scope", scope)
+	}
+	resp, body := e.postForm("/token", form)
 	var tk tokens
 	json.Unmarshal(body, &tk)
 	return resp.StatusCode, tk
@@ -415,6 +423,38 @@ func TestEndToEnd(t *testing.T) {
 	}
 	if err := e.as.Cleanup(context.Background()); err != nil {
 		t.Fatalf("cleanup: %v", err)
+	}
+}
+
+func TestRefreshCanOnlyReduceScopes(t *testing.T) {
+	e := newEnv(t)
+	if status, out := e.register(redirectURI); status != http.StatusCreated {
+		t.Fatalf("register: %d %v", status, out)
+	} else {
+		e.client = out["client_id"].(string)
+	}
+
+	verifier := oauth2.GenerateVerifier()
+	status, original := e.exchange(e.code(verifier, true), verifier)
+	if status != http.StatusOK || original.Scope != "wa:read wa:send" {
+		t.Fatalf("initial exchange: %d %+v", status, original)
+	}
+
+	status, narrowed := e.refreshWithScope(original.RefreshToken, "wa:read")
+	if status != http.StatusOK || narrowed.Scope != "wa:read" {
+		t.Fatalf("narrowed refresh: %d %+v", status, narrowed)
+	}
+	if status, info := e.callMCP(narrowed.AccessToken); status != http.StatusOK ||
+		!slices.Equal(info.Scopes, []string{"wa:read"}) {
+		t.Fatalf("narrowed access token: %d %+v", status, info)
+	}
+
+	if status, tk := e.refreshWithScope(narrowed.RefreshToken, "wa:read wa:send"); status != http.StatusBadRequest ||
+		tk.Error != "invalid_scope" {
+		t.Fatalf("scope expansion: %d %+v", status, tk)
+	}
+	if status, tk := e.refresh(narrowed.RefreshToken); status != http.StatusOK || tk.Scope != "wa:read" {
+		t.Fatalf("refresh after rejected expansion: %d %+v", status, tk)
 	}
 }
 
