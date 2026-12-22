@@ -1,5 +1,25 @@
-{{define "status"}}{{with .Data.Status}}<section id="status" class="card status-{{.State}}" hx-get="/dashboard/status" hx-trigger="every 4s" hx-swap="outerHTML">
-  <h2>Session</h2>
-  <p class="state"><span class="dot"></span> <strong>{{.Label}}</strong>{{if .Phone}} &middot; {{.Phone}}{{end}}</p>
-  <p class="muted">{{.Help}}{{if .PairedAt}} Linked since {{time .PairedAt}}.{{end}}</p>
-</section>{{end}}{{end}}
+{{define "status"}}{{with .Data.Status}}<div id="status" class="status status-{{.State}}" hx-get="/dashboard/status" hx-trigger="every 4s" hx-swap="outerHTML">
+  <div>
+    <h2>WhatsApp session</h2>
+    <p class="muted">{{.Help}}</p>
+  </div>
+  <span class="pill"><span class="dot"></span>{{.Label}}</span>
+  {{if or .Phone .PairedAt .Paired}}<div class="status-foot">
+    <dl class="meta">
+      {{if .Phone}}<div><dt>{{if .CanPair}}Last number{{else}}Number{{end}}</dt><dd>{{.Phone}}</dd></div>{{end}}
+      {{if .PairedAt}}<div><dt>Linked since</dt><dd>{{time .PairedAt}}</dd></div>{{end}}
+    </dl>
+    {{if .Paired}}<form method="post" action="/dashboard/unpair">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <button type="submit" class="secondary small" title="Unlink this device from your WhatsApp. Stored messages stay until they expire; agents lose access to new ones.">Unpair</button>
+    </form>{{end}}
+  </div>{{end}}
+  {{if .QR}}<div class="qr-box">
+    {{.QR}}
+    <ol class="steps">
+      <li>Open WhatsApp on your phone.</li>
+      <li>Go to <strong>Linked devices &gt; Link a device</strong>.</li>
+      <li>Point the camera at this code.</li>
+    </ol>
+  </div>{{end}}
+</div>{{end}}{{end}}

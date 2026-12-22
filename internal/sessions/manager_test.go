@@ -596,3 +596,42 @@ func TestNormalizePhone(t *testing.T) {
 		t.Fatalf("NormalizePhone = %q, %v", got, err)
 	}
 }
+
+func TestPairQRShowsTheCodeAndLearnsTheNumber(t *testing.T) {
+	d := dbtest.Open(t)
+	d.Reset(t)
+	ctx := context.Background()
+	factory := &fakeFactory{code: "ABCD-1234"}
+	m := sessions.NewManager(d.App, factory, sessions.Options{MaxTenants: 5})
+	defer m.Close()
+	tenant := newTenant(t, d)
+
+	if got := m.QR(tenant); got != "" {
+		t.Fatalf("QR before pairing = %q", got)
+	}
+	if err := m.PairQR(ctx, tenant); err != nil {
+		t.Fatal(err)
+	}
+	client := factory.last()
+	if len(client.pairCalls) != 0 {
+		t.Fatalf("PairPhone called %d times for a pairing by QR", len(client.pairCalls))
+	}
+	if got := m.QR(tenant); got != "qr" {
+		t.Fatalf("QR = %q, want the code of the QR event", got)
+	}
+	if s := status(t, m, tenant); s != sessions.StatusPairing {
+		t.Fatalf("status = %s", s)
+	}
+
+	client.emit(&events.PairSuccess{ID: types.NewJID("5511987654321", types.DefaultUserServer)})
+	if got := m.QR(tenant); got != "" {
+		t.Fatalf("QR after PairSuccess = %q", got)
+	}
+	var phone *string
+	if err := d.Admin.QueryRow(ctx, "SELECT phone FROM tenants WHERE id = $1", tenant).Scan(&phone); err != nil {
+		t.Fatal(err)
+	}
+	if phone == nil || *phone != "5511987654321" {
+		t.Fatalf("phone after a pairing by QR = %v", phone)
+	}
+}

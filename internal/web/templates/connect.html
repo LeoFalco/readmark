@@ -1,32 +1,83 @@
 {{define "content"}}
-<h1>Connect an agent</h1>
-<p>The MCP server of your account is at:</p>
-<pre id="mcp-url">{{.Data}}</pre>
-<p class="muted">Agents sign in with OAuth: the first time, a browser window asks you to allow access. Read-only is the
-default; tick "Also allow sending" on that screen only for agents you trust to send messages.</p>
+<header class="head">
+  <h1>Agents</h1>
+  <p class="lead">The AI agents that can use your WhatsApp, and how to connect a new one.</p>
+</header>
 
-<section class="card">
-  <h2>Claude Code</h2>
-  <pre>claude mcp add --transport http hub {{.Data}}</pre>
-  <p class="muted">Then run <code>/mcp</code> in Claude Code and choose hub to sign in.</p>
+{{if .Data.Unpaired}}
+<p class="notice" role="status">No WhatsApp number is linked yet, so agents have nothing to read. <a href="/dashboard">Pair your number</a> first.</p>
+{{end}}
+
+{{if .Data.Grants}}
+<div class="card table">
+<table>
+  <thead><tr><th>Agent</th><th>Access</th><th>Connected</th><th>Last refreshed</th><th></th></tr></thead>
+  <tbody>
+  {{range .Data.Grants}}
+  <tr>
+    <td><strong>{{.ClientName}}</strong></td>
+    <td>{{range .Scopes}}<span class="chip">{{.}}</span> {{end}}</td>
+    <td>{{time .CreatedAt}}</td>
+    <td>{{time .LastRefreshedAt}}</td>
+    <td class="act">
+      <form method="post" action="/apps/{{.ID}}/revoke" data-confirm="Revoke access for {{.ClientName}}? It will have to sign in again to reconnect.">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button type="submit" class="secondary small" title="Ends this agent's access at once">Revoke</button>
+      </form>
+    </td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+<p class="card empty-line muted">No agent is connected yet. Follow the steps below to add one.</p>
+{{end}}
+
+<h2 class="section">Connect a new agent</h2>
+<div class="notice access" role="note">
+  <strong>Agents can only read by default.</strong>
+  The first time, a browser window asks you to allow access. Tick "Also allow sending" there only for agents you trust to send messages as you.
+</div>
+
+<section class="card clients">
+  <details name="client" open>
+    <summary>Claude Code</summary>
+    <ol class="steps">
+      <li>Run this in a terminal:
+        <div class="copy"><pre id="cmd-claude">claude mcp add --transport http readmark {{.Data.URL}}</pre><button type="button" class="secondary small" data-copy="cmd-claude">Copy</button></div></li>
+      <li>In Claude Code, run <code>/mcp</code> and choose readmark to sign in.</li>
+    </ol>
+  </details>
+  <details name="client">
+    <summary>Claude (web and desktop)</summary>
+    <ol class="steps">
+      <li>Open Settings &gt; Connectors &gt; Add custom connector.</li>
+      <li>Paste this address and connect:
+        <div class="copy"><pre id="mcp-url">{{.Data.URL}}</pre><button type="button" class="secondary small" data-copy="mcp-url">Copy</button></div></li>
+    </ol>
+  </details>
+  <details name="client">
+    <summary>Codex</summary>
+    <ol class="steps">
+      <li>Add this to <code>~/.codex/config.toml</code>:
+        <div class="copy"><pre id="cmd-codex">[mcp_servers.readmark]
+url = "{{.Data.URL}}"</pre><button type="button" class="secondary small" data-copy="cmd-codex">Copy</button></div></li>
+      <li>Run <code>codex mcp login readmark</code>.</li>
+    </ol>
+  </details>
+  <details name="client">
+    <summary>Another MCP client</summary>
+    <p class="muted">Add a remote (Streamable HTTP) MCP server with the address shown under Claude (web and desktop): <code>{{.Data.URL}}</code>. It signs in with OAuth.</p>
+  </details>
 </section>
 
+<h2 class="section">Or call the REST API</h2>
 <section class="card">
-  <h2>Claude (web and desktop)</h2>
-  <p>Settings &gt; Connectors &gt; Add custom connector, and paste the URL above.</p>
-</section>
-
-<section class="card">
-  <h2>Codex</h2>
-  <p>Add to <code>~/.codex/config.toml</code>:</p>
-  <pre>[mcp_servers.hub]
-url = "{{.Data}}"</pre>
-  <p class="muted">Then run <code>codex mcp login hub</code>.</p>
-</section>
-
-<section class="card">
-  <h2>REST API</h2>
-  <p>Create a token under <a href="/tokens">API tokens</a>, then:</p>
-  <pre>curl -H "Authorization: Bearer $HUB_TOKEN" {{.BaseURL}}/v1/chats</pre>
+  <ol class="steps">
+    <li>Create a key under <a href="/tokens">API keys</a>.</li>
+    <li>Send it as a bearer token:
+      <div class="copy"><pre id="cmd-curl">curl -H "Authorization: Bearer $READMARK_API_KEY" {{.BaseURL}}/v1/chats</pre><button type="button" class="secondary small" data-copy="cmd-curl">Copy</button></div></li>
+  </ol>
 </section>
 {{end}}

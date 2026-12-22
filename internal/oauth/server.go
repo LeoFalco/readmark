@@ -125,7 +125,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 		AuthorizationServers:   []string{s.baseURL},
 		ScopesSupported:        supportedScopes,
 		BearerMethodsSupported: []string{"header"},
-		ResourceName:           "hub WhatsApp MCP",
+		ResourceName:           "Readmark WhatsApp MCP",
 	})
 	mux.Handle("/.well-known/oauth-protected-resource", prm)
 	mux.Handle("/.well-known/oauth-protected-resource/mcp", prm)

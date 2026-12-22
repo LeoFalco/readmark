@@ -67,6 +67,9 @@ type pairing struct {
 	timer  *time.Timer
 	// paired is set when PairSuccess arrives before Pair stored the client.
 	paired bool
+	// qr is the last batch of QR codes WhatsApp sent for a pairing by QR, received at qrAt.
+	qr   []string
+	qrAt time.Time
 }
 
 // Manager owns the clients of all tenants.
@@ -140,7 +143,38 @@ func (m *Manager) Pair(ctx context.Context, tenantID uuid.UUID, phone string) (s
 	if err != nil {
 		return "", err
 	}
+	return m.begin(ctx, tenantID, phone)
+}
 
+// PairQR starts pairing the tenant's session by QR code: QR then returns the code to show. The
+// slot, the timeout and the replacement of an earlier pairing work as in Pair.
+func (m *Manager) PairQR(ctx context.Context, tenantID uuid.UUID) error {
+	_, err := m.begin(ctx, tenantID, "")
+	return err
+}
+
+// QR returns the QR code the phone should scan now, or "" when the tenant has no pairing by QR
+// (none started, it finished, or its codes ran out). WhatsApp sends the codes in a batch: the
+// first is valid for 60 seconds and each of the others for 20.
+func (m *Manager) QR(tenantID uuid.UUID) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := m.pairings[tenantID]
+	if p == nil || len(p.qr) == 0 {
+		return ""
+	}
+	i := 0
+	if d := time.Since(p.qrAt); d > time.Minute {
+		i = 1 + int((d-time.Minute)/(20*time.Second))
+	}
+	if i >= len(p.qr) {
+		return ""
+	}
+	return p.qr[i]
+}
+
+// begin runs a pairing: by code for phone, by QR when phone is empty.
+func (m *Manager) begin(ctx context.Context, tenantID uuid.UUID, phone string) (string, error) {
 	m.mu.Lock()
 	old := m.pairings[tenantID]
 	if old != nil && old.client == nil && !old.paired {
@@ -228,7 +262,7 @@ func (m *Manager) reserve(ctx context.Context, tenantID uuid.UUID, phone string)
 		if used >= m.opts.MaxTenants {
 			return ErrCapacity
 		}
-		_, err = tx.Exec(ctx, "UPDATE tenants SET status = 'pairing', phone = $2 WHERE id = $1", tenantID, phone)
+		_, err = tx.Exec(ctx, "UPDATE tenants SET status = 'pairing', phone = NULLIF($2, '') WHERE id = $1", tenantID, phone)
 		return err
 	})
 	if err != nil && !errors.Is(err, ErrCapacity) && !errors.Is(err, ErrTenantNotFound) && !errors.Is(err, ErrAlreadyPaired) {
@@ -248,7 +282,12 @@ func (m *Manager) startPairing(ctx context.Context, tenantID uuid.UUID, phone st
 	ready := make(chan struct{})
 	var once sync.Once
 	client.AddEventHandler(func(evt any) {
-		if _, ok := evt.(*events.QR); ok {
+		if qr, ok := evt.(*events.QR); ok {
+			if phone == "" {
+				m.mu.Lock()
+				p.qr, p.qrAt = qr.Codes, time.Now()
+				m.mu.Unlock()
+			}
 			once.Do(func() { close(ready) })
 		}
 	})
@@ -267,10 +306,13 @@ func (m *Manager) startPairing(ctx context.Context, tenantID uuid.UUID, phone st
 		return "", ctx.Err()
 	}
 
-	code, err := client.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, m.opts.ClientDisplayName)
-	if err != nil {
-		client.Disconnect()
-		return "", fmt.Errorf("sessions: pair phone: %w", err)
+	var code string
+	if phone != "" {
+		code, err = client.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, m.opts.ClientDisplayName)
+		if err != nil {
+			client.Disconnect()
+			return "", fmt.Errorf("sessions: pair phone: %w", err)
+		}
 	}
 	m.mu.Lock()
 	m.clients[tenantID] = client

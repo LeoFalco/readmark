@@ -12,7 +12,7 @@ product name or logo; show a "not affiliated with WhatsApp or Meta" notice in th
 - Free closed beta: at most `HUB_MAX_TENANTS` (default 20) paired sessions; later sign-ups go to a
   waitlist. One WhatsApp number per tenant. No billing (Stripe is phase 2).
 - Login with GitHub or Google only. No passwords.
-- Pairing with `PairPhone` (8 character code typed on the phone). No QR.
+- Pairing with `PairPhone` (8 character code typed on the phone) or by QR code shown in the panel.
 - Remote MCP at `/mcp` (Streamable HTTP), protected by OAuth 2.1.
 - REST API at `/v1/...` with personal API tokens created in the panel.
 - Message history kept 7 days (`HUB_RETENTION`), media never stored (downloaded on demand).

@@ -1,14 +1,27 @@
-## What changes
+<!-- Title: Conventional Commits, for example "feat: add pairing by QR code". -->
 
-<!-- One or two sentences: what this PR does and why. -->
+## Summary
 
-## How to test
+<!-- One or two sentences: what this changes and why. -->
 
-<!-- Steps to check the change by hand, if any. -->
+## What changed
 
-## Checklist
+<!-- The changes a reviewer should know about, grouped by area. -->
 
-- [ ] `npm run preflight` passed (spelling, markdown, `go vet`, `go test`, staticcheck and coverage of at least 90% in both Go programs)
-- [ ] I tested the change with the bridge or the MCP server actually running, when it applies
-- [ ] README updated, if the change affects usage or configuration
-- [ ] Code, comments, commit messages and this PR are in English
+-
+
+## Testing
+
+<!-- Tick only what you ran. The hub tests skip without HUB_TEST_DATABASE_URL. -->
+
+- [ ] `npm run preflight`
+- [ ] `go test ./cmd/... ./internal/...` with `HUB_TEST_DATABASE_URL` set
+- [ ] Checked by hand (say what and where):
+
+## Not verified
+
+<!-- What you did not test and the risk it leaves. Write "Nothing" when it applies. -->
+
+## Notes for deploy
+
+<!-- Migrations, new environment variables, steps for users. Write "None" when it applies. -->

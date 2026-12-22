@@ -186,13 +186,13 @@ func (h *Handler) Close() {
 	}
 }
 
-const instructions = `WhatsApp tools of the hub, for the WhatsApp number paired in the hub's panel.
+const instructions = `WhatsApp tools of Readmark, for the WhatsApp number paired in Readmark's panel.
 
 Reads (list_messages, list_chats, search_contacts and the other get_/list_ tools) come from the
-messages the hub stored for this account (kept for a limited time); they work while the phone is
+messages Readmark stored for this account (kept for a limited time); they work while the phone is
 offline. Sending, media downloads, reactions and marking as read need the session to be connected.
 
-Media is never stored: download_media fetches it on demand. If it fails with an expired URL the hub
+Media is never stored: download_media fetches it on demand. If it fails with an expired URL Readmark
 asks the phone to send it again; try again after a few seconds.
 
 Waiting for replies: call wait_for_messages in a loop, passing back the cursor it returns. When a

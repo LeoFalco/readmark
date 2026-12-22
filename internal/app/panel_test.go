@@ -33,7 +33,8 @@ func TestPanelSmoke(t *testing.T) {
 
 	tenant := h.signIn("panel-user")
 	resp, page = h.get("/dashboard")
-	if resp.StatusCode != http.StatusOK || !strings.Contains(page, "Not paired") || !strings.Contains(page, `action="/dashboard/pair"`) {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(page, "Not paired") || !strings.Contains(page, `action="/dashboard/pair"`) ||
+		!strings.Contains(page, "Name of panel-user") || !strings.Contains(page, `src="https://avatars.githubusercontent.com/u/1"`) {
 		t.Fatalf("dashboard: %d\n%s", resp.StatusCode, page)
 	}
 	csrf := csrfOf(t, page)
@@ -58,6 +59,19 @@ func TestPanelSmoke(t *testing.T) {
 	}
 	if !strings.Contains(frag, "*4321") || strings.Contains(frag, "98765") {
 		t.Fatalf("status fragment shows the number unmasked:\n%s", frag)
+	}
+
+	// Pairing by QR replaces the pairing by code and shows the code to scan in the status.
+	resp, _ = h.postForm("/dashboard/pair-qr", url.Values{"csrf": {csrf}})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("pair by QR: %d", resp.StatusCode)
+	}
+	_, frag = h.get("/dashboard/status")
+	if !strings.Contains(frag, "Waiting for the scan") || !strings.Contains(frag, `<svg class="qr"`) {
+		t.Fatalf("status fragment without the QR code:\n%s", frag)
+	}
+	if _, page = h.get("/dashboard"); strings.Contains(page, `id="phone"`) {
+		t.Fatalf("dashboard offers the phone form next to the QR code")
 	}
 
 	// Unpair puts the tenant back to a state that can pair.
@@ -88,13 +102,16 @@ func TestPanelSmoke(t *testing.T) {
 		t.Fatalf("token not revoked: %+v", list)
 	}
 
-	for _, p := range []string{"/apps", "/connect", "/account"} {
+	if resp, _ := h.get("/apps"); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/connect" {
+		t.Fatalf("/apps: %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	for _, p := range []string{"/connect", "/account"} {
 		resp, page := h.get(p)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("%s: %d", p, resp.StatusCode)
 		}
-		if p == "/connect" && (!strings.Contains(page, "claude mcp add --transport http hub "+h.base+"/mcp") ||
-			!strings.Contains(page, "[mcp_servers.hub]")) {
+		if p == "/connect" && (!strings.Contains(page, "claude mcp add --transport http readmark "+h.base+"/mcp") ||
+			!strings.Contains(page, "[mcp_servers.readmark]")) {
 			t.Fatalf("connect page:\n%s", page)
 		}
 	}

@@ -20,6 +20,9 @@ services:
     volumes:
       - db-data:/var/lib/postgresql/data
       - ./deploy/dev-init.sql:/docker-entrypoint-initdb.d/10-hub.sql:ro
+    # Reachable from the host for scripts/dev.sh, which runs the hub outside Docker.
+    ports:
+      - "127.0.0.1:${HUB_DEV_DB_PORT:-5433}:5432"
     healthcheck:
       # Query over TCP as hub_app: pg_isready already answers while the init script runs.
       test: ["CMD-SHELL", "psql -h 127.0.0.1 -U hub_app -d hub -tAc 'SELECT 1'"]

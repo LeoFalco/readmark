@@ -169,7 +169,8 @@ func newHarnessOn(t *testing.T, pool *pgxpool.Pool, change func(*app.Config)) *h
 // signIn logs h.c in as a new account and returns its tenant.
 func (h *harness) signIn(subject string) uuid.UUID {
 	h.t.Helper()
-	h.login.SetUser(login.Identity{ProviderUserID: subject, Email: subject + "@example.com"})
+	h.login.SetUser(login.Identity{ProviderUserID: subject, Email: subject + "@example.com", Name: "Name of " + subject,
+		AvatarURL: "https://avatars.githubusercontent.com/u/1"})
 	logintest.Login(h.t, h.c, h.base, "/login/fake?return=%2Fdashboard")
 	return h.tenantOf(subject)
 }

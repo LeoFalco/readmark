@@ -230,12 +230,13 @@ type consentData struct {
 
 const pageHead = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>hub</title></head>
-<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem">`
+<title>Readmark</title><style>body{font-family:system-ui,sans-serif;margin:0;padding:4rem 1rem;background:#0b1f24;color:#eaf4f2;line-height:1.6}main{max-width:26rem;margin:0 auto;padding:2rem;background:#102b31;border:1px solid #1d3b42;border-radius:16px}.brand{display:flex;align-items:center;gap:.5rem;margin:0 0 1.5rem;font-weight:500;font-size:1.125rem}.brand svg{color:#5fe3be}h1{margin:0 0 1rem;font-size:1.5rem;font-weight:400}p{margin:0 0 1rem}code{font-size:.875em;word-break:break-all}ul{list-style:none;margin:0;padding:0}a{color:#5fe3be}a.btn,button{display:block;width:100%;box-sizing:border-box;margin:.75rem 0 0;padding:.65rem 1rem;border:0;border-radius:10px;background:#5fe3be;color:#06302a;font:inherit;font-weight:500;text-align:center;text-decoration:none;cursor:pointer}li+li a.btn,button[value=deny]{background:none;color:#eaf4f2;box-shadow:inset 0 0 0 1px #5a8a90}[role=alert]{padding:.75rem 1rem;border-radius:10px;background:#3a1e1e;color:#ff8a7a}</style></head>
+<body><main>
+<p class="brand"><svg width="29" height="18" viewBox="0 0 52 32" aria-hidden="true"><path d="M3 17 L12 27 L49 4" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>readmark</p>`
 
 var consentPage = template.Must(template.New("consent").Parse(pageHead + `
 <h1>Connect {{.Req.ClientName}}</h1>
-<p><strong>{{.Req.ClientName}}</strong> wants to access your WhatsApp through hub{{if .Email}} as {{.Email}}{{end}}.
+<p><strong>{{.Req.ClientName}}</strong> wants to access your WhatsApp through Readmark{{if .Email}} as {{.Email}}{{end}}.
 After you allow it, you will return to <code>{{.Host}}</code>.</p>
 <form method="post" action="/authorize">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -252,9 +253,9 @@ After you allow it, you will return to <code>{{.Host}}</code>.</p>
 <p><button type="submit" name="action" value="allow">Allow</button>
 <button type="submit" name="action" value="deny">Deny</button></p>
 </form>
-</body></html>`))
+</main></body></html>`))
 
 var errorPage = template.Must(template.New("error").Parse(pageHead + `
 <h1>Cannot connect</h1>
 <p>{{.}}</p>
-</body></html>`))
+</main></body></html>`))

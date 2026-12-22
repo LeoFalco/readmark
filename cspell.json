@@ -74,6 +74,8 @@
     "lharries",
     "libopus",
     "Liddell",
+    "linecap",
+    "linejoin",
     "lineterm",
     "listchanges",
     "livez",
@@ -111,6 +113,8 @@
     "pythonpath",
     "qrterminal",
     "quicktime",
+    "readmark",
+    "Readmark",
     "regnamespace",
     "relforcerowsecurity",
     "relname",
@@ -158,6 +162,7 @@
     "webp",
     "whatsapp",
     "whatsmeow",
+    "woff",
     "xact"
   ]
 }
