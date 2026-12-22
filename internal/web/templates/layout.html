@@ -4,10 +4,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{.Title}}{{if ne .Title "Readmark"}} - Readmark{{end}}</title>
-<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/style.css?v=16">
-<script src="/static/hx.js?v=3" defer></script>
+<title>{{with .Title}}{{.}} - {{end}}Readmark</title>
+<link rel="icon" href="{{asset "icon.svg"}}" type="image/svg+xml">
+<link rel="stylesheet" href="{{asset "style.css"}}">
+<script src="{{asset "hx.js"}}" defer></script>
 </head>
 <body{{if .User}} class="app"{{end}}>
 {{if .User}}
@@ -36,7 +36,6 @@
 <div class="page">
 <main>
 {{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
-{{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
 {{template "content" .}}
 </main>
 <footer>

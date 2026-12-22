@@ -27,15 +27,16 @@ type pairCall struct {
 // fakeClient stands in for *whatsmeow.Client. Connect emits the QR event a real connection sends
 // when it is ready to pair.
 type fakeClient struct {
-	mu         sync.Mutex
-	device     *types.JID
-	handlers   []whatsmeow.EventHandler
-	connected  bool
-	pairCalls  []pairCall
-	code       string
-	pairErr    error
-	loggedOut  bool
-	disconnect int
+	sessions.Client // the calls the Manager does not make
+	mu              sync.Mutex
+	device          *types.JID
+	handlers        []whatsmeow.EventHandler
+	connected       bool
+	pairCalls       []pairCall
+	code            string
+	pairErr         error
+	loggedOut       bool
+	disconnect      int
 	// entered is closed when PairPhone starts; PairPhone then waits for gate, when set.
 	entered chan struct{}
 	gate    chan struct{}
@@ -167,7 +168,8 @@ func newTenant(t *testing.T, d *dbtest.DB) uuid.UUID {
 
 func status(t *testing.T, m *sessions.Manager, id uuid.UUID) sessions.Status {
 	t.Helper()
-	s, err := m.Status(context.Background(), id)
+	st, err := m.State(context.Background(), id)
+	s := st.Status
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +402,8 @@ func TestPairTimeoutFreesTheSlot(t *testing.T) {
 	}
 	client := factory.last()
 	eventually(t, "the expired pairing to reset", func() bool {
-		s, err := m.Status(ctx, first)
+		st, err := m.State(ctx, first)
+		s := st.Status
 		return err == nil && s == sessions.StatusUnpaired
 	})
 	if _, ok := m.Client(first); ok {

@@ -35,7 +35,6 @@ type pending struct {
 	user      login.Identity
 }
 
-// NewFake starts a fake provider, closed when the test ends.
 func NewFake(t testing.TB) *Fake {
 	f := &Fake{codes: map[string]pending{}, tokens: map[string]login.Identity{}}
 	mux := http.NewServeMux()
@@ -47,14 +46,12 @@ func NewFake(t testing.TB) *Fake {
 	return f
 }
 
-// SetUser sets the account the next logins sign in as.
 func (f *Fake) SetUser(id login.Identity) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.user = id
 }
 
-// Provider returns the login.Provider named "fake" that talks to f.
 func (f *Fake) Provider() login.Provider {
 	return login.Provider{
 		Name:  "fake",
@@ -130,8 +127,6 @@ func (f *Fake) userinfo(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(id)
 }
 
-// NoRedirectClient returns an HTTP client with a cookie jar that does not follow redirects, so
-// tests can step through them.
 func NoRedirectClient(t testing.TB) *http.Client {
 	jar, err := cookiejar.New(nil)
 	if err != nil {

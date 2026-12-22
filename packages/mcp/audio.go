@@ -16,7 +16,7 @@ import (
 var (
 	ffmpegPath = "ffmpeg"
 	whisperCLI = envOr("WHISPER_CLI", "whisper-cli")
-	// whisper.cpp model in GGML format; see the README for the download.
+	// whisper.cpp model in GGML format; docs/local-server.md has the download.
 	whisperModel = envOr("WHISPER_MODEL", filepath.Join(homeDir(), ".cache", "whisper-cpp", "ggml-large-v3-turbo-q5_0.bin"))
 )
 

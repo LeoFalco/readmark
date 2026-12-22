@@ -23,18 +23,10 @@ type MessageStore struct {
 	db *sql.DB
 }
 
-// mediaInfo is what a media message needs to be downloaded again. Type is image, video, audio or document.
-type mediaInfo struct {
-	Type          string
-	Filename      string
-	URL           string
-	MediaKey      []byte
-	FileSHA256    []byte
-	FileEncSHA256 []byte
-	FileLength    uint64
-}
+// mediaInfo is what a media message needs to be downloaded again.
+type mediaInfo = whatsapp.Media
 
-// storedMessage is a row of the messages table. Sender is the user part of the sender JID.
+// Sender is the user part of the sender JID.
 type storedMessage struct {
 	ID, ChatJID, Sender, Content string
 	Timestamp                    time.Time
@@ -89,7 +81,6 @@ func (store *MessageStore) Close() error {
 	return store.db.Close()
 }
 
-// MarkChatRead moves the chat's last_read forward and never back.
 func (store *MessageStore) MarkChatRead(chatJID string, readAt time.Time) error {
 	_, err := store.db.Exec(
 		"UPDATE chats SET last_read = ? WHERE jid = ? AND (last_read IS NULL OR last_read < ?)",
@@ -148,7 +139,6 @@ func (store *MessageStore) queryMessage(where string, args ...any) (storedMessag
 	return m, err
 }
 
-// Message loads a stored message; the error is sql.ErrNoRows when there is none.
 func (store *MessageStore) Message(chatJID, id string) (storedMessage, error) {
 	return store.queryMessage("id = ? AND chat_jid = ?", id, chatJID)
 }

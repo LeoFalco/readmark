@@ -27,19 +27,19 @@ One Go binary (`cmd/hub`) plus Postgres.
 | `internal/db` | pgx pool, embedded SQL migrations, `WithTenant(ctx, tenantID, fn)` that runs `fn` in a transaction with `SET LOCAL app.tenant_id`. |
 | `internal/store` | chats, messages, contacts per tenant. Every table has `tenant_id`, RLS enabled and FORCED, policy `tenant_id = current_setting('app.tenant_id')::uuid`. The app connects as a non-owner role in tests to prove isolation. |
 | `internal/sessions` | Manager of one whatsmeow client per tenant: start on boot for paired tenants, `Pair(ctx, tenantID, phone) (code, error)` via `PairPhone`, status (`unpaired`, `pairing`, `connected`, `disconnected`, `logged_out`), logout. whatsmeow device store in the same Postgres via `sqlstore`. Depends on an interface so tests use a fake client. |
-| `internal/bridge` | WhatsApp actions (send, media, groups, polls, presence, history), ported from upstream, tenant scoped. |
-| `internal/mcp` | the upstream tools served over `mcp.StreamableHTTPHandler`; each request carries the tenant and scopes from the access token in its context. Send/change tools require scope `wa:send`. |
+| `internal/bridge` | WhatsApp actions (send, media, groups, polls, presence, history), tenant scoped. It acts through `sessions.Client` and shares the protocol helpers of `packages/whatsapp` with the local server. |
+| `internal/mcp` | the tools of `packages/tools` served over `mcp.StreamableHTTPHandler`; each request carries the tenant and scopes from the access token in its context (`oauth.TenantID`). Send/change tools require scope `wa:send`. |
 | `internal/oauth` | OAuth 2.1 authorization server: RFC 9728 protected resource metadata, RFC 8414 server metadata, RFC 7591 dynamic client registration, `/authorize` with PKCE S256 only, `/token` (authorization_code, refresh_token with rotation). Scopes `wa:read`, `wa:send`; consent screen pre-selects read-only. Access token TTL 1h. Tokens stored as SHA-256 hashes. |
 | `internal/login` | GitHub and Google login, signed session cookie. |
 | `internal/api` | REST `/v1` behind the same bearer middleware as `/mcp` (personal API tokens or OAuth access tokens): `GET /v1/chats`, `GET /v1/chats/{jid}/messages`, `GET /v1/messages/{id}?chat=`, `POST /v1/messages` (send text), `GET /v1/session`. Reads need `wa:read`, sending `wa:send` (403 otherwise). |
 | `internal/ratelimit` | in-memory token buckets: per tenant 60 requests/min shared by `/mcp` and `/v1` (HTTP 429 with `Retry-After`), 200 sends/day (every message the bridge sends: text, files, polls, reactions, edits, deletes, forwards; MCP tools answer a failed result naming the limit, REST answers 429), and 10 dynamic client registrations/hour per IP. |
-| `internal/jobs` | scheduler for the hourly jobs: retention (`store.DeleteOlderThan(now - HUB_RETENTION)`) and OAuth cleanup. Ticker and clock are injectable. |
+| `internal/jobs` | scheduler for the hourly jobs: retention (`store.DeleteOlderThan(now - HUB_RETENTION)`), OAuth cleanup and login session cleanup. |
 | `internal/web` | server-rendered panel (`html/template`): landing with the not-affiliated and waitlist notices, dashboard (session status polled every 4 s, pairing code, unpair), connected OAuth clients with revoke, API tokens, MCP connection instructions, delete account. |
 | `internal/app`, `cmd/hub` | configuration from the environment and the wiring of everything above; graceful shutdown on SIGTERM. |
 
 The panel's polling uses `internal/web/static/hx.js`, a few lines that implement the `hx-get` /
-`hx-trigger="every Ns"` / `hx-swap="outerHTML"` subset of htmx. The real htmx can replace that
-file (vendored, never from a CDN) without changing the templates.
+`hx-trigger="every Ns"` attributes of htmx and always swap the element itself. It is not a drop-in
+for htmx: the templates rely on that default.
 
 ### Limits and the single instance
 
@@ -55,8 +55,8 @@ transaction, so no database connection is held while waiting.
 
 - Every tenant table (`chats`, `messages`, `contacts`, `polls`, `poll_votes`, `users`) has row level
   security ENABLED and FORCED with the policy `tenant_id = app.tenant_id`. `users` also shows the
-  one row whose `provider:provider_user_id` equals `app.login_subject`, which the login sets for a
-  single transaction to find the tenant of the identity it authenticates; writes need the tenant.
+  one row whose `provider:provider_user_id` equals `app.login_subject`. Nothing sets that today:
+  the login finds accounts in `identities`, which has no row level security. Writes need the tenant.
 - At startup the service calls `db.EnsureNoRLSBypass`, which refuses a role that is a superuser or
   has BYPASSRLS. `HUB_ALLOW_RLS_BYPASS=1` skips it, for local development only.
 - The whatsmeow device store (`whatsmeow_*` tables: keys, sessions, address book, LID map of every

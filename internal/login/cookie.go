@@ -31,7 +31,6 @@ func (s signer) mac(name, payload string) []byte {
 	return m.Sum(nil)
 }
 
-// encode returns the signed cookie value for v.
 func (s signer) encode(name string, v any) (string, error) {
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -43,7 +42,6 @@ func (s signer) encode(name string, v any) (string, error) {
 
 var errBadCookie = errors.New("login: bad cookie")
 
-// decode checks the signature of value and unmarshals it into v.
 func (s signer) decode(name, value string, v any) error {
 	payload, sig, ok := strings.Cut(value, ".")
 	if !ok {
@@ -73,8 +71,6 @@ func (s *Service) cookieName(name string) string {
 	return name
 }
 
-// setCookie writes a signed, HttpOnly, SameSite=Lax cookie. Secure is set when the service runs on
-// https (always in production; tests run on plain http).
 func (s *Service) setCookie(w http.ResponseWriter, name string, v any, ttl time.Duration) error {
 	value, err := s.signer.encode(name, v)
 	if err != nil {
@@ -85,7 +81,7 @@ func (s *Service) setCookie(w http.ResponseWriter, name string, v any, ttl time.
 		Value:    value,
 		Path:     "/",
 		MaxAge:   int(ttl / time.Second),
-		Expires:  s.now().Add(ttl),
+		Expires:  time.Now().Add(ttl),
 		Secure:   s.secure,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,

@@ -79,8 +79,8 @@ func TestPanelSmoke(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("unpair: %d", resp.StatusCode)
 	}
-	if st, _ := h.app.Sessions.Status(h.ctx, tenant); st != "logged_out" {
-		t.Fatalf("status after unpair: %s", st)
+	if st, _ := h.app.Sessions.State(h.ctx, tenant); st.Status != "logged_out" {
+		t.Fatalf("status after unpair: %s", st.Status)
 	}
 
 	// API tokens: created once with its plaintext, listed, revoked.
@@ -144,16 +144,17 @@ func TestDeleteAccount(t *testing.T) {
 		t.Fatalf("delete: %d", resp.StatusCode)
 	}
 	var n int
-	h.d.Admin.QueryRow(h.ctx, `SELECT (SELECT count(*) FROM tenants WHERE id = $1) + (SELECT count(*) FROM chats WHERE tenant_id = $1)
-		+ (SELECT count(*) FROM identities WHERE tenant_id = $1) + (SELECT count(*) FROM web_sessions WHERE tenant_id = $1)`, tenant).Scan(&n)
+	if err := h.d.Admin.QueryRow(h.ctx, `SELECT (SELECT count(*) FROM tenants WHERE id = $1) + (SELECT count(*) FROM chats WHERE tenant_id = $1)
+		+ (SELECT count(*) FROM identities WHERE tenant_id = $1) + (SELECT count(*) FROM web_sessions WHERE tenant_id = $1)`, tenant).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
 	if n != 0 {
 		t.Fatalf("%d rows of the deleted tenant remain", n)
 	}
 	if _, ok := h.app.Sessions.Client(tenant); ok {
 		t.Fatal("the deleted tenant's session still runs")
 	}
-	h.d.Admin.QueryRow(h.ctx, "SELECT count(*) FROM chats WHERE tenant_id = $1", other).Scan(&n)
-	if n != 1 {
+	if err := h.d.Admin.QueryRow(h.ctx, "SELECT count(*) FROM chats WHERE tenant_id = $1", other).Scan(&n); err != nil || n != 1 {
 		t.Fatal("another tenant's data was deleted")
 	}
 	// The browser session is gone with the account.

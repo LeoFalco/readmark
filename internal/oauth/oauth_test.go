@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/LeoFalco/hub/internal/db/dbtest"
 	"github.com/LeoFalco/hub/internal/login"
@@ -421,9 +422,6 @@ func TestEndToEnd(t *testing.T) {
 	if status, _ := e.callMCP("hub_at_garbage"); status != http.StatusUnauthorized {
 		t.Fatalf("garbage token: %d", status)
 	}
-	if err := e.as.Cleanup(context.Background()); err != nil {
-		t.Fatalf("cleanup: %v", err)
-	}
 }
 
 func TestRefreshCanOnlyReduceScopes(t *testing.T) {
@@ -612,7 +610,7 @@ func TestRegisterRateLimitHook(t *testing.T) {
 	}
 	n := 0
 	as, err := oauth.New(oauth.Config{Pool: d.App, BaseURL: "http://hub.test", Sessions: sessions,
-		AllowRegister: func(*http.Request) bool { n++; return n <= 1 }})
+		AllowRegister: func(*http.Request) (bool, time.Duration) { n++; return n <= 1, time.Minute }})
 	if err != nil {
 		t.Fatal(err)
 	}

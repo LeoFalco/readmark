@@ -3,10 +3,9 @@ package main
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/LeoFalco/hub/packages/bridgeapi"
-
+	"github.com/LeoFalco/hub/packages/whatsapp"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
@@ -59,20 +58,9 @@ func contactName(client *bridgeClient, jid types.JID) string {
 	return c.PushName
 }
 
-// isFallbackName tells a name the bridge made up from a real one, so a real name replaces it when one
-// appears: "Group <id>" for a group, a number (the chat's or the sender's) for a person.
-func isFallbackName(name string, jid types.JID) bool {
-	if jid.Server == types.GroupServer {
-		return name == "" || name == "Group "+jid.User
-	}
-	return strings.Trim(name, "0123456789") == ""
-}
-
-// chatName picks the chat name: the stored one, the group name a history sync carries (historyName),
-// the group name from the network, or the contact name, with the number as the last resort.
 func chatName(client *bridgeClient, jid types.JID, historyName string) string {
 	var existing string
-	if client.Messages.db.QueryRow("SELECT name FROM chats WHERE jid = ?", jid.String()).Scan(&existing) == nil && !isFallbackName(existing, jid) {
+	if client.Messages.db.QueryRow("SELECT name FROM chats WHERE jid = ?", jid.String()).Scan(&existing) == nil && !whatsapp.IsFallbackName(existing, jid) {
 		return existing
 	}
 
@@ -109,44 +97,6 @@ func renameGroup(messageStore *MessageStore, evt *events.GroupInfo) {
 	}
 }
 
-var phoneFormatting = strings.NewReplacer("+", "", " ", "", "-", "", "(", "", ")", "")
-
-// checkNumbers reports, one line per number, whether it is on WhatsApp and the JID WhatsApp resolved
-// for it, which can differ from the number typed (for example a Brazilian mobile with or without the ninth digit).
 func checkNumbers(ctx context.Context, client *bridgeClient, req bridgeapi.CheckNumbersRequest) (string, error) {
-	queries := make([]string, len(req.Phones))
-	for i, phone := range req.Phones {
-		digits := phoneFormatting.Replace(phone)
-		if digits == "" || strings.Trim(digits, "0123456789") != "" {
-			return "", fmt.Errorf("invalid phone number %q: use digits with the country code", phone)
-		}
-		queries[i] = "+" + digits
-	}
-	resp, err := client.IsOnWhatsApp(ctx, queries)
-	if err != nil {
-		return "", fmt.Errorf("error checking numbers: %w", err)
-	}
-	byQuery := make(map[string]types.IsOnWhatsAppResponse, len(resp))
-	for _, info := range resp {
-		byQuery[strings.TrimPrefix(info.Query, "+")] = info
-	}
-	lines := make([]string, len(queries))
-	for i, q := range queries {
-		number := q[1:]
-		info, ok := byQuery[number]
-		if !ok || !info.IsIn {
-			lines[i] = number + ": not on WhatsApp"
-			continue
-		}
-		// With LID addressing the JID is the LID, and the phone number JID comes separately.
-		jid := info.PhoneNumber
-		if jid.IsEmpty() {
-			jid = info.JID
-		}
-		lines[i] = fmt.Sprintf("%s: on WhatsApp as %s", number, jid)
-		if v := info.VerifiedName; v != nil && v.Details.GetVerifiedName() != "" {
-			lines[i] += fmt.Sprintf(", business %q (verified level: %s)", v.Details.GetVerifiedName(), v.VerifiedLevel)
-		}
-	}
-	return strings.Join(lines, "\n"), nil
+	return whatsapp.CheckNumbers(ctx, client, req.Phones)
 }

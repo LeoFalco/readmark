@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"slices"
 	"strings"
+
+	"github.com/LeoFalco/hub/packages/tools"
+	"github.com/LeoFalco/hub/packages/whatsapp"
 )
 
 const contactNameSQL = "COALESCE(NULLIF(c.full_name, ''), NULLIF(c.push_name, ''), NULLIF(c.business_name, ''))"
@@ -63,13 +66,9 @@ func senderName(sender string) string {
 	return sender
 }
 
-func isDigits(s string) bool {
-	return s != "" && strings.Trim(s, "0123456789") == ""
-}
-
 // chatName is the stored chat name, unless the bridge only had the number for it; then the address book name or the JID.
 func chatName(jid, stored string) string {
-	if stored != "" && !isDigits(stored) {
+	if stored != "" && !whatsapp.IsDigits(stored) {
 		return stored
 	}
 	if name := contactName(jid); name != "" {
@@ -81,12 +80,7 @@ func chatName(jid, stored string) string {
 	return jid
 }
 
-func phoneOf(jid string) string {
-	user, _, _ := strings.Cut(jid, "@")
-	return user
-}
-
-func searchContacts(query string) ([]Contact, error) {
+func searchContacts(query string) ([]tools.Contact, error) {
 	pattern := "%" + query + "%"
 	result, err := messagesQuery(`
 		SELECT DISTINCT jid, name
@@ -94,10 +88,10 @@ func searchContacts(query string) ([]Contact, error) {
 		WHERE (LOWER(name) LIKE LOWER(?) OR LOWER(jid) LIKE LOWER(?))
 		  AND jid NOT LIKE '%@g.us'
 		ORDER BY name, jid
-		LIMIT 50`, func(rows *sql.Rows) (Contact, error) {
-		var c Contact
+		LIMIT 50`, func(rows *sql.Rows) (tools.Contact, error) {
+		var c tools.Contact
 		err := rows.Scan(&c.JID, &c.Name)
-		c.PhoneNumber = phoneOf(c.JID)
+		c.PhoneNumber = tools.PhoneOf(c.JID)
 		return c, err
 	}, pattern, pattern)
 	if err != nil {
@@ -106,7 +100,7 @@ func searchContacts(query string) ([]Contact, error) {
 
 	// A chat stored under its @lid has no name in `chats`: also search the synced address book.
 	for _, contact := range searchAddressBook(query) {
-		if !slices.ContainsFunc(result, func(c Contact) bool { return c.JID == contact.JID }) {
+		if !slices.ContainsFunc(result, func(c tools.Contact) bool { return c.JID == contact.JID }) {
 			result = append(result, contact)
 		}
 	}
@@ -114,7 +108,7 @@ func searchContacts(query string) ([]Contact, error) {
 }
 
 // searchAddressBook finds address book contacts synced by the WhatsApp session, with the @lid when the chat uses it.
-func searchAddressBook(query string) []Contact {
+func searchAddressBook(query string) []tools.Contact {
 	pattern := "%" + query + "%"
 	return sessionQuery(`
 		SELECT c.their_jid, `+contactNameSQL+`, m.lid
@@ -122,11 +116,11 @@ func searchAddressBook(query string) []Contact {
 		LEFT JOIN whatsmeow_lid_map m ON m.pn = substr(c.their_jid, 1, instr(c.their_jid, '@') - 1)
 		WHERE c.their_jid LIKE '%@s.whatsapp.net'
 		  AND (c.full_name LIKE ? OR c.push_name LIKE ? OR c.business_name LIKE ? OR c.their_jid LIKE ?)
-		LIMIT 50`, func(rows *sql.Rows) (Contact, error) {
+		LIMIT 50`, func(rows *sql.Rows) (tools.Contact, error) {
 		var jid string
 		var name, lid sql.NullString
 		err := rows.Scan(&jid, &name, &lid)
-		c := Contact{PhoneNumber: phoneOf(jid), JID: jid}
+		c := tools.Contact{PhoneNumber: tools.PhoneOf(jid), JID: jid}
 		if name.Valid {
 			c.Name = &name.String
 		}
@@ -137,7 +131,6 @@ func searchAddressBook(query string) []Contact {
 	}, pattern, pattern, pattern, pattern)
 }
 
-// expandJIDs returns each person JID with its counterpart (phone JID <-> @lid); groups pass as they are.
 func expandJIDs(jids []string) []string {
 	result := []string{}
 	for _, jid := range jids {

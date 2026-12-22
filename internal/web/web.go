@@ -7,7 +7,9 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"html/template"
@@ -17,13 +19,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/db"
 	"github.com/LeoFalco/hub/internal/login"
 	"github.com/LeoFalco/hub/internal/oauth"
 	"github.com/LeoFalco/hub/internal/sessions"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"rsc.io/qr"
 )
 
@@ -33,55 +32,47 @@ var templateFiles embed.FS
 //go:embed static
 var staticFiles embed.FS
 
-// Provider is a login option shown on the landing page.
-type Provider struct {
-	Name  string // as in /login/{name}
-	Label string
-}
-
-// Forgetter drops what the bridge keeps in memory for a deleted tenant; *bridge.Service is one.
-type Forgetter interface {
-	Forget(tenantID uuid.UUID)
-}
-
-// Config configures the panel.
 type Config struct {
-	Pool     *pgxpool.Pool
 	BaseURL  string
 	Login    *login.Service
 	Sessions *sessions.Manager
 	OAuth    *oauth.Server
-	// Bridge, when set, forgets a deleted tenant.
-	Bridge    Forgetter
-	Providers []Provider
-	// MaxTenants is the number of paired sessions (HUB_MAX_TENANTS); MaxAccounts the number of
-	// accounts login accepts (0: no cap). The landing page shows the waitlist notice when full.
-	MaxTenants  int
-	MaxAccounts int
-	Log         *slog.Logger
+	// Providers are the login options of the landing page.
+	Providers []login.Provider
+	// Retention is how long messages are kept, for the landing page.
+	Retention time.Duration
+	Log       *slog.Logger
 }
 
-// Panel serves the panel pages.
 type Panel struct {
 	cfg   Config
 	pages map[string]*template.Template
+	csp   string
 }
 
 var pageNames = []string{"landing", "dashboard", "tokens", "connect", "account"}
 
-// New parses the templates and returns the panel.
 func New(cfg Config) (*Panel, error) {
-	if cfg.Pool == nil || cfg.Login == nil || cfg.Sessions == nil || cfg.OAuth == nil {
-		return nil, errors.New("web: pool, login, sessions and oauth are required")
-	}
-	if cfg.Log == nil {
-		cfg.Log = slog.Default()
-	}
 	cfg.BaseURL = strings.TrimSuffix(cfg.BaseURL, "/")
 	p := &Panel{cfg: cfg, pages: map[string]*template.Template{}}
+	imgSrc := "'self'"
+	for _, pr := range cfg.Providers {
+		if pr.AvatarHost != "" {
+			imgSrc += " " + pr.AvatarHost
+		}
+	}
+	p.csp = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src " + imgSrc +
+		"; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+	versions, err := assetVersions()
+	if err != nil {
+		return nil, err
+	}
 	funcs := template.FuncMap{
 		"time": func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") },
 		"join": strings.Join,
+		// asset is the URL of a static file. It changes with the file's content, so browsers that
+		// cached the old one (staticHandler lets them, for an hour) fetch the new one.
+		"asset": func(name string) string { return "/static/" + name + "?v=" + versions[name] },
 		// initials stands in for a missing profile photo: the first letters of the first and last word.
 		"initials": func(s string) string {
 			w := strings.Fields(strings.SplitN(s, "@", 2)[0])
@@ -105,7 +96,20 @@ func New(cfg Config) (*Panel, error) {
 	return p, nil
 }
 
-// Register adds the panel routes to mux.
+func assetVersions() (map[string]string, error) {
+	out := map[string]string{}
+	err := fs.WalkDir(staticFiles, "static", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := staticFiles.ReadFile(path)
+		sum := sha256.Sum256(data)
+		out[strings.TrimPrefix(path, "static/")] = hex.EncodeToString(sum[:4])
+		return err
+	})
+	return out, err
+}
+
 func (p *Panel) Register(mux *http.ServeMux) {
 	static, _ := fs.Sub(staticFiles, "static")
 	mux.Handle("GET /static/", http.StripPrefix("/static/", staticHandler(http.FileServerFS(static))))
@@ -135,7 +139,6 @@ func staticHandler(next http.Handler) http.Handler {
 
 type userHandler func(w http.ResponseWriter, r *http.Request, u login.User)
 
-// user requires a signed-in user; without one it sends the browser to the login page.
 func (p *Panel) user(h userHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		u, ok := p.cfg.Login.CurrentUser(r)
@@ -151,7 +154,6 @@ func (p *Panel) user(h userHandler) http.HandlerFunc {
 	}
 }
 
-// form is user for state-changing posts: it also checks the CSRF token.
 func (p *Panel) form(h userHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
@@ -168,40 +170,39 @@ func (p *Panel) form(h userHandler) http.HandlerFunc {
 	}
 }
 
-// page is the data every page gets.
 type page struct {
-	Title   string
+	Title string
+	// Active is the name of the page, which the navigation marks as current.
 	Active  string
 	User    *login.User
 	CSRF    string
 	BaseURL string
 	Error   string
-	Notice  string
 	Data    any
 }
 
 func (p *Panel) render(w http.ResponseWriter, name string, status int, pg page) {
+	pg.Active = name
+	p.execute(w, name, "layout.html", status, pg)
+}
+
+func (p *Panel) execute(w http.ResponseWriter, name, tmpl string, status int, pg page) {
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "same-origin")
-	h.Set("Content-Security-Policy",
-		"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' https://avatars.githubusercontent.com https://*.googleusercontent.com; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	h.Set("Content-Security-Policy", p.csp)
 	pg.BaseURL = p.cfg.BaseURL
 	w.WriteHeader(status)
-	tmpl := "layout.html"
-	if name == "status" {
-		tmpl, name = "status", "dashboard"
-	}
 	if err := p.pages[name].ExecuteTemplate(w, tmpl, pg); err != nil {
 		p.cfg.Log.Error("web: render", "page", name, "err", err)
 	}
 }
 
-func (p *Panel) userPage(u login.User, title, active string, data any) page {
-	return page{Title: title, Active: active, User: &u, CSRF: p.cfg.Login.CSRFToken(u), Data: data}
+func (p *Panel) userPage(u login.User, title string, data any) page {
+	return page{Title: title, User: &u, CSRF: p.cfg.Login.CSRFToken(u), Data: data}
 }
 
 func (p *Panel) fail(w http.ResponseWriter, what string, err error) {
@@ -212,9 +213,10 @@ func (p *Panel) fail(w http.ResponseWriter, what string, err error) {
 // --- landing
 
 type landingData struct {
-	Providers  []Provider
+	Providers  []login.Provider
 	SlotsFull  bool
 	SignupFull bool
+	Retention  string
 }
 
 func (p *Panel) landing(w http.ResponseWriter, r *http.Request) {
@@ -222,18 +224,26 @@ func (p *Panel) landing(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/dashboard", http.StatusFound)
 		return
 	}
-	d := landingData{Providers: p.cfg.Providers}
-	ctx := r.Context()
-	var used, accounts int
-	if err := p.cfg.Pool.QueryRow(ctx, `SELECT
-			(SELECT count(*) FROM tenants WHERE status IN ('pairing', 'connected', 'disconnected') OR device_jid IS NOT NULL),
-			(SELECT count(DISTINCT tenant_id) FROM identities)`).Scan(&used, &accounts); err != nil {
-		p.cfg.Log.Error("web: capacity", "err", err)
-	} else {
-		d.SlotsFull = p.cfg.MaxTenants > 0 && used >= p.cfg.MaxTenants
-		d.SignupFull = p.cfg.MaxAccounts > 0 && accounts >= p.cfg.MaxAccounts
+	d := landingData{Providers: p.cfg.Providers, Retention: days(p.cfg.Retention)}
+	var err error
+	if d.SlotsFull, err = p.cfg.Sessions.Full(r.Context()); err == nil {
+		d.SignupFull, err = p.cfg.Login.AccountsFull(r.Context())
 	}
-	p.render(w, "landing", http.StatusOK, page{Title: "Readmark", Data: d})
+	if err != nil {
+		p.cfg.Log.Error("web: capacity", "err", err)
+	}
+	p.render(w, "landing", http.StatusOK, page{Data: d})
+}
+
+func days(d time.Duration) string {
+	const day = 24 * time.Hour
+	switch {
+	case d == day:
+		return "1 day"
+	case d%day == 0:
+		return fmt.Sprintf("%d days", d/day)
+	}
+	return fmt.Sprintf("%d hours", int(d.Hours()+0.5))
 }
 
 // --- dashboard
@@ -244,7 +254,6 @@ type dashboardData struct {
 	Phone  string
 }
 
-// Status is the session status as the panel shows it.
 type Status struct {
 	State   sessions.Status
 	Label   string
@@ -258,18 +267,13 @@ type Status struct {
 }
 
 func (p *Panel) status(ctx context.Context, tenant uuid.UUID) (Status, error) {
-	var s Status
-	var phone *string
-	var state string
-	var device bool
-	err := p.cfg.Pool.QueryRow(ctx, "SELECT status, phone, paired_at, device_jid IS NOT NULL FROM tenants WHERE id = $1",
-		tenant).Scan(&state, &phone, &s.PairedAt, &device)
+	st, err := p.cfg.Sessions.State(ctx, tenant)
 	if err != nil {
-		return s, err
+		return Status{}, err
 	}
-	s.State = sessions.Status(state)
-	if phone != nil && len(*phone) > 4 {
-		s.Phone = "+" + strings.Repeat("*", len(*phone)-4) + (*phone)[len(*phone)-4:]
+	s := Status{State: st.Status, PairedAt: st.PairedAt}
+	if len(st.Phone) > 4 {
+		s.Phone = "+" + strings.Repeat("*", len(st.Phone)-4) + st.Phone[len(st.Phone)-4:]
 	}
 	switch s.State {
 	case sessions.StatusConnected:
@@ -277,18 +281,19 @@ func (p *Panel) status(ctx context.Context, tenant uuid.UUID) (Status, error) {
 	case sessions.StatusDisconnected:
 		s.Label, s.Help = "Disconnected", "The link exists but the connection dropped; Readmark keeps retrying."
 	case sessions.StatusPairing:
-		s.Label, s.Help = "Waiting for the code", "Type the pairing code on your phone. It expires after a few minutes."
 		if code := p.cfg.Sessions.QR(tenant); code != "" {
 			s.QR = qrSVG(code)
 			s.Label, s.Help = "Waiting for the scan", "Scan the QR code with your phone. It refreshes on its own."
+		} else {
+			s.Label, s.Help = "Waiting for the code", "Type the pairing code on your phone. It expires after a few minutes."
 		}
 	case sessions.StatusLoggedOut:
 		s.Label, s.Help = "Logged out", "The device was unlinked on your phone. Pair again to reconnect."
 	default:
 		s.Label, s.Help = "Not paired", "No WhatsApp number is linked yet. Pair one to start."
 	}
-	s.Paired = device || s.State == sessions.StatusPairing
-	s.CanPair = !device
+	s.Paired = st.Linked || s.State == sessions.StatusPairing
+	s.CanPair = !st.Linked
 	return s, nil
 }
 
@@ -314,18 +319,18 @@ func qrSVG(text string) template.HTML {
 }
 
 func (p *Panel) dashboard(w http.ResponseWriter, r *http.Request, u login.User) {
-	p.renderDashboard(w, r, u, http.StatusOK, "", "", "")
+	p.renderDashboard(w, r, u, "", "", "")
 }
 
-func (p *Panel) renderDashboard(w http.ResponseWriter, r *http.Request, u login.User, status int, code, phone, errMsg string) {
+func (p *Panel) renderDashboard(w http.ResponseWriter, r *http.Request, u login.User, code, phone, errMsg string) {
 	st, err := p.status(r.Context(), u.TenantID)
 	if err != nil {
 		p.fail(w, "status", err)
 		return
 	}
-	pg := p.userPage(u, "Dashboard", "dashboard", dashboardData{Status: st, Code: code, Phone: phone})
+	pg := p.userPage(u, "Dashboard", dashboardData{Status: st, Code: code, Phone: phone})
 	pg.Error = errMsg
-	p.render(w, "dashboard", status, pg)
+	p.render(w, "dashboard", http.StatusOK, pg)
 }
 
 func (p *Panel) statusFragment(w http.ResponseWriter, r *http.Request, u login.User) {
@@ -334,7 +339,7 @@ func (p *Panel) statusFragment(w http.ResponseWriter, r *http.Request, u login.U
 		p.fail(w, "status", err)
 		return
 	}
-	p.render(w, "status", http.StatusOK, p.userPage(u, "", "", dashboardData{Status: st}))
+	p.execute(w, "dashboard", "status", http.StatusOK, page{Data: dashboardData{Status: st}})
 }
 
 func (p *Panel) pair(w http.ResponseWriter, r *http.Request, u login.User) {
@@ -344,7 +349,7 @@ func (p *Panel) pair(w http.ResponseWriter, r *http.Request, u login.User) {
 		p.pairFailed(w, r, u, phone, err)
 		return
 	}
-	p.renderDashboard(w, r, u, http.StatusOK, code, "", "")
+	p.renderDashboard(w, r, u, code, "", "")
 }
 
 func (p *Panel) pairQR(w http.ResponseWriter, r *http.Request, u login.User) {
@@ -370,7 +375,7 @@ func (p *Panel) pairFailed(w http.ResponseWriter, r *http.Request, u login.User,
 		p.cfg.Log.Error("web: pair", "tenant", u.TenantID, "err", err)
 		msg = "Could not start the pairing with WhatsApp. Please try again in a minute."
 	}
-	p.renderDashboard(w, r, u, http.StatusOK, "", phone, msg)
+	p.renderDashboard(w, r, u, "", phone, msg)
 }
 
 func (p *Panel) unpair(w http.ResponseWriter, r *http.Request, u login.User) {
@@ -390,10 +395,11 @@ func (p *Panel) apps(w http.ResponseWriter, r *http.Request, _ login.User) {
 
 func (p *Panel) revokeApp(w http.ResponseWriter, r *http.Request, u login.User) {
 	id, err := uuid.Parse(r.PathValue("id"))
-	if err == nil {
-		err = p.cfg.OAuth.RevokeGrant(r.Context(), u.TenantID, id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
 	}
-	if err != nil && !errors.Is(err, oauth.ErrNotFound) {
+	if err := p.cfg.OAuth.RevokeGrant(r.Context(), u.TenantID, id); err != nil && !errors.Is(err, oauth.ErrNotFound) {
 		p.fail(w, "revoke grant", err)
 		return
 	}
@@ -403,9 +409,10 @@ func (p *Panel) revokeApp(w http.ResponseWriter, r *http.Request, u login.User) 
 // --- API tokens
 
 type tokensData struct {
-	Tokens   []oauth.APIToken
-	NewToken string
-	NewName  string
+	Tokens     []oauth.APIToken
+	NewToken   string
+	NewName    string
+	MaxNameLen int
 }
 
 func (p *Panel) tokens(w http.ResponseWriter, r *http.Request, u login.User) {
@@ -418,8 +425,8 @@ func (p *Panel) renderTokens(w http.ResponseWriter, r *http.Request, u login.Use
 		p.fail(w, "list api tokens", err)
 		return
 	}
-	d.Tokens = list
-	pg := p.userPage(u, "API keys", "tokens", d)
+	d.Tokens, d.MaxNameLen = list, oauth.MaxTokenNameLen
+	pg := p.userPage(u, "API keys", d)
 	pg.Error = errMsg
 	p.render(w, "tokens", http.StatusOK, pg)
 }
@@ -430,8 +437,12 @@ func (p *Panel) createToken(w http.ResponseWriter, r *http.Request, u login.User
 		scopes = append(scopes, oauth.ScopeSend)
 	}
 	t, plain, err := p.cfg.OAuth.CreateAPIToken(r.Context(), u.TenantID, u.ID, r.PostFormValue("name"), scopes)
+	if errors.Is(err, oauth.ErrTokenName) {
+		p.renderTokens(w, r, u, tokensData{}, fmt.Sprintf("Give the key a name of 1 to %d characters.", oauth.MaxTokenNameLen))
+		return
+	}
 	if err != nil {
-		p.renderTokens(w, r, u, tokensData{}, "Give the key a name of 1 to 100 characters.")
+		p.fail(w, "create api token", err)
 		return
 	}
 	p.renderTokens(w, r, u, tokensData{NewToken: plain, NewName: t.Name}, "")
@@ -439,10 +450,11 @@ func (p *Panel) createToken(w http.ResponseWriter, r *http.Request, u login.User
 
 func (p *Panel) revokeToken(w http.ResponseWriter, r *http.Request, u login.User) {
 	id, err := uuid.Parse(r.PathValue("id"))
-	if err == nil {
-		err = p.cfg.OAuth.RevokeAPIToken(r.Context(), u.TenantID, id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
 	}
-	if err != nil && !errors.Is(err, oauth.ErrNotFound) {
+	if err := p.cfg.OAuth.RevokeAPIToken(r.Context(), u.TenantID, id); err != nil && !errors.Is(err, oauth.ErrNotFound) {
 		p.fail(w, "revoke api token", err)
 		return
 	}
@@ -464,32 +476,32 @@ func (p *Panel) connect(w http.ResponseWriter, r *http.Request, u login.User) {
 		p.fail(w, "list grants", err)
 		return
 	}
-	st, err := p.status(r.Context(), u.TenantID)
+	st, err := p.cfg.Sessions.State(r.Context(), u.TenantID)
 	if err != nil {
-		p.fail(w, "status", err)
+		p.fail(w, "session state", err)
 		return
 	}
-	p.render(w, "connect", http.StatusOK, p.userPage(u, "Agents", "connect",
-		connectData{URL: p.cfg.BaseURL + "/mcp", Grants: grants, Unpaired: st.CanPair}))
+	p.render(w, "connect", http.StatusOK, p.userPage(u, "Agents",
+		connectData{URL: p.cfg.BaseURL + "/mcp", Grants: grants, Unpaired: !st.Linked}))
 }
 
 // --- account
 
-// DeleteWord is what the user types to confirm deleting the account.
-const DeleteWord = "delete"
+// deleteWord is what the user types to confirm deleting the account.
+const deleteWord = "delete"
 
 func (p *Panel) account(w http.ResponseWriter, r *http.Request, u login.User) {
-	p.render(w, "account", http.StatusOK, p.userPage(u, "Account", "account", DeleteWord))
+	p.render(w, "account", http.StatusOK, p.userPage(u, "Account", deleteWord))
 }
 
 func (p *Panel) deleteAccount(w http.ResponseWriter, r *http.Request, u login.User) {
-	if strings.TrimSpace(r.PostFormValue("confirm")) != DeleteWord {
-		pg := p.userPage(u, "Account", "account", DeleteWord)
-		pg.Error = "Type " + DeleteWord + " to confirm."
+	if strings.TrimSpace(r.PostFormValue("confirm")) != deleteWord {
+		pg := p.userPage(u, "Account", deleteWord)
+		pg.Error = "Type " + deleteWord + " to confirm."
 		p.render(w, "account", http.StatusBadRequest, pg)
 		return
 	}
-	if err := p.DeleteTenant(r.Context(), u.TenantID); err != nil {
+	if err := p.deleteTenant(r.Context(), u.TenantID); err != nil {
 		p.fail(w, "delete account", err)
 		return
 	}
@@ -497,18 +509,9 @@ func (p *Panel) deleteAccount(w http.ResponseWriter, r *http.Request, u login.Us
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-// DeleteTenant unlinks the tenant's device and deletes the tenant with everything it owns: users,
-// identities, web sessions, chats, messages, contacts, polls, OAuth grants and API tokens (all
-// ON DELETE CASCADE).
-func (p *Panel) DeleteTenant(ctx context.Context, tenant uuid.UUID) error {
+func (p *Panel) deleteTenant(ctx context.Context, tenant uuid.UUID) error {
 	if err := p.cfg.Sessions.Logout(ctx, tenant); err != nil && !errors.Is(err, sessions.ErrTenantNotFound) {
 		return err
 	}
-	if p.cfg.Bridge != nil {
-		p.cfg.Bridge.Forget(tenant)
-	}
-	return db.WithTenant(ctx, p.cfg.Pool, tenant, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, "DELETE FROM tenants WHERE id = $1", tenant)
-		return err
-	})
+	return p.cfg.Login.DeleteAccount(ctx, tenant)
 }

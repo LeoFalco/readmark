@@ -212,7 +212,7 @@ func TestHandleMessageAppliesEditsAndRevokes(t *testing.T) {
 	ms.StoreChat(pn.String(), "Ana", ts)
 	ms.StoreChat(group.String(), "Team", ts)
 	putMessage(ms.db, storedMessage{ID: "a", ChatJID: pn.String(), Sender: "5511777", Content: "typo", Timestamp: ts, IsFromMe: false})
-	putMessage(ms.db, storedMessage{ID: "b", ChatJID: group.String(), Sender: "777", Content: "oops", Timestamp: ts, IsFromMe: false, mediaInfo: mediaInfo{"image", "b.jpg", "https://mmg.whatsapp.net/b", []byte("k"), nil, nil, 3}})
+	putMessage(ms.db, storedMessage{ID: "b", ChatJID: group.String(), Sender: "777", Content: "oops", Timestamp: ts, IsFromMe: false, mediaInfo: mediaInfo{Type: "image", Filename: "b.jpg", URL: "https://mmg.whatsapp.net/b", MediaKey: []byte("k"), FileLength: 3}})
 	putMessage(ms.db, storedMessage{ID: "c", ChatJID: group.String(), Sender: "5511888", Content: "keep", Timestamp: ts, IsFromMe: false})
 	putMessage(ms.db, storedMessage{ID: "d", ChatJID: pn.String(), Sender: ownNumber, Content: "mine", Timestamp: ts, IsFromMe: true})
 	row := func(id string) string {

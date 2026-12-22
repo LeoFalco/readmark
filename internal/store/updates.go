@@ -9,7 +9,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// MarkChatRead moves the chat's last_read forward to readAt, never back.
 func (s *Store) MarkChatRead(ctx context.Context, tenantID uuid.UUID, chatJID string, readAt time.Time) error {
 	return s.tenant(ctx, tenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx,
@@ -18,7 +17,6 @@ func (s *Store) MarkChatRead(ctx context.Context, tenantID uuid.UUID, chatJID st
 	})
 }
 
-// RenameChat sets the name of an existing chat.
 func (s *Store) RenameChat(ctx context.Context, tenantID uuid.UUID, jid, name string) error {
 	return s.tenant(ctx, tenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, "UPDATE chats SET name = $2 WHERE jid = $1", jid, name)
@@ -63,7 +61,6 @@ func (s *Store) updateAuthored(ctx context.Context, tenantID uuid.UUID, chats []
 	return changed, err
 }
 
-// SetMediaURL replaces the download URL of a media message, after the phone uploaded it again.
 func (s *Store) SetMediaURL(ctx context.Context, tenantID uuid.UUID, chatJID, id, url string) error {
 	return s.tenant(ctx, tenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, "UPDATE messages SET url = $3 WHERE chat_jid = $1 AND id = $2", chatJID, id, url)
@@ -71,7 +68,6 @@ func (s *Store) SetMediaURL(ctx context.Context, tenantID uuid.UUID, chatJID, id
 	})
 }
 
-// Poll is a poll sent through the hub.
 type Poll struct {
 	ID        string
 	ChatJID   string
@@ -90,7 +86,6 @@ type PollVote struct {
 	VotedAt  time.Time
 }
 
-// StorePoll stores or replaces a sent poll.
 func (s *Store) StorePoll(ctx context.Context, tenantID uuid.UUID, p Poll) error {
 	return s.tenant(ctx, tenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO polls (tenant_id, id, chat_jid, question, options, created_at)
@@ -102,7 +97,6 @@ func (s *Store) StorePoll(ctx context.Context, tenantID uuid.UUID, p Poll) error
 	})
 }
 
-// GetPoll loads a poll by ID or, with an empty ID, the latest poll of chatJID.
 func (s *Store) GetPoll(ctx context.Context, tenantID uuid.UUID, id, chatJID string) (Poll, error) {
 	var p Poll
 	err := s.tenant(ctx, tenantID, func(tx pgx.Tx) error {
@@ -116,8 +110,6 @@ func (s *Store) GetPoll(ctx context.Context, tenantID uuid.UUID, id, chatJID str
 	return p, err
 }
 
-// StorePollVote keeps the newest vote of each voter. A vote for a poll the hub did not send is
-// dropped, and so reports false.
 func (s *Store) StorePollVote(ctx context.Context, tenantID uuid.UUID, v PollVote) (bool, error) {
 	var stored bool
 	err := s.tenant(ctx, tenantID, func(tx pgx.Tx) error {
@@ -133,7 +125,6 @@ func (s *Store) StorePollVote(ctx context.Context, tenantID uuid.UUID, v PollVot
 	return stored, err
 }
 
-// PollVotes lists the votes of a poll, the earliest first.
 func (s *Store) PollVotes(ctx context.Context, tenantID uuid.UUID, pollID string) ([]PollVote, error) {
 	votes := []PollVote{}
 	err := s.tenant(ctx, tenantID, func(tx pgx.Tx) error {

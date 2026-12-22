@@ -5,15 +5,16 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
 
-// Registration limits.
 const (
 	maxRegisterBody   = 16 << 10
 	maxRedirectURIs   = 10
@@ -49,10 +50,12 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if s.allowRegister != nil && !s.allowRegister(r) {
-		w.Header().Set("Retry-After", "60")
-		writeError(w, http.StatusTooManyRequests, "too_many_requests", "registration rate limit reached")
-		return
+	if s.allowRegister != nil {
+		if ok, wait := s.allowRegister(r); !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
+			writeError(w, http.StatusTooManyRequests, "too_many_requests", "registration rate limit reached")
+			return
+		}
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxRegisterBody+1))
 	if err != nil || len(body) > maxRegisterBody {
@@ -122,8 +125,6 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 
 func isControl(r rune) bool { return r < 0x20 || r == 0x7f }
 
-// validateRedirectURI accepts https URLs and http URLs on a loopback host, without fragment or
-// user info.
 func validateRedirectURI(raw string) error {
 	if raw == "" || len(raw) > maxRedirectURILen || strings.ContainsFunc(raw, isControl) {
 		return errors.New("redirect_uri is empty, too long or invalid")

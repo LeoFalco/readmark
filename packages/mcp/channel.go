@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/LeoFalco/hub/packages/tools"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -50,7 +51,7 @@ type channelEvent struct {
 	Meta    map[string]string `json:"meta"`
 }
 
-func channelNotification(m Message) channelEvent {
+func channelNotification(m tools.Message) channelEvent {
 	content := m.Content
 	if content == "" {
 		mediaType := "None"
@@ -92,7 +93,7 @@ func (w *channelWatcher) watch(chatJIDs []string) {
 	cursor := startCursor()
 	go func() {
 		defer close(done)
-		follow(ctx, chatJIDs, cursor, w.interval, func(m Message) error {
+		follow(ctx, chatJIDs, cursor, w.interval, func(m tools.Message) error {
 			if err := w.send(ctx, "notifications/claude/channel", channelNotification(m)); err != nil {
 				fmt.Fprintf(os.Stderr, "Channel watcher could not deliver %s: %v\n", m.ID, err)
 			}

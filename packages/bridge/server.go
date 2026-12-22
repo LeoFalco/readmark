@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/LeoFalco/hub/packages/bridgeapi"
-
+	"github.com/LeoFalco/hub/packages/whatsapp"
 	"go.mau.fi/whatsmeow"
 )
 
@@ -29,7 +29,6 @@ func writeResult(w http.ResponseWriter, message string, err error) {
 	json.NewEncoder(w).Encode(bridgeapi.Result{Success: err == nil, Message: message})
 }
 
-// connectionProblem explains why a call to WhatsApp fails now, or returns nil when the bridge is connected.
 func connectionProblem(client *bridgeClient) error {
 	switch {
 	case client.Store.ID == nil:
@@ -40,7 +39,6 @@ func connectionProblem(client *bridgeClient) error {
 	return nil
 }
 
-// lostConnection tells an error whatsmeow gives because the connection or the session is gone.
 func lostConnection(err error) bool {
 	var disconnected *whatsmeow.DisconnectedError
 	return errors.Is(err, whatsmeow.ErrNotConnected) || errors.Is(err, whatsmeow.ErrNotLoggedIn) || errors.As(err, &disconnected)
@@ -121,9 +119,9 @@ func newRESTHandler(client *bridgeClient, token string) http.Handler {
 		func(r bridgeapi.MessageRef) bool { return r.ChatJID != "" && r.MessageID != "" }, deleteMessage)
 	route(mux, client, bridgeapi.MarkRead, "POST with chat_jid is required",
 		func(r bridgeapi.ChatRequest) bool { return r.ChatJID != "" }, markRead)
-	route(mux, client, bridgeapi.Typing, "POST with chat_jid and state ("+strings.Join(bridgeapi.TypingStates, ", ")+") is required",
+	route(mux, client, bridgeapi.Typing, "POST with chat_jid and state ("+strings.Join(whatsapp.TypingStates, ", ")+") is required",
 		func(r bridgeapi.TypingRequest) bool {
-			return r.ChatJID != "" && slices.Contains(bridgeapi.TypingStates, r.State)
+			return r.ChatJID != "" && slices.Contains(whatsapp.TypingStates, r.State)
 		}, setTyping)
 	route(mux, client, bridgeapi.LastSeen, "POST with recipient is required",
 		func(r bridgeapi.LastSeenRequest) bool { return r.Recipient != "" }, lastSeen)
@@ -134,9 +132,9 @@ func newRESTHandler(client *bridgeClient, token string) http.Handler {
 	route(mux, client, bridgeapi.GroupInfo, "POST with group_jid is required",
 		func(r bridgeapi.GroupRequest) bool { return r.GroupJID != "" }, groupInfo)
 	route(mux, client, bridgeapi.Poll,
-		fmt.Sprintf("POST with chat_jid, question and %d to %d options is required", bridgeapi.MinPollOptions, bridgeapi.MaxPollOptions),
+		fmt.Sprintf("POST with chat_jid, question and %d to %d options is required", whatsapp.MinPollOptions, whatsapp.MaxPollOptions),
 		func(r bridgeapi.PollRequest) bool {
-			return r.ChatJID != "" && r.Question != "" && len(r.Options) >= bridgeapi.MinPollOptions && len(r.Options) <= bridgeapi.MaxPollOptions
+			return r.ChatJID != "" && r.Question != "" && len(r.Options) >= whatsapp.MinPollOptions && len(r.Options) <= whatsapp.MaxPollOptions
 		}, sendPoll)
 	route(mux, client, bridgeapi.PollVotes, "POST with chat_jid or poll_id is required",
 		func(r bridgeapi.PollVotesRequest) bool { return r.ChatJID != "" || r.PollID != "" }, pollVotes)

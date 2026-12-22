@@ -98,8 +98,12 @@ func TestUnreadSinceCountsOnlyAfterReadAndOwnReply(t *testing.T) {
 
 func TestApplyRevokeWithoutAuthorMatchesNothing(t *testing.T) {
 	store := newTestStore(t)
-	store.StoreChat("5511999@s.whatsapp.net", "Ana", time.Now())
-	putMessage(store.db, storedMessage{ID: "m", ChatJID: "5511999@s.whatsapp.net", Sender: "", Content: "hi", Timestamp: time.Now(), IsFromMe: false})
+	if err := store.StoreChat("5511999@s.whatsapp.net", "Ana", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := putMessage(store.db, storedMessage{ID: "m", ChatJID: "5511999@s.whatsapp.net", Sender: "", Content: "hi", Timestamp: time.Now(), IsFromMe: false}); err != nil {
+		t.Fatal(err)
+	}
 	if applied, err := store.ApplyRevoke([]string{"5511999@s.whatsapp.net"}, "m", false, nil, time.Now()); applied || err != nil {
 		t.Errorf("revoke without author = %t %v", applied, err)
 	}

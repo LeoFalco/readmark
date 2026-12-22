@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/LeoFalco/hub/packages/tools"
 )
 
 const messageSelect = `
@@ -26,7 +28,7 @@ const chatSelect = `
 
 // messageRow is a message with the columns that are not shown but drive further queries.
 type messageRow struct {
-	Message
+	tools.Message
 	rowid int64
 	// The stored timestamp, compared as text against the other rows of the chat.
 	raw time.Time
@@ -40,7 +42,7 @@ func scanMessage(rows *sql.Rows) (messageRow, error) {
 	if err != nil {
 		return r, err
 	}
-	r.Timestamp = isoTime{r.raw}
+	r.Timestamp = tools.IsoTime{Time: r.raw}
 	r.Sender, r.Content = sender.String, content.String
 	if mediaType.Valid {
 		r.MediaType = &mediaType.String
@@ -57,17 +59,17 @@ func queryMessages(query string, args ...any) ([]messageRow, error) {
 	return messagesQuery(query, scanMessage, args...)
 }
 
-func plain(rows []messageRow) []Message {
-	result := make([]Message, len(rows))
+func plain(rows []messageRow) []tools.Message {
+	result := make([]tools.Message, len(rows))
 	for i, r := range rows {
 		result[i] = r.Message
 	}
 	return result
 }
 
-func chatScanner(includeLastMessage bool) func(*sql.Rows) (Chat, error) {
-	return func(rows *sql.Rows) (Chat, error) {
-		var c Chat
+func chatScanner(includeLastMessage bool) func(*sql.Rows) (tools.Chat, error) {
+	return func(rows *sql.Rows) (tools.Chat, error) {
+		var c tools.Chat
 		var name, lastMessage, lastSender sql.NullString
 		var lastTime sql.NullTime
 		var lastIsFromMe sql.NullBool
@@ -76,7 +78,7 @@ func chatScanner(includeLastMessage bool) func(*sql.Rows) (Chat, error) {
 		}
 		c.Name = chatName(c.JID, name.String)
 		if lastTime.Valid {
-			c.LastMessageTime = &isoTime{lastTime.Time}
+			c.LastMessageTime = &tools.IsoTime{Time: lastTime.Time}
 		}
 		if includeLastMessage {
 			if lastMessage.Valid {
@@ -93,36 +95,15 @@ func chatScanner(includeLastMessage bool) func(*sql.Rows) (Chat, error) {
 	}
 }
 
-// isoLayouts are the ISO-8601 forms accepted for the date filters; without an offset the time is local.
-var isoLayouts = []string{
-	"2006-01-02T15:04:05.999999999Z07:00", "2006-01-02T15:04:05.999999999",
-	"2006-01-02 15:04:05.999999999Z07:00", "2006-01-02 15:04:05.999999999",
-	"2006-01-02T15:04Z07:00", "2006-01-02T15:04", "2006-01-02 15:04", "2006-01-02",
-}
-
 func storedTimeParam(name, value string) (string, error) {
-	for _, layout := range isoLayouts {
-		if t, err := time.ParseInLocation(layout, value, time.Local); err == nil {
-			return storedTime(t), nil
-		}
+	t, err := tools.ParseTime(name, value)
+	if err != nil {
+		return "", err
 	}
-	return "", fmt.Errorf("invalid date format for '%s': %s (use ISO-8601)", name, value)
+	return storedTime(t), nil
 }
 
-type ListMessagesArgs struct {
-	After             string `json:"after,omitempty"`
-	Before            string `json:"before,omitempty"`
-	SenderPhoneNumber string `json:"sender_phone_number,omitempty"`
-	ChatJID           string `json:"chat_jid,omitempty"`
-	Query             string `json:"query,omitempty"`
-	Limit             int    `json:"limit,omitempty"`
-	Page              int    `json:"page,omitempty"`
-	IncludeContext    bool   `json:"include_context,omitempty"`
-	ContextBefore     int    `json:"context_before,omitempty"`
-	ContextAfter      int    `json:"context_after,omitempty"`
-}
-
-func listMessages(a ListMessagesArgs) (string, error) {
+func listMessages(a tools.ListMessagesArgs) (string, error) {
 	var where []string
 	var params []any
 	if a.After != "" {
@@ -160,60 +141,45 @@ func listMessages(a ListMessagesArgs) (string, error) {
 	result := plain(rows)
 
 	if a.IncludeContext {
-		result = []Message{}
+		result = []tools.Message{}
 		for _, r := range rows {
-			ctx, err := getMessageContext(GetMessageContextArgs{MessageID: r.ID, Before: a.ContextBefore, After: a.ContextAfter, ChatJID: r.ChatJID})
+			ctx, err := getMessageContext(tools.GetMessageContextArgs{MessageID: r.ID, Before: a.ContextBefore, After: a.ContextAfter, ChatJID: r.ChatJID})
 			if err != nil {
 				return "", err
 			}
 			result = append(append(append(result, ctx.Before...), ctx.Message), ctx.After...)
 		}
 	}
-	return formatMessagesList(result), nil
+	return tools.FormatMessages(result), nil
 }
 
-type GetMessageContextArgs struct {
-	MessageID string `json:"message_id"`
-	Before    int    `json:"before,omitempty"`
-	After     int    `json:"after,omitempty"`
-	ChatJID   string `json:"chat_jid,omitempty"`
-}
-
-func getMessageContext(a GetMessageContextArgs) (MessageContext, error) {
+func getMessageContext(a tools.GetMessageContextArgs) (tools.MessageContext, error) {
 	query, params := messageSelect+" WHERE m.id = ?", []any{a.MessageID}
 	if a.ChatJID != "" {
 		query, params = query+" AND m.chat_jid = ?", append(params, a.ChatJID)
 	}
 	rows, err := queryMessages(query, params...)
 	if err != nil {
-		return MessageContext{}, err
+		return tools.MessageContext{}, err
 	}
 	if len(rows) == 0 {
-		return MessageContext{}, fmt.Errorf("message with ID %s not found", a.MessageID)
+		return tools.MessageContext{}, fmt.Errorf("message with ID %s not found", a.MessageID)
 	}
 	target := rows[0]
 	earlier, err := queryMessages(messageSelect+" WHERE m.chat_jid = ? AND m.timestamp < ? ORDER BY m.timestamp DESC LIMIT ?",
 		target.ChatJID, target.raw, a.Before)
 	if err != nil {
-		return MessageContext{}, err
+		return tools.MessageContext{}, err
 	}
 	later, err := queryMessages(messageSelect+" WHERE m.chat_jid = ? AND m.timestamp > ? ORDER BY m.timestamp ASC LIMIT ?",
 		target.ChatJID, target.raw, a.After)
 	if err != nil {
-		return MessageContext{}, err
+		return tools.MessageContext{}, err
 	}
-	return MessageContext{Message: target.Message, Before: plain(earlier), After: plain(later)}, nil
+	return tools.MessageContext{Message: target.Message, Before: plain(earlier), After: plain(later)}, nil
 }
 
-type ListChatsArgs struct {
-	Query              string `json:"query,omitempty"`
-	Limit              int    `json:"limit,omitempty"`
-	Page               int    `json:"page,omitempty"`
-	IncludeLastMessage bool   `json:"include_last_message,omitempty"`
-	SortBy             string `json:"sort_by,omitempty"`
-}
-
-func listChats(a ListChatsArgs) ([]Chat, error) {
+func listChats(a tools.ListChatsArgs) ([]tools.Chat, error) {
 	query := chatSelect
 	var params []any
 	if a.Query != "" {
@@ -228,13 +194,7 @@ func listChats(a ListChatsArgs) ([]Chat, error) {
 	return messagesQuery(query+" LIMIT ? OFFSET ?", chatScanner(a.IncludeLastMessage), append(params, a.Limit, a.Page*a.Limit)...)
 }
 
-type GetContactChatsArgs struct {
-	JID   string `json:"jid"`
-	Limit int    `json:"limit,omitempty"`
-	Page  int    `json:"page,omitempty"`
-}
-
-func getContactChats(a GetContactChatsArgs) ([]Chat, error) {
+func getContactChats(a tools.GetContactChatsArgs) ([]tools.Chat, error) {
 	return messagesQuery(chatSelect+`
 		WHERE c.jid IN (SELECT chat_jid FROM messages WHERE sender = ? OR chat_jid = ?)
 		ORDER BY c.last_message_time DESC
@@ -246,34 +206,34 @@ func getLastInteraction(jid string) (*string, error) {
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
-	text := formatMessage(rows[0].Message)
+	text := tools.FormatMessage(rows[0].Message)
 	return &text, nil
 }
 
-func firstChat(chats []Chat, err error) (*Chat, error) {
+func firstChat(chats []tools.Chat, err error) (*tools.Chat, error) {
 	if err != nil || len(chats) == 0 {
 		return nil, err
 	}
 	return &chats[0], nil
 }
 
-func getChat(chatJID string, includeLastMessage bool) (*Chat, error) {
+func getChat(chatJID string, includeLastMessage bool) (*tools.Chat, error) {
 	return firstChat(messagesQuery(chatSelect+" WHERE c.jid = ?", chatScanner(includeLastMessage), chatJID))
 }
 
-func getDirectChatByContact(phone string) (*Chat, error) {
+func getDirectChatByContact(phone string) (*tools.Chat, error) {
 	return firstChat(messagesQuery(chatSelect+" WHERE c.jid LIKE ? AND c.jid NOT LIKE '%@g.us' LIMIT 1",
 		chatScanner(true), "%"+phone+"%"))
 }
 
-func listUnreadChats(limit int) ([]UnreadChat, error) {
+func listUnreadChats(limit int) ([]tools.UnreadChat, error) {
 	return messagesQuery(`
 		SELECT u.chat_jid, c.name, COUNT(*), MAX(u.timestamp) AS last
 		FROM unread_messages u LEFT JOIN chats c ON c.jid = u.chat_jid
 		GROUP BY u.chat_jid
 		ORDER BY last DESC
-		LIMIT ?`, func(rows *sql.Rows) (UnreadChat, error) {
-		var u UnreadChat
+		LIMIT ?`, func(rows *sql.Rows) (tools.UnreadChat, error) {
+		var u tools.UnreadChat
 		var name sql.NullString
 		err := rows.Scan(&u.JID, &name, &u.UnreadCount, &u.LastMessageTime)
 		u.Name = chatName(u.JID, name.String)
@@ -298,7 +258,7 @@ func startCursor() string {
 
 // fetchNewMessages returns the incoming messages after the cursor, optionally limited to chats
 // (a person's phone/@lid pair counts as one; none means all chats).
-func fetchNewMessages(chatJIDs []string, cursor string) ([]Message, string, error) {
+func fetchNewMessages(chatJIDs []string, cursor string) ([]tools.Message, string, error) {
 	rowidText, since, ok := strings.Cut(cursor, "|")
 	lastRowid, err := strconv.ParseInt(strings.TrimSpace(rowidText), 10, 64)
 	if !ok || err != nil {
@@ -325,7 +285,7 @@ func fetchNewMessages(chatJIDs []string, cursor string) ([]Message, string, erro
 
 // follow hands each new incoming message to deliver until the context ends or deliver fails. A failed
 // poll is reported on stderr, which never carries messages, and retried on the next one.
-func follow(ctx context.Context, chatJIDs []string, cursor string, interval time.Duration, deliver func(Message) error) error {
+func follow(ctx context.Context, chatJIDs []string, cursor string, interval time.Duration, deliver func(tools.Message) error) error {
 	for {
 		found, next, err := fetchNewMessages(chatJIDs, cursor)
 		if err != nil {
@@ -347,14 +307,7 @@ func follow(ctx context.Context, chatJIDs []string, cursor string, interval time
 
 var pollInterval = time.Second
 
-type WaitForMessagesArgs struct {
-	ChatJIDs       []string `json:"chat_jids,omitempty"`
-	TimeoutSeconds float64  `json:"timeout_seconds,omitempty"`
-	Cursor         string   `json:"cursor,omitempty"`
-}
-
-// waitForMessages polls until incoming messages arrive or the timeout passes; the returned cursor resumes from there.
-func waitForMessages(ctx context.Context, a WaitForMessagesArgs) (WaitResult, error) {
+func waitForMessages(ctx context.Context, a tools.WaitForMessagesArgs) (tools.WaitResult, error) {
 	cursor := a.Cursor
 	if cursor == "" {
 		cursor = startCursor()
@@ -363,15 +316,15 @@ func waitForMessages(ctx context.Context, a WaitForMessagesArgs) (WaitResult, er
 	for {
 		found, next, err := fetchNewMessages(a.ChatJIDs, cursor)
 		if err != nil {
-			return WaitResult{}, err
+			return tools.WaitResult{}, err
 		}
 		cursor = next
 		if len(found) > 0 || !time.Now().Before(deadline) {
-			return WaitResult{Messages: found, Cursor: cursor, TimedOut: len(found) == 0}, nil
+			return tools.WaitResult{Messages: found, Cursor: cursor, TimedOut: len(found) == 0}, nil
 		}
 		select {
 		case <-ctx.Done():
-			return WaitResult{}, ctx.Err()
+			return tools.WaitResult{}, ctx.Err()
 		case <-time.After(pollInterval):
 		}
 	}

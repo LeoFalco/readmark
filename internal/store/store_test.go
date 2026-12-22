@@ -101,14 +101,14 @@ func TestListAndFilterMessages(t *testing.T) {
 		})
 	}
 
-	chats, err := s.ListChats(ctx, tenant, store.ChatFilter{})
+	chats, err := s.ListChatSummaries(ctx, tenant, store.ChatFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(chats) != 2 || chats[0].JID != bob || chats[1].Name != "Alice" {
 		t.Fatalf("chats = %+v", chats)
 	}
-	chats, err = s.ListChats(ctx, tenant, store.ChatFilter{Query: "ali"})
+	chats, err = s.ListChatSummaries(ctx, tenant, store.ChatFilter{Query: "ali"})
 	if err != nil {
 		t.Fatal(err)
 	}

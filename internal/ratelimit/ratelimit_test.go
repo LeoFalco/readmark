@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -79,10 +80,10 @@ func TestTwoHundredFirstSendInADayIsRefused(t *testing.T) {
 	if !errors.As(err, &le) {
 		t.Fatalf("201st send: %v", err)
 	}
-	if got := err.Error(); got == "" || le.Limit != 200 || le.What != "sends" {
-		t.Fatalf("error %+v", le)
+	// The message names the limit, so the user knows which one was reached.
+	if le.RetryAfter <= 0 || !strings.Contains(err.Error(), "200 sends per day") {
+		t.Fatalf("error %+v: %v", le, err)
 	}
-	t.Log(err)
 }
 
 func TestDisabledLimiterAllowsAll(t *testing.T) {

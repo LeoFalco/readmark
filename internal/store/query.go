@@ -12,10 +12,8 @@ import (
 )
 
 const (
-	// DefaultLimit is the page size when a filter does not set one.
 	DefaultLimit = 20
-	// MaxLimit caps the page size.
-	MaxLimit = 500
+	MaxLimit     = 500
 )
 
 // ChatFilter selects chats. Query matches the name or the JID, case-insensitively.
@@ -62,29 +60,16 @@ func page(limit, offset int) (int, int) {
 	return limit, offset
 }
 
-// likePattern escapes the LIKE wildcards in q and wraps it in %.
 func likePattern(q string) string {
 	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 	return "%" + r.Replace(q) + "%"
 }
 
-// ListChats returns the tenant's chats that match f, the most recently active first.
-func (s *Store) ListChats(ctx context.Context, tenantID uuid.UUID, f ChatFilter) ([]Chat, error) {
-	summaries, err := s.ListChatSummaries(ctx, tenantID, f)
-	chats := make([]Chat, len(summaries))
-	for i, c := range summaries {
-		chats[i] = c.Chat
-	}
-	return chats, err
-}
-
-// ChatSummary is a chat with its newest message, if any.
 type ChatSummary struct {
 	Chat
 	Last *Message
 }
 
-// ListChatSummaries is ListChats with each chat's newest message.
 func (s *Store) ListChatSummaries(ctx context.Context, tenantID uuid.UUID, f ChatFilter) ([]ChatSummary, error) {
 	limit, offset := page(f.Limit, f.Offset)
 	var where []string
@@ -105,9 +90,7 @@ func (s *Store) ListChatSummaries(ctx context.Context, tenantID uuid.UUID, f Cha
 	if f.Participant != "" {
 		add("(c.jid = $%[1]d OR c.jid IN (SELECT chat_jid FROM messages WHERE sender = $%[1]d))", f.Participant)
 	}
-	query := `SELECT c.jid, COALESCE(c.name, ''), c.last_message_time, c.last_read, l.* FROM chats c
-		LEFT JOIN LATERAL (SELECT ` + messageColumns + ` FROM messages m
-			WHERE m.tenant_id = c.tenant_id AND m.chat_jid = c.jid ORDER BY m.timestamp DESC, m.id LIMIT 1) l ON true`
+	query := chatSummarySelect
 	if len(where) > 0 {
 		query += " WHERE " + strings.Join(where, " AND ")
 	}
@@ -130,6 +113,10 @@ func (s *Store) ListChatSummaries(ctx context.Context, tenantID uuid.UUID, f Cha
 	return chats, err
 }
 
+const chatSummarySelect = `SELECT c.jid, COALESCE(c.name, ''), c.last_message_time, l.* FROM chats c
+	LEFT JOIN LATERAL (SELECT ` + messageColumns + ` FROM messages m
+		WHERE m.tenant_id = c.tenant_id AND m.chat_jid = c.jid ORDER BY m.timestamp DESC, m.id LIMIT 1) l ON true`
+
 func scanChatSummary(row pgx.CollectableRow) (ChatSummary, error) {
 	var c ChatSummary
 	var last *time.Time
@@ -138,7 +125,7 @@ func scanChatSummary(row pgx.CollectableRow) (ChatSummary, error) {
 	var fromMe *bool
 	var key, sha, encSha []byte
 	var length, score, seq *int64
-	err := row.Scan(&c.JID, &c.Name, &last, &c.LastRead,
+	err := row.Scan(&c.JID, &c.Name, &last,
 		&id, &chatJID, &sender, &content, &ts, &fromMe, &mediaType, &filename, &url, &key, &sha, &encSha,
 		&length, &score, &edited, &deleted, &seq)
 	if last != nil {
@@ -153,14 +140,10 @@ func scanChatSummary(row pgx.CollectableRow) (ChatSummary, error) {
 	return c, err
 }
 
-// GetChat loads one chat with its newest message; the error is ErrNotFound when there is none.
 func (s *Store) GetChat(ctx context.Context, tenantID uuid.UUID, jid string) (ChatSummary, error) {
 	var c ChatSummary
 	err := s.tenant(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT c.jid, COALESCE(c.name, ''), c.last_message_time, c.last_read, l.* FROM chats c
-			LEFT JOIN LATERAL (SELECT `+messageColumns+` FROM messages m
-				WHERE m.tenant_id = c.tenant_id AND m.chat_jid = c.jid ORDER BY m.timestamp DESC, m.id LIMIT 1) l ON true
-			WHERE c.jid = $1`, jid)
+		rows, err := tx.Query(ctx, chatSummarySelect+" WHERE c.jid = $1", jid)
 		if err != nil {
 			return err
 		}
@@ -187,7 +170,6 @@ func scanMessage(row pgx.Row) (Message, error) {
 	return m, err
 }
 
-// ListMessages returns the tenant's messages that match f, the newest first.
 func (s *Store) ListMessages(ctx context.Context, tenantID uuid.UUID, f MessageFilter) ([]Message, error) {
 	limit, offset := page(f.Limit, f.Offset)
 	var where []string
@@ -239,7 +221,6 @@ func (s *Store) ListMessages(ctx context.Context, tenantID uuid.UUID, f MessageF
 	return messages, err
 }
 
-// GetMessage loads one message of the tenant; the error is ErrNotFound when there is none.
 func (s *Store) GetMessage(ctx context.Context, tenantID uuid.UUID, chatJID, id string) (Message, error) {
 	var m Message
 	err := s.tenant(ctx, tenantID, func(tx pgx.Tx) error {

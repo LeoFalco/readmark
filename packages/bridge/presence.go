@@ -56,7 +56,7 @@ func setTyping(ctx context.Context, client *bridgeClient, req bridgeapi.TypingRe
 	if err != nil {
 		return "", fmt.Errorf("invalid chat_jid: %w", err)
 	}
-	if req.State == bridgeapi.TypingPaused {
+	if req.State == whatsapp.TypingPaused {
 		if err := client.SendChatPresence(ctx, chat, types.ChatPresencePaused, ""); err != nil {
 			return "", fmt.Errorf("error stopping typing: %w", err)
 		}
@@ -71,7 +71,7 @@ func setTyping(ctx context.Context, client *bridgeClient, req bridgeapi.TypingRe
 		return "", fmt.Errorf("error going online: %w", err)
 	}
 	media := types.ChatPresenceMediaText
-	if req.State == bridgeapi.TypingAudio {
+	if req.State == whatsapp.TypingAudio {
 		media = types.ChatPresenceMediaAudio
 	}
 	if err := client.SendChatPresence(ctx, chat, types.ChatPresenceComposing, media); err != nil {

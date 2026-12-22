@@ -10,8 +10,6 @@ import (
 
 const eventWriteTimeout = 10 * time.Second
 
-// handler keeps the tenant row in step with the client's connection events and forwards every
-// event to Options.OnEvent.
 func (m *Manager) handler(tenantID uuid.UUID, client Client) func(any) {
 	return func(evt any) {
 		ctx, cancel := context.WithTimeout(context.Background(), eventWriteTimeout)

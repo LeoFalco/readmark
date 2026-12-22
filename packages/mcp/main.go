@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/LeoFalco/hub/packages/tools"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -66,5 +67,5 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 func runWatch(ctx context.Context, chatJIDs []string, interval time.Duration, out io.Writer) error {
 	enc := json.NewEncoder(out)
 	enc.SetEscapeHTML(false)
-	return follow(ctx, chatJIDs, startCursor(), interval, func(m Message) error { return enc.Encode(m) })
+	return follow(ctx, chatJIDs, startCursor(), interval, func(m tools.Message) error { return enc.Encode(m) })
 }

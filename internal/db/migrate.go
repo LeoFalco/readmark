@@ -18,8 +18,6 @@ var migrationFiles embed.FS
 // migrationLock is the advisory lock key that serializes Migrate across processes.
 const migrationLock = 0x6875625f6d6967 // "hub_mig"
 
-// Migrate applies, in file name order, every embedded migration not yet recorded in
-// schema_migrations. Each migration runs in its own transaction with its record.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	names, err := fs.Glob(migrationFiles, "migrations/*.sql")
 	if err != nil {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/LeoFalco/hub/packages/bridgeapi"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LeoFalco/hub/packages/bridgeapi"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waVnameCert"
@@ -401,7 +401,7 @@ func TestEditAndDeleteRoutes(t *testing.T) {
 	const chat = "5511999@s.whatsapp.net"
 	rt.ms.StoreChat(chat, "Ana", time.Now())
 	store := func(id string, age time.Duration, mine bool, mediaType string) {
-		putMessage(rt.ms.db, storedMessage{ID: id, ChatJID: chat, Sender: ownNumber, Content: "text " + id, Timestamp: time.Now().Add(-age), IsFromMe: mine, mediaInfo: mediaInfo{mediaType, "", "", nil, nil, nil, 0}})
+		putMessage(rt.ms.db, storedMessage{ID: id, ChatJID: chat, Sender: ownNumber, Content: "text " + id, Timestamp: time.Now().Add(-age), IsFromMe: mine, mediaInfo: mediaInfo{Type: mediaType}})
 	}
 	store("own", 0, true, "")
 	store("own2", 0, true, "")

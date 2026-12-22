@@ -17,33 +17,6 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 )
 
-var mediaTypes = map[string]whatsmeow.MediaType{
-	"image":    whatsmeow.MediaImage,
-	"video":    whatsmeow.MediaVideo,
-	"audio":    whatsmeow.MediaAudio,
-	"document": whatsmeow.MediaDocument,
-}
-
-// mediaInfo implements whatsmeow.DownloadableMessage.
-func (m mediaInfo) GetDirectPath() string             { return directPathFromURL(m.URL) }
-func (m mediaInfo) GetURL() string                    { return m.URL }
-func (m mediaInfo) GetMediaKey() []byte               { return m.MediaKey }
-func (m mediaInfo) GetFileLength() uint64             { return m.FileLength }
-func (m mediaInfo) GetFileSHA256() []byte             { return m.FileSHA256 }
-func (m mediaInfo) GetFileEncSHA256() []byte          { return m.FileEncSHA256 }
-func (m mediaInfo) GetMediaType() whatsmeow.MediaType { return mediaTypes[m.Type] }
-
-// directPathFromURL recovers the direct path from a CDN URL such as
-// https://mmg.whatsapp.net/v/t62.7118-24/13812002_698058036224062_3424455886509161511_n.enc?ccb=11-4&oh=...
-// The query stays: whatsmeow appends "&hash=..." to the direct path, and the CDN checks oh and oe.
-func directPathFromURL(url string) string {
-	_, pathPart, ok := strings.Cut(url, ".net/")
-	if !ok {
-		return url
-	}
-	return "/" + pathPart
-}
-
 // mediaFileName builds the local media file name. The ID and the document name come from the sender,
 // so filepath.Base stops "../" or "/" from moving the file out of the chat directory.
 func mediaFileName(messageID, filename string) string {
@@ -58,8 +31,6 @@ func downloadMedia(ctx context.Context, client *bridgeClient, req bridgeapi.Mess
 	return saveMedia(ctx, client, m)
 }
 
-// saveMedia saves the media of a stored message under store/<chat>/ and returns its absolute path.
-// A file already downloaded is not fetched again.
 func saveMedia(ctx context.Context, client *bridgeClient, m storedMessage) (string, error) {
 	if m.Type == "" {
 		return "", errors.New("not a media message")

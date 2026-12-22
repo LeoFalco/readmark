@@ -34,7 +34,7 @@ func sendPoll(ctx context.Context, client *bridgeClient, req bridgeapi.PollReque
 	return fmt.Sprintf("poll sent (id %s)", resp.ID), nil
 }
 
-// storePollVote stores the decrypted vote. Each new vote carries the full selection and replaces the previous one.
+// Each new vote carries the full selection and replaces the previous one.
 func storePollVote(client *bridgeClient, msg *events.Message) {
 	vote, err := client.DecryptPollVote(context.Background(), msg)
 	if err != nil {
@@ -69,8 +69,6 @@ func storePollVote(client *bridgeClient, msg *events.Message) {
 	appLog.Infof("[%s] poll vote %s by %s: %s", msg.Info.Timestamp.Format(time.DateTime), pollID, msg.Info.Sender.User, chosen)
 }
 
-// pollVotes lists the votes of a poll sent by the bridge (the chat's latest poll if poll_id is empty)
-// and, in a group, who has not voted yet.
 func pollVotes(ctx context.Context, client *bridgeClient, req bridgeapi.PollVotesRequest) (string, error) {
 	var pollID, chatJID, question string
 	err := client.Messages.db.QueryRow(`SELECT id, chat_jid, question FROM polls WHERE (? != '' AND id = ?) OR (? = '' AND chat_jid = ?) ORDER BY created_at DESC LIMIT 1`,

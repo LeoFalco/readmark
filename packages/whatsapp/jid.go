@@ -1,5 +1,5 @@
-// Package whatsapp has the WhatsApp actions and the tool texts that do not depend on where messages are
-// stored or on how the client connects. The bridge and the MCP server of this repository use it, and so
+// Package whatsapp has the WhatsApp protocol helpers and actions that do not depend on where messages
+// are stored or on how the client connects. The bridge and the MCP server of this repository use it, and so
 // do other programs, which bring their own client: keep it free of SQLite and of process-wide state.
 package whatsapp
 
@@ -10,12 +10,11 @@ import (
 	"go.mau.fi/whatsmeow/types"
 )
 
-// ToJID accepts a full JID or only a phone number.
 func ToJID(recipient string) (types.JID, error) {
 	if strings.Contains(recipient, "@") {
 		return types.ParseJID(recipient)
 	}
-	if recipient == "" || strings.Trim(recipient, "0123456789") != "" {
+	if recipient == "" || !IsDigits(recipient) {
 		return types.JID{}, errors.New("use a phone number with the country code (digits only) or a JID")
 	}
 	return types.JID{User: recipient, Server: types.DefaultUserServer}, nil

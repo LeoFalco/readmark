@@ -4,7 +4,6 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -24,24 +23,14 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 )
 
-// Statuser reports a tenant's session status; *sessions.Manager is one.
-type Statuser interface {
-	Status(ctx context.Context, tenantID uuid.UUID) (sessions.Status, error)
-}
-
-// Deps are what the API reads from and acts through.
 type Deps struct {
 	Store    *store.Store
 	Bridge   *bridge.Service
-	Sessions Statuser
+	Sessions *sessions.Manager
 	Log      *slog.Logger
 }
 
-// NewHandler returns the /v1 handler.
 func NewHandler(d Deps) http.Handler {
-	if d.Log == nil {
-		d.Log = slog.Default()
-	}
 	a := &api{d}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/chats", a.scoped(oauth.ScopeRead, a.listChats))
@@ -59,7 +48,6 @@ type api struct{ Deps }
 
 type handler func(w http.ResponseWriter, r *http.Request, tenant uuid.UUID)
 
-// scoped checks the token's tenant and scope before h.
 func (a *api) scoped(scope string, h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		info := auth.TokenInfoFromContext(r.Context())
@@ -121,14 +109,12 @@ func timeParam(r *http.Request, name string) (time.Time, error) {
 	return t, nil
 }
 
-// Chat is a chat in the API.
 type Chat struct {
 	JID             string     `json:"jid"`
 	Name            string     `json:"name"`
 	LastMessageTime *time.Time `json:"last_message_time,omitempty"`
 }
 
-// Message is a message in the API.
 type Message struct {
 	ID        string     `json:"id"`
 	ChatJID   string     `json:"chat_jid"`
@@ -158,7 +144,7 @@ func (a *api) listChats(w http.ResponseWriter, r *http.Request, tenant uuid.UUID
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	chats, err := a.Store.ListChats(r.Context(), tenant, f)
+	chats, err := a.Store.ListChatSummaries(r.Context(), tenant, f)
 	if err != nil {
 		a.internal(w, "list chats", err)
 		return
@@ -216,17 +202,9 @@ func (a *api) getMessage(w http.ResponseWriter, r *http.Request, tenant uuid.UUI
 	writeJSON(w, http.StatusOK, toMessage(m))
 }
 
-// SendBody is the body of POST /v1/messages.
-type SendBody struct {
-	Recipient string   `json:"recipient"`
-	Message   string   `json:"message"`
-	ReplyTo   string   `json:"reply_to,omitempty"`
-	Mentions  []string `json:"mentions,omitempty"`
-}
-
 // POST /v1/messages
 func (a *api) sendMessage(w http.ResponseWriter, r *http.Request, tenant uuid.UUID) {
-	var body SendBody
+	var body bridge.SendRequest
 	dec := json.NewDecoder(io.LimitReader(r.Body, 64<<10))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&body); err != nil {
@@ -237,30 +215,28 @@ func (a *api) sendMessage(w http.ResponseWriter, r *http.Request, tenant uuid.UU
 		writeError(w, http.StatusBadRequest, "invalid_request", "recipient and message are required")
 		return
 	}
-	out, err := a.Bridge.SendMessage(r.Context(), tenant, bridge.SendRequest{Recipient: body.Recipient, Message: body.Message,
-		ReplyTo: body.ReplyTo, Mentions: body.Mentions})
+	out, err := a.Bridge.SendMessage(r.Context(), tenant, body)
 	var limit *ratelimit.Error
+	var input *bridge.InputError
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusOK, map[string]any{"success": true, "message": out})
 	case errors.As(err, &limit):
-		w.Header().Set("Retry-After", limit.RetryAfterSeconds())
-		writeError(w, http.StatusTooManyRequests, "rate_limited", limit.Error())
+		ratelimit.WriteHTTP(w, limit)
 	case errors.Is(err, bridge.ErrNotConnected):
 		writeError(w, http.StatusConflict, "not_connected", err.Error())
-	case strings.HasPrefix(err.Error(), "invalid ") || strings.Contains(err.Error(), "not found"):
+	case errors.As(err, &input):
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 	default:
 		writeError(w, http.StatusBadGateway, "send_failed", err.Error())
 	}
 }
 
-// GET /v1/session
 func (a *api) session(w http.ResponseWriter, r *http.Request, tenant uuid.UUID) {
-	s, err := a.Sessions.Status(r.Context(), tenant)
+	s, err := a.Sessions.State(r.Context(), tenant)
 	if err != nil {
 		a.internal(w, "session status", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": s})
+	writeJSON(w, http.StatusOK, map[string]any{"status": s.Status})
 }

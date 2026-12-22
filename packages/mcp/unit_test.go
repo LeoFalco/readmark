@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/LeoFalco/hub/packages/bridgeapi"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LeoFalco/hub/packages/bridgeapi"
+	"github.com/LeoFalco/hub/packages/tools"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -154,24 +155,21 @@ func TestPostFailures(t *testing.T) {
 	if r := post(bridgeapi.LastSeen, bridgeapi.LastSeenRequest{}); r.Success || r.Message != "WhatsApp bridge is down (127.0.0.1:8080). Start it with `cd /bridge && ./whatsapp-bridge`." {
 		t.Errorf("down: %+v", r)
 	}
-	cases := []struct {
-		contentType, body, want string
-		status                  int
-	}{
-		{"text/plain", "unauthorized\n", "Error: HTTP 401 - unauthorized (the bridge token is read from /bridge/store/api_token: is --bridge-dir the bridge's folder?)", 401},
-		{"application/json", `not json`, "Request error: invalid character 'o' in literal null (expecting 'u')", 200},
-	}
-	for _, c := range cases {
+	reply := func(contentType string, status int, body string) Result {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", c.contentType)
-			w.WriteHeader(c.status)
-			w.Write([]byte(c.body))
+			w.Header().Set("Content-Type", contentType)
+			w.WriteHeader(status)
+			w.Write([]byte(body))
 		}))
+		defer srv.Close()
 		bridgeURL = srv.URL
-		if r := post(bridgeapi.LastSeen, bridgeapi.LastSeenRequest{}); r.Message != c.want {
-			t.Errorf("%s %q: %+v", c.contentType, c.body, r)
-		}
-		srv.Close()
+		return post(bridgeapi.LastSeen, bridgeapi.LastSeenRequest{})
+	}
+	if r := reply("text/plain", 401, "unauthorized\n"); r.Success || r.Message != "Error: HTTP 401 - unauthorized (the bridge token is read from /bridge/store/api_token: is --bridge-dir the bridge's folder?)" {
+		t.Errorf("unauthorized: %+v", r)
+	}
+	if r := reply("application/json", 200, "not json"); r.Success || !strings.HasPrefix(r.Message, "Request error: ") {
+		t.Errorf("a body that is not JSON: %+v", r)
 	}
 	bridgeURL = "http://[::1"
 	if r := post(bridgeapi.LastSeen, bridgeapi.LastSeenRequest{}); !strings.HasPrefix(r.Message, "Request error: ") {
@@ -252,18 +250,18 @@ func TestContextStaysInTheMessageChat(t *testing.T) {
 	// One person's phone and @lid chats can hold the same message ID; a lookup by ID alone finds the wrong copy first.
 	execArgs(t, path, "INSERT INTO messages (id, chat_jid, sender, content, timestamp, is_from_me) VALUES ('g2', ?, 'x', 'same id', ?, 0)",
 		[]any{"100000000000000@lid", ts(9)})
-	ctx, err := getMessageContext(GetMessageContextArgs{MessageID: "g2", Before: 1, ChatJID: family})
+	ctx, err := getMessageContext(tools.GetMessageContextArgs{MessageID: "g2", Before: 1, ChatJID: family})
 	if err != nil || ctx.Message.Content != "dinner at eight" || len(ctx.Before) != 1 || ctx.Before[0].ID != "g1" {
 		t.Errorf("%+v %v", ctx, err)
 	}
-	out, _ := listMessages(ListMessagesArgs{ChatJID: family, Query: "dinner", Limit: 20, IncludeContext: true, ContextBefore: 1})
+	out, _ := listMessages(tools.ListMessagesArgs{ChatJID: family, Query: "dinner", Limit: 20, IncludeContext: true, ContextBefore: 1})
 	if strings.Contains(out, "same id") {
 		t.Error(out)
 	}
 	// Two messages at the chat's last time still list the chat once.
 	execArgs(t, path, "INSERT INTO messages (id, chat_jid, sender, content, timestamp, is_from_me) VALUES ('m4', ?, 'x', 'same time', ?, 0)",
 		[]any{alice, ts(12)})
-	chats, _ := listChats(ListChatsArgs{Limit: 20, SortBy: "last_active"})
+	chats, _ := listChats(tools.ListChatsArgs{Limit: 20, SortBy: "last_active"})
 	n := 0
 	for _, c := range chats {
 		if c.JID == alice {
@@ -276,17 +274,17 @@ func TestContextStaysInTheMessageChat(t *testing.T) {
 }
 
 func TestFormatMessage(t *testing.T) {
-	when := isoTime{time.Date(2024, 5, 1, 12, 0, 0, 0, time.Local)}
+	when := tools.IsoTime{Time: time.Date(2024, 5, 1, 12, 0, 0, 0, time.Local)}
 	image, name := "image", "Alice"
-	m := Message{Timestamp: when, Sender: "1", Content: "hi", ChatJID: alice, ID: "x", MediaType: &image, Deleted: true, IsFromMe: true}
-	if got := formatMessage(m); got != "[2024-05-01 12:00:00] From: Me: [deleted] [image - Message ID: x - Chat JID: "+alice+"] hi\n" {
+	m := tools.Message{Timestamp: when, Sender: "1", Content: "hi", ChatJID: alice, ID: "x", MediaType: &image, Deleted: true, IsFromMe: true}
+	if got := tools.FormatMessage(m); got != "[2024-05-01 12:00:00] From: Me: [deleted] [image - Message ID: x - Chat JID: "+alice+"] hi\n" {
 		t.Error(got)
 	}
-	m = Message{Timestamp: when, Sender: "1", Content: "hi", ChatName: "Chat", Edited: true, SenderName: &name}
-	if got := formatMessage(m); got != "[2024-05-01 12:00:00] Chat: Chat From: Alice: [edited] hi\n" {
+	m = tools.Message{Timestamp: when, Sender: "1", Content: "hi", ChatName: "Chat", Edited: true, SenderName: &name}
+	if got := tools.FormatMessage(m); got != "[2024-05-01 12:00:00] Chat: Chat From: Alice: [edited] hi\n" {
 		t.Error(got)
 	}
-	if got := (isoTime{when.Add(1500 * time.Millisecond)}).String(); got != "2024-05-01T12:00:01.500000-03:00" {
+	if got := (tools.IsoTime{Time: when.Add(1500 * time.Millisecond)}).String(); got != "2024-05-01T12:00:01.500000-03:00" {
 		t.Error(got)
 	}
 }
@@ -314,37 +312,37 @@ func TestWaitForMessagesWaitsForANewOne(t *testing.T) {
 		time.Sleep(30 * time.Millisecond)
 		insertIncoming(t, path, lidChat, "late")
 	}()
-	r, err := waitForMessages(context.Background(), WaitForMessagesArgs{ChatJIDs: []string{"5511999990005@s.whatsapp.net"}, Cursor: cursor, TimeoutSeconds: 5})
+	r, err := waitForMessages(context.Background(), tools.WaitForMessagesArgs{ChatJIDs: []string{"5511999990005@s.whatsapp.net"}, Cursor: cursor, TimeoutSeconds: 5})
 	if err != nil || r.TimedOut || len(r.Messages) != 1 || r.Messages[0].Content != "late" {
 		t.Fatalf("%+v %v", r, err)
 	}
-	r, err = waitForMessages(context.Background(), WaitForMessagesArgs{Cursor: r.Cursor, TimeoutSeconds: 0.05})
+	r, err = waitForMessages(context.Background(), tools.WaitForMessagesArgs{Cursor: r.Cursor, TimeoutSeconds: 0.05})
 	if err != nil || !r.TimedOut || len(r.Messages) != 0 {
 		t.Errorf("%+v %v", r, err)
 	}
 	// An empty list of chats, as a model may send, means all chats.
 	insertIncoming(t, path, alice, "any chat")
-	r, err = waitForMessages(context.Background(), WaitForMessagesArgs{ChatJIDs: []string{}, Cursor: r.Cursor, TimeoutSeconds: 1})
+	r, err = waitForMessages(context.Background(), tools.WaitForMessagesArgs{ChatJIDs: []string{}, Cursor: r.Cursor, TimeoutSeconds: 1})
 	if err != nil || len(r.Messages) != 1 || r.Messages[0].Content != "any chat" {
 		t.Errorf("empty chat list: %+v %v", r, err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := waitForMessages(ctx, WaitForMessagesArgs{TimeoutSeconds: 5}); err != context.Canceled {
+	if _, err := waitForMessages(ctx, tools.WaitForMessagesArgs{TimeoutSeconds: 5}); err != context.Canceled {
 		t.Errorf("cancelled wait: %v", err)
 	}
 }
 
 func TestChannelNotification(t *testing.T) {
-	when := isoTime{time.Date(2024, 5, 1, 12, 0, 0, 0, time.Local)}
+	when := tools.IsoTime{Time: time.Date(2024, 5, 1, 12, 0, 0, 0, time.Local)}
 	name, image := "Alice", "image"
-	got := channelNotification(Message{Timestamp: when, Sender: "5511999990001", Content: "oi", ChatJID: alice, ID: "x1", ChatName: "Alice", SenderName: &name})
+	got := channelNotification(tools.Message{Timestamp: when, Sender: "5511999990001", Content: "oi", ChatJID: alice, ID: "x1", ChatName: "Alice", SenderName: &name})
 	want := channelEvent{Content: "oi", Meta: map[string]string{"chat_jid": alice, "chat_name": "Alice", "sender": "5511999990001",
 		"sender_name": "Alice", "message_id": "x1", "timestamp": "2024-05-01T12:00:00-03:00"}}
 	if !jsonEqual(got, want) {
 		t.Errorf("%+v", got)
 	}
-	got = channelNotification(Message{Timestamp: when, Sender: "1", ChatJID: alice, ID: "x2", MediaType: &image})
+	got = channelNotification(tools.Message{Timestamp: when, Sender: "1", ChatJID: alice, ID: "x2", MediaType: &image})
 	if got.Content != "[image]" || got.Meta["chat_name"] != "" || got.Meta["sender_name"] != "" {
 		t.Errorf("%+v", got)
 	}

@@ -1,4 +1,4 @@
-package main
+package whatsapp
 
 import (
 	"bytes"
@@ -22,6 +22,6 @@ func FuzzAnalyzeOggOpus(f *testing.F) {
 	f.Add(append(page, []byte("OpusHead")...))
 	f.Add([]byte("OggS"))
 	f.Fuzz(func(t *testing.T, data []byte) {
-		analyzeOggOpus(data)
+		AnalyzeOggOpus(data)
 	})
 }

@@ -16,25 +16,22 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Sent is a message the fake client sent.
 type Sent struct {
 	To  types.JID
 	Msg *waE2E.Message
 }
 
-// Fake implements bridge.WhatsApp without a network.
+// Fake implements sessions.Client without a network.
 type Fake struct {
-	mu        sync.Mutex
-	Device    types.JID
-	Sent      []Sent
-	Peer      []*waE2E.Message
-	Reads     [][]types.MessageID
-	Uploads   [][]byte
-	Presences []types.Presence
-	Contacts  map[types.JID]types.ContactInfo
-	LIDs      map[types.JID]types.JID
-	Groups    map[types.JID]*types.GroupInfo
-	Left      []types.JID
+	mu       sync.Mutex
+	Device   types.JID
+	Sent     []Sent
+	Reads    [][]types.MessageID
+	Uploads  [][]byte
+	Contacts map[types.JID]types.ContactInfo
+	LIDs     map[types.JID]types.JID
+	Groups   map[types.JID]*types.GroupInfo
+	Left     []types.JID
 	// Media is what Download returns; Vote is what DecryptPollVote returns.
 	Media  []byte
 	Vote   *waE2E.PollVoteMessage
@@ -56,17 +53,12 @@ func (f *Fake) Disconnect()    {}
 func (f *Fake) PairPhone(context.Context, string, bool, whatsmeow.PairClientType, string) (string, error) {
 	return "", nil
 }
-func (f *Fake) IsConnected() bool                             { return true }
-func (f *Fake) Logout(context.Context) error                  { return nil }
-func (f *Fake) AddEventHandler(whatsmeow.EventHandler) uint32 { return 0 }
-func (f *Fake) DeviceID() *types.JID                          { j := f.Device; return &j }
-func (f *Fake) OwnLID() types.JID                             { return types.JID{} }
-func (f *Fake) SendPresence(_ context.Context, p types.Presence) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.Presences = append(f.Presences, p)
-	return nil
-}
+func (f *Fake) IsConnected() bool                                  { return true }
+func (f *Fake) Logout(context.Context) error                       { return nil }
+func (f *Fake) AddEventHandler(whatsmeow.EventHandler) uint32      { return 0 }
+func (f *Fake) DeviceID() *types.JID                               { j := f.Device; return &j }
+func (f *Fake) OwnLID() types.JID                                  { return types.JID{} }
+func (f *Fake) SendPresence(context.Context, types.Presence) error { return nil }
 func (f *Fake) SubscribePresence(context.Context, types.JID) error { return nil }
 func (f *Fake) SendChatPresence(context.Context, types.JID, types.ChatPresence, types.ChatPresenceMedia) error {
 	return nil
@@ -128,9 +120,8 @@ func (f *Fake) MarkRead(_ context.Context, ids []types.MessageID, _ time.Time, _
 	return nil
 }
 func (f *Fake) SendMediaRetryReceipt(context.Context, *types.MessageInfo, []byte) error { return nil }
-func (f *Fake) SendPeerMessage(_ context.Context, msg *waE2E.Message) (whatsmeow.SendResponse, error) {
+func (f *Fake) SendPeerMessage(context.Context, *waE2E.Message) (whatsmeow.SendResponse, error) {
 	f.mu.Lock()
-	f.Peer = append(f.Peer, msg)
 	onPeer := f.OnPeer
 	f.mu.Unlock()
 	if onPeer != nil {
@@ -166,14 +157,12 @@ func (f *Fake) Upload(_ context.Context, data []byte, _ whatsmeow.MediaType) (wh
 		FileEncSHA256: []byte{3}, FileLength: uint64(len(data))}, nil
 }
 
-// SentMessages returns what was sent so far.
 func (f *Fake) SentMessages() []Sent {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]Sent(nil), f.Sent...)
 }
 
-// Clients is a bridge.ClientSource over fixed clients.
 type Clients map[uuid.UUID]sessions.Client
 
 func (c Clients) Client(id uuid.UUID) (sessions.Client, bool) {

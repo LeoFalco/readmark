@@ -9,7 +9,6 @@ import (
 	"go.mau.fi/whatsmeow/types"
 )
 
-// GroupClient is the part of *whatsmeow.Client the group actions call.
 type GroupClient interface {
 	GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error)
 	LeaveGroup(ctx context.Context, jid types.JID) error

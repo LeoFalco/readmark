@@ -26,28 +26,7 @@ const (
 const (
 	// RequestDeadline bounds every request in the bridge. A caller that waits longer always gets the answer.
 	RequestDeadline = 3 * time.Minute
-	// HistoryAnswerTimeout is how long a history request waits for the phone. It leaves room within
-	// RequestDeadline to count the stored messages.
-	HistoryAnswerTimeout = 45 * time.Second
-	// The count whatsmeow recommends per history request.
-	DefaultHistoryCount = 50
-
-	// How long after sending WhatsApp still applies an edit and a delete for everyone.
-	EditWindow   = 15 * time.Minute
-	DeleteWindow = 60 * time.Hour
-
-	// WhatsApp's limits for a poll.
-	MinPollOptions = 2
-	MaxPollOptions = 12
 )
-
-const (
-	TypingText   = "typing"
-	TypingAudio  = "recording"
-	TypingPaused = "paused"
-)
-
-var TypingStates = []string{TypingText, TypingAudio, TypingPaused}
 
 // Result is the answer of every POST route.
 type Result struct {

@@ -19,7 +19,7 @@ type historyWaiter struct {
 	done    chan struct{}
 }
 
-var historyAnswerTimeout = bridgeapi.HistoryAnswerTimeout
+var historyAnswerTimeout = whatsapp.HistoryAnswerTimeout
 
 // requestChatHistory asks the phone for up to count messages older than the oldest stored message of
 // the chat and waits for the answer, which handleHistorySync stores.
@@ -29,7 +29,7 @@ func requestChatHistory(ctx context.Context, client *bridgeClient, req bridgeapi
 		return "", fmt.Errorf("invalid chat_jid: %w", err)
 	}
 	if req.Count <= 0 {
-		req.Count = bridgeapi.DefaultHistoryCount
+		req.Count = whatsapp.DefaultHistoryCount
 	}
 	chatJID := chat.String()
 	anchor := types.MessageInfo{MessageSource: types.MessageSource{Chat: chat}}
@@ -75,8 +75,6 @@ func requestChatHistory(ctx context.Context, client *bridgeClient, req bridgeapi
 	return fmt.Sprintf("%d older message(s) stored", older), nil
 }
 
-// historySender is the stored sender of a history message: the participant in a group, the owner for
-// the owner's messages, otherwise the other person in the chat.
 func historySender(client *bridgeClient, chat types.JID, msg *waHistorySync.HistorySyncMsg) string {
 	key := msg.GetMessage().GetKey()
 	if key.GetFromMe() {

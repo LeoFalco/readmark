@@ -42,8 +42,7 @@
   </ol>
   <p class="muted small">The code expires after a few minutes. The status above changes to Connected when the phone accepts it.</p>
 </section>
-{{else if .Status.CanPair}}
-{{else}}
+{{else if not .Status.CanPair}}
 <section class="card split">
   <div>
     <h2>Connect an agent</h2>

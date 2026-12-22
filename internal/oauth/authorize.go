@@ -9,12 +9,12 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/LeoFalco/hub/internal/login"
 	"github.com/jackc/pgx/v5"
 )
 
-// authRequest is a validated authorization request.
 type authRequest struct {
 	ClientID      string
 	ClientName    string
@@ -77,8 +77,6 @@ func (s *Server) parseAuthRequest(r *http.Request, form url.Values) (*authReques
 
 func (e *redirectError) Error() string { return e.code }
 
-// MayAskSend reports whether the consent screen offers wa:send: when the client asked for it or
-// named no scope.
 func (ar *authRequest) MayAskSend() bool {
 	return ar.Scope == "" || slices.Contains(strings.Fields(ar.Scope), ScopeSend)
 }
@@ -103,7 +101,6 @@ func (s *Server) redirect(w http.ResponseWriter, r *http.Request, ar *authReques
 	http.Redirect(w, r, u.String(), http.StatusFound)
 }
 
-// handleAuthRequestError answers a failed parseAuthRequest and reports whether there was one.
 func (s *Server) handleAuthRequestError(w http.ResponseWriter, r *http.Request, ar *authRequest, err error) bool {
 	if err == nil {
 		return false
@@ -133,7 +130,7 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, login.LoginURL(r.URL.RequestURI()), http.StatusFound)
 		return
 	}
-	setPageHeaders(w, ar.RedirectURI)
+	login.SetPageHeaders(w, ar.RedirectURI)
 	w.WriteHeader(http.StatusOK)
 	consentPage.Execute(w, consentData{
 		Req:   ar,
@@ -176,7 +173,7 @@ func (s *Server) handleConsent(w http.ResponseWriter, r *http.Request) {
 		(hash, client_id, tenant_id, user_id, redirect_uri, code_challenge, scopes, resource, expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 		hashToken(code), ar.ClientID, u.TenantID, u.ID, ar.RedirectURI, ar.CodeChallenge, scopes,
-		nullIfEmpty(ar.Resource), s.now().Add(CodeTTL))
+		nullIfEmpty(ar.Resource), time.Now().Add(CodeTTL))
 	if err != nil {
 		slog.Error("oauth: store code", "err", err)
 		renderError(w, http.StatusInternalServerError, "Something went wrong. Please try again.")
@@ -200,23 +197,8 @@ func redirectHost(raw string) string {
 	return u.Host
 }
 
-// setPageHeaders sets the headers of the HTML pages: no caching, no framing (clickjacking), and a
-// CSP whose form-action allows the redirect to the client after the consent form.
-func setPageHeaders(w http.ResponseWriter, redirectURI string) {
-	formAction := "'self'"
-	if u, err := url.Parse(redirectURI); err == nil && u.Host != "" {
-		formAction += " " + u.Scheme + "://" + u.Host
-	}
-	h := w.Header()
-	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Cache-Control", "no-store")
-	h.Set("X-Frame-Options", "DENY")
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action "+formAction+"; frame-ancestors 'none'")
-	h.Set("Referrer-Policy", "no-referrer")
-}
-
 func renderError(w http.ResponseWriter, status int, msg string) {
-	setPageHeaders(w, "")
+	login.SetPageHeaders(w, "")
 	w.WriteHeader(status)
 	errorPage.Execute(w, msg)
 }
@@ -228,13 +210,7 @@ type consentData struct {
 	Host  string
 }
 
-const pageHead = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Readmark</title><style>body{font-family:system-ui,sans-serif;margin:0;padding:4rem 1rem;background:#0b1f24;color:#eaf4f2;line-height:1.6}main{max-width:26rem;margin:0 auto;padding:2rem;background:#102b31;border:1px solid #1d3b42;border-radius:16px}.brand{display:flex;align-items:center;gap:.5rem;margin:0 0 1.5rem;font-weight:500;font-size:1.125rem}.brand svg{color:#5fe3be}h1{margin:0 0 1rem;font-size:1.5rem;font-weight:400}p{margin:0 0 1rem}code{font-size:.875em;word-break:break-all}ul{list-style:none;margin:0;padding:0}a{color:#5fe3be}a.btn,button{display:block;width:100%;box-sizing:border-box;margin:.75rem 0 0;padding:.65rem 1rem;border:0;border-radius:10px;background:#5fe3be;color:#06302a;font:inherit;font-weight:500;text-align:center;text-decoration:none;cursor:pointer}li+li a.btn,button[value=deny]{background:none;color:#eaf4f2;box-shadow:inset 0 0 0 1px #5a8a90}[role=alert]{padding:.75rem 1rem;border-radius:10px;background:#3a1e1e;color:#ff8a7a}</style></head>
-<body><main>
-<p class="brand"><svg width="29" height="18" viewBox="0 0 52 32" aria-hidden="true"><path d="M3 17 L12 27 L49 4" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>readmark</p>`
-
-var consentPage = template.Must(template.New("consent").Parse(pageHead + `
+var consentPage = template.Must(template.New("consent").Parse(login.PageHead + `
 <h1>Connect {{.Req.ClientName}}</h1>
 <p><strong>{{.Req.ClientName}}</strong> wants to access your WhatsApp through Readmark{{if .Email}} as {{.Email}}{{end}}.
 After you allow it, you will return to <code>{{.Host}}</code>.</p>
@@ -255,7 +231,7 @@ After you allow it, you will return to <code>{{.Host}}</code>.</p>
 </form>
 </main></body></html>`))
 
-var errorPage = template.Must(template.New("error").Parse(pageHead + `
+var errorPage = template.Must(template.New("error").Parse(login.PageHead + `
 <h1>Cannot connect</h1>
 <p>{{.}}</p>
 </main></body></html>`))

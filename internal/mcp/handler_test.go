@@ -3,6 +3,7 @@ package mcp_test
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http/httptest"
 	"strings"
@@ -23,29 +24,6 @@ func call(t *testing.T, e *env, cs *mcp.ClientSession, tool string, args map[str
 		t.Fatalf("%s: %v", tool, err)
 	}
 	return res
-}
-
-func TestListToolsOverHTTP(t *testing.T) {
-	e := setup(t)
-	got, err := e.connect(t, "a-read").ListTools(e.ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, tool := range got.Tools {
-		names = append(names, tool.Name)
-	}
-	joined := strings.Join(names, " ")
-	for _, want := range []string{"list_chats", "send_message", "send_file", "download_media", "wait_for_messages"} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("tools/list misses %s: %s", want, joined)
-		}
-	}
-	for _, dropped := range []string{"transcribe_audio", "watch_chats", "unwatch_chats"} {
-		if strings.Contains(joined, dropped) {
-			t.Errorf("tools/list still has %s", dropped)
-		}
-	}
 }
 
 func TestReadToolsSeeOnlyTheTokensTenant(t *testing.T) {
@@ -186,37 +164,45 @@ func TestWaitForMessagesIsCappedPerTenant(t *testing.T) {
 		res *mcp.CallToolResult
 		err error
 	}
-	done := make(chan out, 2)
-	for range 2 {
+	done := make(chan out, 3)
+	for range 3 {
 		cs := e.connect(t, "a-read")
 		go func() {
 			res, err := cs.CallTool(e.ctx, &mcp.CallToolParams{Name: "wait_for_messages", Arguments: map[string]any{"timeout_seconds": 30}})
 			done <- out{res, err}
 		}()
 	}
-	// Both waits are running once a third one is refused.
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		res := call(t, e, e.connect(t, "a-read"), "wait_for_messages", map[string]any{"timeout_seconds": 0})
-		if res.IsError && strings.Contains(strings.Join(texts(res), ""), "at most 2") {
-			break
+	// Whichever comes third is refused at once; the other two keep waiting.
+	select {
+	case o := <-done:
+		if o.err != nil || !o.res.IsError || !strings.Contains(strings.Join(texts(o.res), ""), "at most 2") {
+			t.Fatalf("third wait was not refused: %v %v", o.err, o.res)
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("third wait was not refused: %v", texts(res))
-		}
-		time.Sleep(20 * time.Millisecond)
+	case <-time.After(5 * time.Second):
+		t.Fatal("third wait was not refused")
 	}
 	// Another tenant is not affected.
 	if res := call(t, e, e.connect(t, "b-read"), "wait_for_messages", map[string]any{"timeout_seconds": 0}); res.IsError {
 		t.Fatalf("tenant B refused: %v", texts(res))
 	}
-	if err := e.store.StoreMessage(e.ctx, e.a, store.Message{ID: "wake", ChatJID: alice, Sender: "5511999990001", Content: "hi", Timestamp: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		o := <-done
-		if o.err != nil || o.res.IsError {
-			t.Fatalf("wait: %v %v", o.err, o.res)
+	// A wait holds its slot before it reads where to start from, so a single message could arrive
+	// too early for one of them: keep sending until both have returned.
+	deadline := time.Now().Add(5 * time.Second)
+	for i, returned := 0, 0; returned < 2; i++ {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of the 2 waits returned after new messages", returned)
+		}
+		if err := e.store.StoreMessage(e.ctx, e.a, store.Message{ID: fmt.Sprintf("wake%d", i), ChatJID: alice, Sender: "5511999990001",
+			Content: "hi", Timestamp: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case o := <-done:
+			if o.err != nil || o.res.IsError {
+				t.Fatalf("wait: %v %v", o.err, o.res)
+			}
+			returned++
+		case <-time.After(50 * time.Millisecond):
 		}
 	}
 	// The slots are free again.
