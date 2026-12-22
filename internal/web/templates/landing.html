@@ -1,33 +1,31 @@
 {{define "content"}}
 <section class="hero">
   <h1>Your WhatsApp, for your AI agents</h1>
-  <p>hub links your personal WhatsApp number as a linked device and serves it to Claude, Codex and other
+  <p class="lead">Readmark links your personal WhatsApp number as a linked device and serves it to Claude, Codex and other
   agents through a remote MCP server and a small REST API. Agents can read your recent chats and, only if
   you allow it, send messages for you.</p>
-  <ul class="facts">
-    <li>Pair with an 8-character code typed on your phone; no QR code needed.</li>
-    <li>Agents connect with OAuth; read-only access is the default.</li>
-    <li>Messages are kept for 7 days. Media is never stored.</li>
-    <li>Free closed beta, one number per account.</li>
-  </ul>
-</section>
-
-{{with .Data}}
-{{if .SignupFull}}
-<p class="notice">The beta is full and not accepting new accounts right now. Please check back later.</p>
-{{else if .SlotsFull}}
-<p class="notice">All beta slots are taken. You can still sign in: you will be on the waitlist and can pair your number as soon as a slot frees up.</p>
-{{end}}
-<section class="card">
-  <h2>Sign in</h2>
+  {{with .Data}}
+  {{if .SignupFull}}
+  <p class="notice">The beta is full and not accepting new accounts right now. Please check back later.</p>
+  {{else if .SlotsFull}}
+  <p class="notice">All beta slots are taken. You can still sign in: you will be on the waitlist and can pair your number as soon as a slot frees up.</p>
+  {{end}}
   {{if .Providers}}
-  <p class="buttons">{{range .Providers}}<a class="button" href="/login/{{.Name}}?return=%2Fdashboard">Continue with {{.Label}}</a> {{end}}</p>
+  <p class="buttons">{{range $i, $p := .Providers}}<a class="button{{if $i}} secondary{{end}}" href="/login/{{$p.Name}}?return=%2Fdashboard">Continue with {{$p.Label}}</a> {{end}}</p>
   {{else}}
   <p class="muted">No sign-in provider is configured.</p>
   {{end}}
+  {{end}}
+  <pre class="demo" aria-label="Example command">claude mcp add --transport http readmark {{.BaseURL}}/mcp</pre>
 </section>
-{{end}}
 
-<p class="muted small">hub uses the unofficial WhatsApp Web protocol. WhatsApp may limit or ban numbers that use
+<ul class="features">
+  <li><h2>Pair with a code</h2><p>Type an 8-character code on your phone. No QR code needed.</p></li>
+  <li><h2>Read-only by default</h2><p>Agents connect with OAuth. Sending is something you allow per agent.</p></li>
+  <li><h2>Kept for 7 days</h2><p>Messages expire after a week. Media is never stored.</p></li>
+  <li><h2>Free closed beta</h2><p>One WhatsApp number per account while the beta lasts.</p></li>
+</ul>
+
+<p class="muted small">Readmark uses the unofficial WhatsApp Web protocol. WhatsApp may limit or ban numbers that use
 unofficial clients; use it at your own risk and never for spam or bulk messages.</p>
 {{end}}

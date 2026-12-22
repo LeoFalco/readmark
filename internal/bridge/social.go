@@ -90,7 +90,7 @@ func (s *Service) PollVotes(ctx context.Context, tenantID uuid.UUID, chatJID, po
 	}
 	poll, err := ss.store.GetPoll(ctx, tenantID, pollID, chatJID)
 	if err != nil {
-		return "", errors.New("no poll sent through the hub was found")
+		return "", errors.New("no poll sent through Readmark was found")
 	}
 	votes, err := ss.store.PollVotes(ctx, tenantID, poll.ID)
 	if err != nil {

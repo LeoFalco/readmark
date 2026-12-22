@@ -216,5 +216,15 @@ curl http://localhost:8080/healthz
 docker compose -f compose.dev.yaml down -v
 ```
 
+To iterate on the Go code, run only Postgres in Docker and the hub from source:
+
+```sh
+scripts/dev.sh
+```
+
+It serves `http://localhost:8080`. To sign in locally, put `HUB_GITHUB_CLIENT_ID` and
+`HUB_GITHUB_CLIENT_SECRET` (or the Google pair) in `.env.dev`, which git ignores, and add
+`http://localhost:8080/auth/callback/github` to that OAuth app's callback URLs.
+
 `deploy/dev-init.sql` creates the login role `hub_app` (not a superuser, no BYPASSRLS) and the
 database `hub` owned by it, so row level security applies locally exactly as in production.

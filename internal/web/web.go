@@ -9,6 +9,7 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"fmt"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -23,6 +24,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"rsc.io/qr"
 )
 
 //go:embed templates/*.html
@@ -65,7 +67,7 @@ type Panel struct {
 	pages map[string]*template.Template
 }
 
-var pageNames = []string{"landing", "dashboard", "apps", "tokens", "connect", "account"}
+var pageNames = []string{"landing", "dashboard", "tokens", "connect", "account"}
 
 // New parses the templates and returns the panel.
 func New(cfg Config) (*Panel, error) {
@@ -80,6 +82,18 @@ func New(cfg Config) (*Panel, error) {
 	funcs := template.FuncMap{
 		"time": func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") },
 		"join": strings.Join,
+		// initials stands in for a missing profile photo: the first letters of the first and last word.
+		"initials": func(s string) string {
+			w := strings.Fields(strings.SplitN(s, "@", 2)[0])
+			if len(w) == 0 {
+				return "?"
+			}
+			out := []rune(w[0])[:1]
+			if len(w) > 1 {
+				out = append(out, []rune(w[len(w)-1])[0])
+			}
+			return strings.ToUpper(string(out))
+		},
 	}
 	for _, name := range pageNames {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFiles, "templates/layout.html", "templates/status.html", "templates/"+name+".html")
@@ -99,6 +113,7 @@ func (p *Panel) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /dashboard", p.user(p.dashboard))
 	mux.HandleFunc("GET /dashboard/status", p.user(p.statusFragment))
 	mux.HandleFunc("POST /dashboard/pair", p.form(p.pair))
+	mux.HandleFunc("POST /dashboard/pair-qr", p.form(p.pairQR))
 	mux.HandleFunc("POST /dashboard/unpair", p.form(p.unpair))
 	mux.HandleFunc("GET /apps", p.user(p.apps))
 	mux.HandleFunc("POST /apps/{id}/revoke", p.form(p.revokeApp))
@@ -173,7 +188,7 @@ func (p *Panel) render(w http.ResponseWriter, name string, status int, pg page) 
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "same-origin")
 	h.Set("Content-Security-Policy",
-		"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+		"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' https://avatars.githubusercontent.com https://*.googleusercontent.com; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	pg.BaseURL = p.cfg.BaseURL
 	w.WriteHeader(status)
 	tmpl := "layout.html"
@@ -218,7 +233,7 @@ func (p *Panel) landing(w http.ResponseWriter, r *http.Request) {
 		d.SlotsFull = p.cfg.MaxTenants > 0 && used >= p.cfg.MaxTenants
 		d.SignupFull = p.cfg.MaxAccounts > 0 && accounts >= p.cfg.MaxAccounts
 	}
-	p.render(w, "landing", http.StatusOK, page{Title: "hub", Data: d})
+	p.render(w, "landing", http.StatusOK, page{Title: "Readmark", Data: d})
 }
 
 // --- dashboard
@@ -231,11 +246,13 @@ type dashboardData struct {
 
 // Status is the session status as the panel shows it.
 type Status struct {
-	State    sessions.Status
-	Label    string
-	Help     string
-	Paired   bool // a device is linked or linking: offer unpairing
-	CanPair  bool
+	State   sessions.Status
+	Label   string
+	Help    string
+	Paired  bool // a device is linked or linking: offer unpairing
+	CanPair bool
+	// QR is the code to scan, as an SVG, while a pairing by QR waits for the phone.
+	QR       template.HTML
 	Phone    string
 	PairedAt *time.Time
 }
@@ -256,19 +273,44 @@ func (p *Panel) status(ctx context.Context, tenant uuid.UUID) (Status, error) {
 	}
 	switch s.State {
 	case sessions.StatusConnected:
-		s.Label, s.Help = "Connected", "Your number is linked and the hub is receiving messages."
+		s.Label, s.Help = "Connected", "Your number is linked and Readmark is receiving messages."
 	case sessions.StatusDisconnected:
-		s.Label, s.Help = "Disconnected", "The link exists but the connection dropped; the hub keeps retrying."
+		s.Label, s.Help = "Disconnected", "The link exists but the connection dropped; Readmark keeps retrying."
 	case sessions.StatusPairing:
 		s.Label, s.Help = "Waiting for the code", "Type the pairing code on your phone. It expires after a few minutes."
+		if code := p.cfg.Sessions.QR(tenant); code != "" {
+			s.QR = qrSVG(code)
+			s.Label, s.Help = "Waiting for the scan", "Scan the QR code with your phone. It refreshes on its own."
+		}
 	case sessions.StatusLoggedOut:
-		s.Label, s.Help = "Logged out", "The device was unlinked. Pair again to reconnect."
+		s.Label, s.Help = "Logged out", "The device was unlinked on your phone. Pair again to reconnect."
 	default:
-		s.Label, s.Help = "Not paired", "Pair your number to start."
+		s.Label, s.Help = "Not paired", "No WhatsApp number is linked yet. Pair one to start."
 	}
 	s.Paired = device || s.State == sessions.StatusPairing
 	s.CanPair = !device
 	return s, nil
+}
+
+// qrSVG draws text as a QR code: black on white whatever the theme, or phones fail to read it.
+func qrSVG(text string) template.HTML {
+	c, err := qr.Encode(text, qr.L)
+	if err != nil {
+		return ""
+	}
+	const quiet = 4
+	n := c.Size + 2*quiet
+	var b strings.Builder
+	fmt.Fprintf(&b, `<svg class="qr" viewBox="0 0 %d %d" shape-rendering="crispEdges" role="img" aria-label="QR code to link WhatsApp"><rect width="%d" height="%d" fill="#fff"/><path fill="#000" d="`, n, n, n, n)
+	for y := 0; y < c.Size; y++ {
+		for x := 0; x < c.Size; x++ {
+			if c.Black(x, y) {
+				fmt.Fprintf(&b, "M%d %dh1v1h-1z", x+quiet, y+quiet)
+			}
+		}
+	}
+	b.WriteString(`"/></svg>`)
+	return template.HTML(b.String())
 }
 
 func (p *Panel) dashboard(w http.ResponseWriter, r *http.Request, u login.User) {
@@ -292,17 +334,30 @@ func (p *Panel) statusFragment(w http.ResponseWriter, r *http.Request, u login.U
 		p.fail(w, "status", err)
 		return
 	}
-	p.render(w, "status", http.StatusOK, page{Data: dashboardData{Status: st}})
+	p.render(w, "status", http.StatusOK, p.userPage(u, "", "", dashboardData{Status: st}))
 }
 
 func (p *Panel) pair(w http.ResponseWriter, r *http.Request, u login.User) {
 	phone := r.PostFormValue("phone")
 	code, err := p.cfg.Sessions.Pair(r.Context(), u.TenantID, phone)
+	if err != nil {
+		p.pairFailed(w, r, u, phone, err)
+		return
+	}
+	p.renderDashboard(w, r, u, http.StatusOK, code, "", "")
+}
+
+func (p *Panel) pairQR(w http.ResponseWriter, r *http.Request, u login.User) {
+	if err := p.cfg.Sessions.PairQR(r.Context(), u.TenantID); err != nil {
+		p.pairFailed(w, r, u, "", err)
+		return
+	}
+	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+}
+
+func (p *Panel) pairFailed(w http.ResponseWriter, r *http.Request, u login.User, phone string, err error) {
 	var msg string
 	switch {
-	case err == nil:
-		p.renderDashboard(w, r, u, http.StatusOK, code, "", "")
-		return
 	case errors.Is(err, sessions.ErrInvalidPhone):
 		msg = "Enter your number with the country code, digits only (for example 5511987654321)."
 	case errors.Is(err, sessions.ErrCapacity):
@@ -313,7 +368,7 @@ func (p *Panel) pair(w http.ResponseWriter, r *http.Request, u login.User) {
 		msg = "A pairing is already starting. Wait a few seconds."
 	default:
 		p.cfg.Log.Error("web: pair", "tenant", u.TenantID, "err", err)
-		msg = "Could not get a pairing code from WhatsApp. Please try again in a minute."
+		msg = "Could not start the pairing with WhatsApp. Please try again in a minute."
 	}
 	p.renderDashboard(w, r, u, http.StatusOK, "", phone, msg)
 }
@@ -328,13 +383,9 @@ func (p *Panel) unpair(w http.ResponseWriter, r *http.Request, u login.User) {
 
 // --- connected apps
 
-func (p *Panel) apps(w http.ResponseWriter, r *http.Request, u login.User) {
-	grants, err := p.cfg.OAuth.ListGrants(r.Context(), u.TenantID)
-	if err != nil {
-		p.fail(w, "list grants", err)
-		return
-	}
-	p.render(w, "apps", http.StatusOK, p.userPage(u, "Connected apps", "apps", grants))
+// apps is the old address of the list of connected apps, now part of the connect page.
+func (p *Panel) apps(w http.ResponseWriter, r *http.Request, _ login.User) {
+	http.Redirect(w, r, "/connect", http.StatusSeeOther)
 }
 
 func (p *Panel) revokeApp(w http.ResponseWriter, r *http.Request, u login.User) {
@@ -346,7 +397,7 @@ func (p *Panel) revokeApp(w http.ResponseWriter, r *http.Request, u login.User) 
 		p.fail(w, "revoke grant", err)
 		return
 	}
-	http.Redirect(w, r, "/apps", http.StatusSeeOther)
+	http.Redirect(w, r, "/connect", http.StatusSeeOther)
 }
 
 // --- API tokens
@@ -368,7 +419,7 @@ func (p *Panel) renderTokens(w http.ResponseWriter, r *http.Request, u login.Use
 		return
 	}
 	d.Tokens = list
-	pg := p.userPage(u, "API tokens", "tokens", d)
+	pg := p.userPage(u, "API keys", "tokens", d)
 	pg.Error = errMsg
 	p.render(w, "tokens", http.StatusOK, pg)
 }
@@ -380,7 +431,7 @@ func (p *Panel) createToken(w http.ResponseWriter, r *http.Request, u login.User
 	}
 	t, plain, err := p.cfg.OAuth.CreateAPIToken(r.Context(), u.TenantID, u.ID, r.PostFormValue("name"), scopes)
 	if err != nil {
-		p.renderTokens(w, r, u, tokensData{}, "Give the token a name of 1 to 100 characters.")
+		p.renderTokens(w, r, u, tokensData{}, "Give the key a name of 1 to 100 characters.")
 		return
 	}
 	p.renderTokens(w, r, u, tokensData{NewToken: plain, NewName: t.Name}, "")
@@ -400,8 +451,26 @@ func (p *Panel) revokeToken(w http.ResponseWriter, r *http.Request, u login.User
 
 // --- connection instructions
 
+type connectData struct {
+	URL    string
+	Grants []oauth.Grant
+	// Unpaired: no WhatsApp number is linked, so an agent would have nothing to read.
+	Unpaired bool
+}
+
 func (p *Panel) connect(w http.ResponseWriter, r *http.Request, u login.User) {
-	p.render(w, "connect", http.StatusOK, p.userPage(u, "Connect an agent", "connect", p.cfg.BaseURL+"/mcp"))
+	grants, err := p.cfg.OAuth.ListGrants(r.Context(), u.TenantID)
+	if err != nil {
+		p.fail(w, "list grants", err)
+		return
+	}
+	st, err := p.status(r.Context(), u.TenantID)
+	if err != nil {
+		p.fail(w, "status", err)
+		return
+	}
+	p.render(w, "connect", http.StatusOK, p.userPage(u, "Agents", "connect",
+		connectData{URL: p.cfg.BaseURL + "/mcp", Grants: grants, Unpaired: st.CanPair}))
 }
 
 // --- account

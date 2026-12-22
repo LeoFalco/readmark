@@ -20,8 +20,9 @@ func (m *Manager) handler(tenantID uuid.UUID, client Client) func(any) {
 		case *events.PairSuccess:
 			m.pairingDone(tenantID, client)
 			if _, err := m.pool.Exec(ctx,
-				"UPDATE tenants SET device_jid = $2, status = 'connected', paired_at = now() WHERE id = $1",
-				tenantID, v.ID.String()); err != nil {
+				// A pairing by QR learns the number only now.
+				"UPDATE tenants SET device_jid = $2, status = 'connected', paired_at = now(), phone = COALESCE(phone, $3) WHERE id = $1",
+				tenantID, v.ID.String(), v.ID.User); err != nil {
 				m.opts.Log.Error("store paired device", "tenant", tenantID, "err", err)
 			}
 		case *events.PairError:

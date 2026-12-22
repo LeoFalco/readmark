@@ -1,48 +1,54 @@
 {{define "content"}}
-<h1>API tokens</h1>
-<p class="muted">Personal tokens for the REST API (<code>{{.BaseURL}}/v1/...</code>) and for MCP clients that take a bearer token.
-Send them as <code>Authorization: Bearer &lt;token&gt;</code>.</p>
+<header class="head">
+  <h1>API keys</h1>
+  <p class="lead">Personal keys for the REST API (<code>{{.BaseURL}}/v1/...</code>) and for MCP clients that take a bearer token.
+  Send them as <code>Authorization: Bearer &lt;key&gt;</code>.</p>
+</header>
 
 {{with .Data}}
 {{if .NewToken}}
 <section class="card new-token">
-  <h2>Token "{{.NewName}}" created</h2>
+  <h2>Key "{{.NewName}}" created</h2>
   <p>Copy it now: it is shown only once.</p>
-  <pre id="new-token">{{.NewToken}}</pre>
+  <div class="copy"><pre id="new-token">{{.NewToken}}</pre><button type="button" class="secondary small" data-copy="new-token">Copy</button></div>
 </section>
 {{end}}
 
 <section class="card">
-  <h2>New token</h2>
+  <h2>New key</h2>
   <form method="post" action="/tokens">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
     <label for="name">Name</label>
-    <input id="name" name="name" maxlength="100" placeholder="my script" required>
+    <div class="row">
+      <input id="name" name="name" maxlength="100" placeholder="my script" required>
+      <button type="submit">Create key</button>
+    </div>
     <label class="check"><input type="checkbox" name="send"> Also allow sending messages (wa:send)</label>
-    <button type="submit">Create token</button>
   </form>
 </section>
 
 {{if .Tokens}}
+<div class="card table">
 <table>
   <thead><tr><th>Name</th><th>Access</th><th>Created</th><th>Last used</th><th></th></tr></thead>
   <tbody>
   {{range .Tokens}}
   <tr>
-    <td>{{.Name}}</td>
-    <td>{{join .Scopes ", "}}</td>
+    <td><strong>{{.Name}}</strong></td>
+    <td>{{range .Scopes}}<span class="chip">{{.}}</span> {{end}}</td>
     <td>{{time .CreatedAt}}</td>
-    <td>{{if .LastUsedAt}}{{time .LastUsedAt}}{{else}}never{{end}}</td>
-    <td>
+    <td>{{if .LastUsedAt}}{{time .LastUsedAt}}{{else}}Never{{end}}</td>
+    <td class="act">
       <form method="post" action="/tokens/{{.ID}}/revoke">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <button type="submit" class="danger small">Revoke</button>
+        <button type="submit" class="secondary small">Revoke</button>
       </form>
     </td>
   </tr>
   {{end}}
   </tbody>
 </table>
+</div>
 {{end}}
 {{end}}
 {{end}}

@@ -48,6 +48,9 @@ type User struct {
 	TenantID uuid.UUID
 	Provider string
 	Email    string
+	// Name and AvatarURL come from the provider at the last login; either may be empty.
+	Name      string
+	AvatarURL string
 	// session is the hash of the web session token, for the CSRF token.
 	session []byte
 }
@@ -153,14 +156,15 @@ func safeReturn(p string) string {
 
 var loginPage = template.Must(template.New("login").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign in - hub</title></head>
-<body style="font-family:system-ui,sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem">
+<title>Sign in - Readmark</title><style>body{font-family:system-ui,sans-serif;margin:0;padding:4rem 1rem;background:#0b1f24;color:#eaf4f2;line-height:1.6}main{max-width:26rem;margin:0 auto;padding:2rem;background:#102b31;border:1px solid #1d3b42;border-radius:16px}.brand{display:flex;align-items:center;gap:.5rem;margin:0 0 1.5rem;font-weight:500;font-size:1.125rem}.brand svg{color:#5fe3be}h1{margin:0 0 1rem;font-size:1.5rem;font-weight:400}p{margin:0 0 1rem}code{font-size:.875em;word-break:break-all}ul{list-style:none;margin:0;padding:0}a{color:#5fe3be}a.btn,button{display:block;width:100%;box-sizing:border-box;margin:.75rem 0 0;padding:.65rem 1rem;border:0;border-radius:10px;background:#5fe3be;color:#06302a;font:inherit;font-weight:500;text-align:center;text-decoration:none;cursor:pointer}li+li a.btn,button[value=deny]{background:none;color:#eaf4f2;box-shadow:inset 0 0 0 1px #5a8a90}[role=alert]{padding:.75rem 1rem;border-radius:10px;background:#3a1e1e;color:#ff8a7a}</style></head>
+<body><main>
+<p class="brand"><svg width="29" height="18" viewBox="0 0 52 32" aria-hidden="true"><path d="M3 17 L12 27 L49 4" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>readmark</p>
 <h1>Sign in</h1>
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
-<ul style="list-style:none;padding:0">
-{{range .Providers}}<li style="margin:.5rem 0"><a href="{{.URL}}">Continue with {{.Label}}</a></li>{{end}}
+<ul>
+{{range .Providers}}<li><a class="btn" href="{{.URL}}">Continue with {{.Label}}</a></li>{{end}}
 </ul>
-</body></html>`))
+</main></body></html>`))
 
 type providerLink struct {
 	Label string
@@ -284,10 +288,11 @@ func (s *Service) findOrCreate(ctx context.Context, provider string, id Identity
 	for attempt := 0; attempt < 2; attempt++ {
 		u := User{Provider: provider}
 		err := s.pool.QueryRow(ctx, `
-			UPDATE identities SET email = COALESCE($3, email)
+			UPDATE identities SET email = COALESCE($3, email), name = COALESCE($4, name), avatar_url = COALESCE($5, avatar_url)
 			WHERE provider = $1 AND provider_user_id = $2
-			RETURNING user_id, tenant_id, COALESCE(email, '')`,
-			provider, id.ProviderUserID, nullIfEmpty(id.Email)).Scan(&u.ID, &u.TenantID, &u.Email)
+			RETURNING user_id, tenant_id, COALESCE(email, ''), COALESCE(name, ''), COALESCE(avatar_url, '')`,
+			provider, id.ProviderUserID, nullIfEmpty(id.Email), nullIfEmpty(id.Name), nullIfEmpty(id.AvatarURL)).
+			Scan(&u.ID, &u.TenantID, &u.Email, &u.Name, &u.AvatarURL)
 		if err == nil {
 			return u, nil
 		}
@@ -295,7 +300,7 @@ func (s *Service) findOrCreate(ctx context.Context, provider string, id Identity
 			return User{}, err
 		}
 
-		u.ID, u.TenantID, u.Email = uuid.New(), uuid.New(), id.Email
+		u.ID, u.TenantID, u.Email, u.Name, u.AvatarURL = uuid.New(), uuid.New(), id.Email, id.Name, id.AvatarURL
 		// WithTenant sets app.tenant_id to the new tenant, so the inserts pass row level security
 		// if tenants or users have it.
 		err = db.WithTenant(ctx, s.pool, u.TenantID, func(tx pgx.Tx) error {
@@ -319,8 +324,9 @@ func (s *Service) findOrCreate(ctx context.Context, provider string, id Identity
 				VALUES ($1, $2, $3, $4, $5)`, u.ID, u.TenantID, provider, id.ProviderUserID, nullIfEmpty(id.Email)); err != nil {
 				return err
 			}
-			_, err := tx.Exec(ctx, `INSERT INTO identities (provider, provider_user_id, user_id, tenant_id, email)
-				VALUES ($1, $2, $3, $4, $5)`, provider, id.ProviderUserID, u.ID, u.TenantID, nullIfEmpty(id.Email))
+			_, err := tx.Exec(ctx, `INSERT INTO identities (provider, provider_user_id, user_id, tenant_id, email, name, avatar_url)
+				VALUES ($1, $2, $3, $4, $5, $6, $7)`, provider, id.ProviderUserID, u.ID, u.TenantID, nullIfEmpty(id.Email),
+				nullIfEmpty(id.Name), nullIfEmpty(id.AvatarURL))
 			return err
 		})
 		var pgErr *pgconn.PgError
@@ -365,10 +371,10 @@ func (s *Service) CurrentUser(r *http.Request) (User, bool) {
 	h := hashToken(v.Token)
 	u := User{session: h}
 	err := s.pool.QueryRow(r.Context(), `
-		SELECT i.user_id, i.tenant_id, i.provider, COALESCE(i.email, '')
+		SELECT i.user_id, i.tenant_id, i.provider, COALESCE(i.email, ''), COALESCE(i.name, ''), COALESCE(i.avatar_url, '')
 		FROM web_sessions ws JOIN identities i ON i.user_id = ws.user_id
 		WHERE ws.hash = $1 AND ws.revoked_at IS NULL AND ws.expires_at > $2`,
-		h, s.now()).Scan(&u.ID, &u.TenantID, &u.Provider, &u.Email)
+		h, s.now()).Scan(&u.ID, &u.TenantID, &u.Provider, &u.Email, &u.Name, &u.AvatarURL)
 	if err != nil {
 		return User{}, false
 	}

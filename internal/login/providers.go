@@ -18,6 +18,9 @@ type Identity struct {
 	// ProviderUserID is the provider's stable id of the account (not the email).
 	ProviderUserID string
 	Email          string
+	// Name and AvatarURL are what the panel shows for the account; either may be empty.
+	Name      string
+	AvatarURL string
 }
 
 // Provider is an upstream OAuth 2.0 login provider. Tests build one against a fake server.
@@ -47,8 +50,11 @@ func GitHub(clientID, clientSecret, apiURL string) Provider {
 		},
 		FetchIdentity: func(ctx context.Context, c *http.Client) (Identity, error) {
 			var u struct {
-				ID    int64  `json:"id"`
-				Email string `json:"email"`
+				ID        int64  `json:"id"`
+				Email     string `json:"email"`
+				Login     string `json:"login"`
+				Name      string `json:"name"`
+				AvatarURL string `json:"avatar_url"`
 			}
 			if err := getJSON(ctx, c, apiURL+"/user", &u); err != nil {
 				return Identity{}, err
@@ -56,7 +62,10 @@ func GitHub(clientID, clientSecret, apiURL string) Provider {
 			if u.ID == 0 {
 				return Identity{}, errors.New("login: github user without id")
 			}
-			id := Identity{ProviderUserID: strconv.FormatInt(u.ID, 10), Email: u.Email}
+			id := Identity{ProviderUserID: strconv.FormatInt(u.ID, 10), Email: u.Email, Name: u.Name, AvatarURL: u.AvatarURL}
+			if id.Name == "" {
+				id.Name = u.Login
+			}
 			if id.Email == "" {
 				// The public profile hides the email; the primary verified one is in /user/emails.
 				var emails []struct {
@@ -87,13 +96,15 @@ func Google(clientID, clientSecret, userinfoURL string) Provider {
 			ClientID:     clientID,
 			ClientSecret: clientSecret,
 			Endpoint:     endpoints.Google,
-			Scopes:       []string{"openid", "email"},
+			Scopes:       []string{"openid", "email", "profile"},
 		},
 		FetchIdentity: func(ctx context.Context, c *http.Client) (Identity, error) {
 			var u struct {
 				Sub           string `json:"sub"`
 				Email         string `json:"email"`
 				EmailVerified bool   `json:"email_verified"`
+				Name          string `json:"name"`
+				Picture       string `json:"picture"`
 			}
 			if err := getJSON(ctx, c, userinfoURL, &u); err != nil {
 				return Identity{}, err
@@ -101,7 +112,7 @@ func Google(clientID, clientSecret, userinfoURL string) Provider {
 			if u.Sub == "" {
 				return Identity{}, errors.New("login: google user without sub")
 			}
-			id := Identity{ProviderUserID: u.Sub}
+			id := Identity{ProviderUserID: u.Sub, Name: u.Name, AvatarURL: u.Picture}
 			if u.EmailVerified {
 				id.Email = u.Email
 			}

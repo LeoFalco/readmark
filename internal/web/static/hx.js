@@ -40,4 +40,20 @@
   document.addEventListener("DOMContentLoaded", function () {
     document.querySelectorAll("[hx-get][hx-trigger]").forEach(poll);
   });
+  // A form with data-confirm asks before it is sent.
+  document.addEventListener("submit", function (e) {
+    var q = e.target.getAttribute && e.target.getAttribute("data-confirm");
+    if (q && !window.confirm(q)) e.preventDefault();
+  });
+  // A button with data-copy="id" copies the text of that element and says so for a moment.
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest ? e.target.closest("[data-copy]") : null;
+    var el = b && document.getElementById(b.getAttribute("data-copy"));
+    if (!el || !navigator.clipboard) return;
+    navigator.clipboard.writeText(el.textContent).then(function () {
+      var label = b.textContent;
+      b.textContent = "Copied";
+      setTimeout(function () { b.textContent = label; }, 1500);
+    });
+  });
 })();

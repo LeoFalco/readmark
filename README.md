@@ -20,7 +20,7 @@ It talks to WhatsApp through the multi-device web API using [whatsmeow](https://
 Paste this into Claude Code (or any coding agent with a terminal):
 
 ```text
-Install the WhatsApp MCP server from https://github.com/LeoFalco/hub
+Install the WhatsApp MCP server from https://github.com/LeoFalco/readmark
 by following the "Installation" section of its README:
 1. Check the prerequisites and tell me what is missing before installing anything.
 2. Clone the repo, build the bridge (`go build -o whatsapp-bridge .` inside
@@ -66,7 +66,7 @@ Your MCP client lists each tool's arguments once connected; the descriptions liv
 ### 1. Clone
 
 ```bash
-git clone https://github.com/LeoFalco/hub.git
+git clone https://github.com/LeoFalco/readmark.git
 cd hub
 ```
 
