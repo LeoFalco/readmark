@@ -4,7 +4,7 @@ Monorepo with one Go module and two programs that share code:
 
 - the hosted, multi-tenant hub: `cmd/hub`, `internal/`, `deploy/`. Read `docs/design.md` first.
 - the local WhatsApp MCP server, for one account: `packages/bridge`, `packages/mcp` and their contract
-  `packages/bridgeapi`. Read `README.md` first.
+  `packages/bridgeapi`. Read `docs/local-server.md` first.
 
 `packages/whatsapp` is the library both use. Follow `CONTRIBUTING.md`. Rules:
 
