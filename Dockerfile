@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # Build stage: Go version matches the go directive in go.mod.
-FROM golang:1.26-alpine AS build
+FROM golang:1.27-alpine AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOOS=linux GOFLAGS=-trimpath
 COPY go.mod go.sum ./
@@ -14,7 +14,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # Runtime stage: alpine rather than distroless because the container healthcheck needs an HTTP
 # client and the app has no healthcheck subcommand. busybox wget is already in the base image, so
 # nothing extra is installed beyond CA certificates (whatsmeow and OAuth talk TLS) and tzdata.
-FROM alpine:3.22
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -S -g 65532 hub \
     && adduser -S -D -H -u 65532 -G hub hub
