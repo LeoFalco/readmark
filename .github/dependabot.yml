@@ -21,3 +21,32 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # Development tools only (spelling and Markdown checks), so security updates are enough.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      npm:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  # The base images of the hub's image.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      docker:
+        patterns: ["*"]
+
+  # The images the compose files run next to the hub (Caddy, Postgres for development).
+  - package-ecosystem: docker-compose
+    directories: ["/", "/deploy"]
+    schedule:
+      interval: weekly
+    groups:
+      compose:
+        patterns: ["*"]
