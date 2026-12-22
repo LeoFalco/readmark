@@ -15,89 +15,38 @@ import (
 
 	"github.com/LeoFalco/hub/internal/sessions"
 	"github.com/LeoFalco/hub/internal/store"
-	"github.com/LeoFalco/hub/packages/whatsapp"
 	"github.com/google/uuid"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
-	"go.mau.fi/whatsmeow/types/events"
 )
 
-// WhatsApp is the part of a tenant's client the bridge calls: *whatsmeow.Client plus the device
-// store lookups that sessions adds. Tests replace it.
-type WhatsApp interface {
-	sessions.Client
-	BuildPollCreation(name string, optionNames []string, selectableOptionCount int) *waE2E.Message
-	BuildHistorySyncRequest(lastKnownMessageInfo *types.MessageInfo, count int) *waE2E.Message
-	BuildEdit(chat types.JID, id types.MessageID, newContent *waE2E.Message) *waE2E.Message
-	BuildReaction(chat, sender types.JID, id types.MessageID, reaction string) *waE2E.Message
-	BuildRevoke(chat, sender types.JID, id types.MessageID) *waE2E.Message
-	whatsapp.GroupClient
-	DecryptPollVote(ctx context.Context, vote *events.Message) (*waE2E.PollVoteMessage, error)
-	Download(ctx context.Context, msg whatsmeow.DownloadableMessage) ([]byte, error)
-	IsOnWhatsApp(ctx context.Context, phones []string) ([]types.IsOnWhatsAppResponse, error)
-	MarkRead(ctx context.Context, ids []types.MessageID, timestamp time.Time, chat, sender types.JID, receiptTypeExtra ...types.ReceiptType) error
-	SendChatPresence(ctx context.Context, jid types.JID, state types.ChatPresence, media types.ChatPresenceMedia) error
-	SendMediaRetryReceipt(ctx context.Context, message *types.MessageInfo, mediaKey []byte) error
-	SendPeerMessage(ctx context.Context, message *waE2E.Message) (whatsmeow.SendResponse, error)
-	SendMessage(ctx context.Context, to types.JID, message *waE2E.Message, extra ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error)
-	SendPresence(ctx context.Context, state types.Presence) error
-	SubscribePresence(ctx context.Context, jid types.JID) error
-	Upload(ctx context.Context, plaintext []byte, appInfo whatsmeow.MediaType) (whatsmeow.UploadResponse, error)
-	// OwnLID is the LID of the paired account.
-	OwnLID() types.JID
-	// Counterpart is the other address (LID or phone number JID) of an account, empty if unknown.
-	Counterpart(ctx context.Context, jid types.JID) types.JID
-	// ContactInfo is the address book entry of a JID.
-	ContactInfo(ctx context.Context, jid types.JID) (types.ContactInfo, error)
-}
-
-// ClientSource gives the running client of a tenant; *sessions.Manager is one.
 type ClientSource interface {
 	Client(tenantID uuid.UUID) (sessions.Client, bool)
 }
 
-// ErrNotConnected is returned when the tenant has no running WhatsApp session.
 var ErrNotConnected = errors.New("WhatsApp is not connected for this account: pair the number in the panel")
 
+// InputError is a failure caused by what the caller asked for: a malformed recipient, a message
+// that does not exist.
+type InputError struct{ error }
+
+func (e *InputError) Unwrap() error { return e.error }
+
+func badInput(format string, a ...any) error { return &InputError{fmt.Errorf(format, a...)} }
+
+// How long a call waits for the phone's answer.
 const (
-	// HistoryAnswerTimeout is how long a history request waits for the phone.
-	HistoryAnswerTimeout = 45 * time.Second
-	// DefaultHistoryCount is the count whatsmeow recommends per history request.
-	DefaultHistoryCount = 50
-
-	// How long after sending WhatsApp still applies an edit and a delete for everyone.
-	EditWindow   = 15 * time.Minute
-	DeleteWindow = 60 * time.Hour
-
-	// WhatsApp's limits for a poll.
-	MinPollOptions = 2
-	MaxPollOptions = 12
-
-	// MaxFileSize caps a file sent or downloaded through the hub.
-	MaxFileSize = 16 << 20
+	presenceWait      = 5 * time.Second
+	mediaRetryTimeout = 60 * time.Second
 )
 
-// Typing states of SetTyping.
-const (
-	TypingText   = "typing"
-	TypingAudio  = "recording"
-	TypingPaused = "paused"
-)
+const MaxFileSize = 16 << 20
 
-// TypingStates lists the states SetTyping accepts.
-var TypingStates = []string{TypingText, TypingAudio, TypingPaused}
-
-// Service is the bridge of every tenant.
 type Service struct {
 	store   *store.Store
 	clients ClientSource
 	log     *slog.Logger
-
-	// Waits are variables so tests can shorten them.
-	historyTimeout    time.Duration
-	presenceWait      time.Duration
-	mediaRetryTimeout time.Duration
 
 	// sendGuard, when set, is asked before every message the tenant's client sends to WhatsApp
 	// (text, files, polls, reactions, edits, deletes, forwards); an error refuses the send.
@@ -113,12 +62,8 @@ func (s *Service) SetSendGuard(fn func(ctx context.Context, tenantID uuid.UUID) 
 	s.sendGuard = fn
 }
 
-// Forget drops what the service keeps in memory for a tenant (after the account is deleted).
-func (s *Service) Forget(tenantID uuid.UUID) { s.forget(tenantID) }
-
-// guarded is a tenant's client whose sends pass the service's send guard first.
 type guarded struct {
-	WhatsApp
+	sessions.Client
 	tenant uuid.UUID
 	guard  func(ctx context.Context, tenantID uuid.UUID) error
 }
@@ -127,7 +72,7 @@ func (g guarded) SendMessage(ctx context.Context, to types.JID, msg *waE2E.Messa
 	if err := g.guard(ctx, g.tenant); err != nil {
 		return whatsmeow.SendResponse{}, err
 	}
-	return g.WhatsApp.SendMessage(ctx, to, msg, extra...)
+	return g.Client.SendMessage(ctx, to, msg, extra...)
 }
 
 // tenantState is what a tenant's requests wait for from its events.
@@ -146,13 +91,11 @@ type tenantState struct {
 	groupInfoTried sync.Map
 }
 
-// New returns the bridge service. log defaults to slog.Default().
 func New(st *store.Store, clients ClientSource, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
 	return &Service{store: st, clients: clients, log: log,
-		historyTimeout: HistoryAnswerTimeout, presenceWait: 5 * time.Second, mediaRetryTimeout: 60 * time.Second,
 		tenants: map[uuid.UUID]*tenantState{}}
 }
 
@@ -177,7 +120,7 @@ func (s *Service) forget(tenantID uuid.UUID) {
 type session struct {
 	*Service
 	tenant uuid.UUID
-	wa     WhatsApp
+	wa     sessions.Client
 	st     *tenantState
 }
 
@@ -185,24 +128,16 @@ func (s *Service) session(tenantID uuid.UUID) (*session, error) {
 	if tenantID == uuid.Nil {
 		return nil, errors.New("missing tenant")
 	}
-	c, ok := s.clients.Client(tenantID)
-	if !ok {
-		return nil, ErrNotConnected
-	}
-	wa, ok := c.(WhatsApp)
-	if !ok {
-		return nil, fmt.Errorf("bridge: client of type %T lacks the WhatsApp calls", c)
-	}
-	if wa.DeviceID() == nil {
+	wa, ok := s.clients.Client(tenantID)
+	if !ok || wa.DeviceID() == nil {
 		return nil, ErrNotConnected
 	}
 	if s.sendGuard != nil {
-		wa = guarded{WhatsApp: wa, tenant: tenantID, guard: s.sendGuard}
+		wa = guarded{Client: wa, tenant: tenantID, guard: s.sendGuard}
 	}
 	return &session{Service: s, tenant: tenantID, wa: wa, st: s.state(tenantID)}, nil
 }
 
-// connectionProblem explains a failure caused by a lost connection.
 func (ss *session) explain(err error) error {
 	var disconnected *whatsmeow.DisconnectedError
 	if err != nil && !ss.wa.IsConnected() &&
@@ -213,7 +148,7 @@ func (ss *session) explain(err error) error {
 }
 
 // ownJID is the owner's JID, empty after a logout.
-func ownJID(wa WhatsApp) types.JID {
+func ownJID(wa sessions.Client) types.JID {
 	if id := wa.DeviceID(); id != nil {
 		return id.ToNonAD()
 	}
@@ -222,7 +157,7 @@ func ownJID(wa WhatsApp) types.JID {
 
 // senderJID returns the full JID of a stored sender, which the store keeps as the user part only.
 // The server (@lid or phone number) comes from the session's LID map.
-func senderJID(ctx context.Context, wa WhatsApp, sender string, isFromMe bool) types.JID {
+func senderJID(ctx context.Context, wa sessions.Client, sender string, isFromMe bool) types.JID {
 	if isFromMe {
 		return ownJID(wa)
 	}

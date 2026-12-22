@@ -26,10 +26,8 @@ import (
 // EnvURL names the variable with the URL of a server where the tests may create databases.
 const EnvURL = "HUB_TEST_DATABASE_URL"
 
-// AppRole is the non-superuser role the App pool runs as.
 const AppRole = "hub_app"
 
-// DB is the package's test database.
 type DB struct {
 	// URL connects to the test database as the server's (superuser) user.
 	URL string
@@ -44,7 +42,6 @@ var (
 	initErr error
 )
 
-// Main runs the package's tests with a fresh database and exits. Use it from TestMain.
 func Main(m *testing.M) {
 	os.Exit(run(m))
 }
@@ -72,7 +69,6 @@ func run(m *testing.M) int {
 	return m.Run()
 }
 
-// Open returns the package's test database. It needs Main in TestMain.
 func Open(t testing.TB) *DB {
 	t.Helper()
 	if os.Getenv(EnvURL) == "" {
@@ -90,7 +86,6 @@ func Open(t testing.TB) *DB {
 	return shared
 }
 
-// create makes a new database with a random name and returns a function that drops it.
 func create(ctx context.Context, base string) (string, func(), error) {
 	suffix := make([]byte, 6)
 	if _, err := rand.Read(suffix); err != nil {
@@ -160,7 +155,6 @@ func setup(ctx context.Context, dbURL string) (*DB, error) {
 	return &DB{URL: dbURL, Admin: admin, App: app}, nil
 }
 
-// withDatabase returns base with its database replaced by name.
 func withDatabase(base, name string) string {
 	u, err := url.Parse(base)
 	if err != nil {
@@ -170,7 +164,6 @@ func withDatabase(base, name string) string {
 	return u.String()
 }
 
-// Reset empties every tenant table, for tests that need a clean slate within the package.
 func (d *DB) Reset(t testing.TB) {
 	t.Helper()
 	if _, err := d.Admin.Exec(context.Background(), "TRUNCATE tenants CASCADE"); err != nil {

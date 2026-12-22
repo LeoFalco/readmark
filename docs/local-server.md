@@ -35,7 +35,8 @@ by following the "Installation" section of its README:
 - **Bridge** (`packages/bridge/`, Go): logs in with a QR code, keeps the SQLite database in `packages/bridge/store/` up to date and serves a REST API on `127.0.0.1:8080` for sending, downloading media and other actions that need WhatsApp.
 - **MCP server** (`packages/mcp/`, Go): exposes the tools. Reads come straight from SQLite and work with the bridge stopped; everything else goes through the bridge.
 - **Contract** (`packages/bridgeapi/`, Go): the routes, request bodies, limits and file names the two programs share.
-- **Library** (`packages/whatsapp/`, Go): WhatsApp actions and tool texts that do not depend on the storage, shared with the hub. So far it covers the group tools.
+- **Library** (`packages/whatsapp/`, Go): WhatsApp protocol helpers and actions that do not depend on the storage, shared with the hub.
+- **Tools** (`packages/tools/`, Go): the names, descriptions, arguments and result shapes of the MCP tools, shared with the hub.
 
 ## Tools
 
@@ -48,7 +49,7 @@ by following the "Installation" section of its README:
 | Media | `download_media`, `transcribe_audio` |
 | Incoming messages | `watch_chats`, `unwatch_chats`, `wait_for_messages` |
 
-Your MCP client lists each tool's arguments once connected; the descriptions live in [`packages/mcp/descriptions.go`](../packages/mcp/descriptions.go).
+Your MCP client lists each tool's arguments once connected; the descriptions live in [`packages/tools/specs.go`](../packages/tools/specs.go), and the ones only this server has in [`packages/mcp/tools.go`](../packages/mcp/tools.go).
 
 ## Installation
 

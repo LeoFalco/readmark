@@ -1,21 +1,19 @@
-// hx.js: the small subset of htmx the panel uses, written for the hub so nothing loads from a CDN.
-// An element with hx-get="/path", hx-trigger="every Ns" and hx-swap="outerHTML" is replaced by
-// the HTML that GET /path answers, every N seconds. The attributes follow htmx, so the real htmx
-// can replace this file without changing the templates.
+// hx.js: the panel's whole script, so nothing loads from a CDN.
+// An element with hx-get="/path" and hx-trigger="every Ns" is replaced by the HTML that GET /path
+// answers, every N seconds (attribute names as in htmx). A 401 means the session ended: the page
+// reloads, which sends the browser to the login.
 (function () {
   "use strict";
 
   function interval(el) {
-    var m = /every\s+(\d+(?:\.\d+)?)(ms|s)/.exec(el.getAttribute("hx-trigger") || "");
-    if (!m) return 0;
-    var n = parseFloat(m[1]);
-    return m[2] === "s" ? n * 1000 : n;
+    var m = /every\s+(\d+(?:\.\d+)?)s/.exec(el.getAttribute("hx-trigger") || "");
+    return m ? parseFloat(m[1]) * 1000 : 0;
   }
 
   function poll(el) {
     var every = interval(el);
     if (!every) return;
-    var timer = setTimeout(function () {
+    setTimeout(function () {
       if (!document.body.contains(el)) return;
       if (document.hidden) { poll(el); return; }
       fetch(el.getAttribute("hx-get"), {
@@ -34,7 +32,6 @@
         poll(next);
       }).catch(function () { poll(el); });
     }, every);
-    return timer;
   }
 
   document.addEventListener("DOMContentLoaded", function () {

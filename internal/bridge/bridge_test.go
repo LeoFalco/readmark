@@ -12,8 +12,8 @@ import (
 	"github.com/LeoFalco/hub/internal/bridge"
 	"github.com/LeoFalco/hub/internal/bridge/bridgetest"
 	"github.com/LeoFalco/hub/internal/db/dbtest"
-	"github.com/LeoFalco/hub/internal/sessions"
 	"github.com/LeoFalco/hub/internal/store"
+	"github.com/LeoFalco/hub/packages/whatsapp"
 	"github.com/google/uuid"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waCommon"
@@ -330,50 +330,52 @@ func TestFilesMediaHistoryPollsAndNumbers(t *testing.T) {
 	if _, err := e.svc.SetTyping(ctx, e.tenant, alice, "dancing"); err == nil {
 		t.Fatal("accepted an unknown typing state")
 	}
-	if _, err := e.svc.SetTyping(ctx, e.tenant, alice, bridge.TypingPaused); err != nil {
+	if _, err := e.svc.SetTyping(ctx, e.tenant, alice, whatsapp.TypingPaused); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// The real client made by the sessions factory has every call the bridge needs.
-func TestWhatsmeowClientIsABridgeClient(t *testing.T) {
-	d := dbtest.Open(t)
-	ctx := context.Background()
-	factory, err := sessions.NewWhatsmeowFactory(ctx, d.URL, sessions.NewLogger(slog.New(slog.DiscardHandler), "test"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer factory.Close()
-	client, err := factory.NewClient(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := client.(bridge.WhatsApp); !ok {
-		t.Fatalf("%T does not implement bridge.WhatsApp", client)
 	}
 }
 
 func TestSendGuardRefusesEverySendKind(t *testing.T) {
 	e := setup(t)
+	chat := aliceJID.String()
+	// Before the guard is set: a message from Alice and one of the owner's, for the sends that act
+	// on a stored message.
+	e.emit(incoming("in1", aliceJID, aliceJID, text("question"), time.Now().Add(-time.Minute)))
+	if _, err := e.svc.SendMessage(e.ctx, e.tenant, bridge.SendRequest{Recipient: alice, Message: "answer"}); err != nil {
+		t.Fatal(err)
+	}
+	before := e.wa.SentMessages()
+
 	limit := errors.New("rate limit reached: at most 0 sends per day")
-	calls := 0
 	e.svc.SetSendGuard(func(_ context.Context, tenant uuid.UUID) error {
-		calls++
 		if tenant != e.tenant {
 			t.Errorf("guard asked for tenant %s", tenant)
 		}
 		return limit
 	})
-	if _, err := e.svc.SendMessage(e.ctx, e.tenant, bridge.SendRequest{Recipient: alice, Message: "x"}); !errors.Is(err, limit) {
-		t.Fatalf("SendMessage: %v", err)
+	sends := map[string]func() (string, error){
+		"SendMessage": func() (string, error) {
+			return e.svc.SendMessage(e.ctx, e.tenant, bridge.SendRequest{Recipient: alice, Message: "x"})
+		},
+		"SendFile": func() (string, error) {
+			return e.svc.SendFile(e.ctx, e.tenant, bridge.FileRequest{Recipient: alice, Filename: "a.pdf", Data: []byte("x")})
+		},
+		"SendPoll": func() (string, error) { return e.svc.SendPoll(e.ctx, e.tenant, alice, "q", []string{"a", "b"}, 1) },
+		"Forward":  func() (string, error) { return e.svc.Forward(e.ctx, e.tenant, chat, "in1", bob) },
+		"React":    func() (string, error) { return e.svc.React(e.ctx, e.tenant, chat, "in1", "👍") },
+		"Edit":     func() (string, error) { return e.svc.Edit(e.ctx, e.tenant, chat, "SENT1", "edited") },
+		"Delete":   func() (string, error) { return e.svc.Delete(e.ctx, e.tenant, chat, "SENT1") },
 	}
-	if _, err := e.svc.SendFile(e.ctx, e.tenant, bridge.FileRequest{Recipient: alice, Filename: "a.pdf", Data: []byte("x")}); !errors.Is(err, limit) {
-		t.Fatalf("SendFile: %v", err)
+	for name, send := range sends {
+		if out, err := send(); !errors.Is(err, limit) {
+			t.Errorf("%s = %q, %v, want the guard's error", name, out, err)
+		}
 	}
-	if out, err := e.svc.SendPoll(e.ctx, e.tenant, alice, "q", []string{"a", "b"}, 1); err == nil && !strings.Contains(out, "rate limit") {
-		t.Fatalf("SendPoll: %q", out)
+	if after := e.wa.SentMessages(); len(after) != len(before) {
+		t.Errorf("%d messages reached WhatsApp past the guard", len(after)-len(before))
 	}
-	if n := len(e.wa.SentMessages()); n != 0 || calls < 3 {
-		t.Fatalf("%d messages sent, guard asked %d times", n, calls)
+	// The refused edit and delete left the stored message as it was.
+	if m := e.message(t, chat, "SENT1"); m.Content != "answer" || m.DeletedAt != nil {
+		t.Errorf("stored message after the refused edit and delete: %+v", m)
 	}
 }

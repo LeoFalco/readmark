@@ -153,7 +153,7 @@ func (s *Server) exchangeCode(ctx context.Context, clientID, code, redirectURI, 
 		if _, err := tx.Exec(ctx, "UPDATE oauth_codes SET used = true WHERE hash = $1", hashToken(code)); err != nil {
 			return err
 		}
-		if s.now().After(expires) {
+		if time.Now().After(expires) {
 			return errInvalidGrant("authorization code expired")
 		}
 		if c.clientID != clientID {
@@ -170,7 +170,7 @@ func (s *Server) exchangeCode(ctx context.Context, clientID, code, redirectURI, 
 			return errInvalidGrant("code_verifier does not match")
 		}
 		c.familyID = uuid.New()
-		c.grantedAt = s.now()
+		c.grantedAt = time.Now()
 		resp, err = s.issue(ctx, tx, c)
 		if err != nil {
 			return err
@@ -224,7 +224,7 @@ func (s *Server) refresh(ctx context.Context, clientID, refreshToken, scope stri
 			}
 			return errInvalidGrant("refresh token already used")
 		}
-		if s.now().After(refreshExpires) {
+		if time.Now().After(refreshExpires) {
 			return errInvalidGrant("refresh token expired")
 		}
 		if scope != "" {
@@ -239,7 +239,7 @@ func (s *Server) refresh(ctx context.Context, clientID, refreshToken, scope stri
 			}
 			c.scopes = req
 		}
-		if _, err := tx.Exec(ctx, "UPDATE oauth_tokens SET refresh_used_at = $2 WHERE id = $1", id, s.now()); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE oauth_tokens SET refresh_used_at = $2 WHERE id = $1", id, time.Now()); err != nil {
 			return err
 		}
 		resp, err = s.issue(ctx, tx, c)
@@ -248,7 +248,6 @@ func (s *Server) refresh(ctx context.Context, clientID, refreshToken, scope stri
 	return resp, err
 }
 
-// grant is what a token pair carries.
 type grant struct {
 	familyID  uuid.UUID
 	clientID  string
@@ -260,7 +259,7 @@ type grant struct {
 
 func (s *Server) issue(ctx context.Context, tx pgx.Tx, g grant) (*tokenResponse, error) {
 	access, refresh := newToken(accessPrefix), newToken(refreshPrefix)
-	now := s.now()
+	now := time.Now()
 	_, err := tx.Exec(ctx, `INSERT INTO oauth_tokens (family_id, access_hash, refresh_hash, client_id, tenant_id,
 			user_id, scopes, granted_at, created_at, expires_at, refresh_expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,

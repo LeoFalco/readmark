@@ -1,4 +1,4 @@
-{{define "status"}}{{with .Data.Status}}<div id="status" class="status status-{{.State}}" hx-get="/dashboard/status" hx-trigger="every 4s" hx-swap="outerHTML">
+{{define "status"}}{{with .Data.Status}}<div id="status" class="status status-{{.State}}" hx-get="/dashboard/status" hx-trigger="every 4s">
   <div>
     <h2>WhatsApp session</h2>
     <p class="muted">{{.Help}}</p>

@@ -19,6 +19,7 @@ import (
 	"github.com/LeoFalco/hub/internal/bridge/bridgetest"
 	"github.com/LeoFalco/hub/internal/db/dbtest"
 	hubmcp "github.com/LeoFalco/hub/internal/mcp"
+	"github.com/LeoFalco/hub/internal/oauth"
 	"github.com/LeoFalco/hub/internal/store"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -124,17 +125,11 @@ func (e *env) verify(_ context.Context, token string, _ *http.Request) (*auth.To
 	if !ok {
 		return nil, auth.ErrInvalidToken
 	}
-	info := &auth.TokenInfo{Expiration: time.Now().Add(time.Hour), Extra: map[string]any{}}
+	// "bad" and "none" name no tenant.
+	tenant := map[string]uuid.UUID{"a": e.a, "b": e.b}[who]
+	info := oauth.NewTokenInfo(tenant, nil, time.Now().Add(time.Hour))
 	for _, s := range strings.Split(scopes, "+") {
 		info.Scopes = append(info.Scopes, "wa:"+s)
-	}
-	switch who {
-	case "a":
-		info.Extra[hubmcp.TenantKey] = e.a.String()
-	case "b":
-		info.Extra[hubmcp.TenantKey] = e.b.String()
-	case "bad":
-		info.Extra[hubmcp.TenantKey] = "not-a-uuid"
 	}
 	return info, nil
 }

@@ -12,8 +12,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// ErrNotFound is returned when a grant or API token does not exist for the tenant or is already
-// revoked.
 var ErrNotFound = errors.New("oauth: not found")
 
 // Grant is an MCP client the tenant connected with OAuth.
@@ -28,13 +26,11 @@ type Grant struct {
 	LastRefreshedAt time.Time
 }
 
-// ListGrants returns the tenant's active grants, newest first. A grant is active while its current
-// refresh token is unused, unrevoked and unexpired.
 func (s *Server) ListGrants(ctx context.Context, tenantID uuid.UUID) ([]Grant, error) {
 	rows, err := s.pool.Query(ctx, `SELECT t.family_id, t.client_id, c.name, t.scopes, t.granted_at, t.created_at
 		FROM oauth_tokens t JOIN oauth_clients c ON c.client_id = t.client_id
 		WHERE t.tenant_id = $1 AND t.revoked_at IS NULL AND t.refresh_used_at IS NULL AND t.refresh_expires_at > $2
-		ORDER BY t.granted_at DESC`, tenantID, s.now())
+		ORDER BY t.granted_at DESC`, tenantID, time.Now())
 	if err != nil {
 		return nil, fmt.Errorf("oauth: list grants: %w", err)
 	}
@@ -45,7 +41,6 @@ func (s *Server) ListGrants(ctx context.Context, tenantID uuid.UUID) ([]Grant, e
 	})
 }
 
-// RevokeGrant revokes every token of the tenant's grant id.
 func (s *Server) RevokeGrant(ctx context.Context, tenantID, id uuid.UUID) error {
 	tag, err := s.pool.Exec(ctx, `UPDATE oauth_tokens SET revoked_at = now()
 		WHERE tenant_id = $1 AND family_id = $2 AND revoked_at IS NULL`, tenantID, id)
@@ -58,7 +53,6 @@ func (s *Server) RevokeGrant(ctx context.Context, tenantID, id uuid.UUID) error 
 	return nil
 }
 
-// APIToken is a personal API token, without its secret.
 type APIToken struct {
 	ID         uuid.UUID
 	Name       string
@@ -67,12 +61,17 @@ type APIToken struct {
 	LastUsedAt *time.Time
 }
 
+// MaxTokenNameLen is the longest name of a personal API token, in characters.
+const MaxTokenNameLen = 100
+
+var ErrTokenName = errors.New("oauth: invalid token name")
+
 // CreateAPIToken creates a personal API token for the tenant and returns it with its plaintext,
 // which is not stored and cannot be shown again. userID may be uuid.Nil.
 func (s *Server) CreateAPIToken(ctx context.Context, tenantID, userID uuid.UUID, name string, scopes []string) (APIToken, string, error) {
 	name = strings.TrimSpace(name)
-	if name == "" || utf8.RuneCountInString(name) > maxClientNameLen || strings.ContainsFunc(name, isControl) {
-		return APIToken{}, "", errors.New("oauth: token name must have 1 to 100 characters")
+	if name == "" || utf8.RuneCountInString(name) > MaxTokenNameLen || strings.ContainsFunc(name, isControl) {
+		return APIToken{}, "", ErrTokenName
 	}
 	scopes, err := normalizeScopes(scopes)
 	if err != nil {
@@ -96,7 +95,6 @@ func (s *Server) CreateAPIToken(ctx context.Context, tenantID, userID uuid.UUID,
 	return t, plain, nil
 }
 
-// ListAPITokens returns the tenant's unrevoked API tokens, newest first.
 func (s *Server) ListAPITokens(ctx context.Context, tenantID uuid.UUID) ([]APIToken, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id, name, scopes, created_at, last_used_at FROM api_tokens
 		WHERE tenant_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC`, tenantID)
@@ -110,7 +108,6 @@ func (s *Server) ListAPITokens(ctx context.Context, tenantID uuid.UUID) ([]APITo
 	})
 }
 
-// RevokeAPIToken revokes the tenant's API token id.
 func (s *Server) RevokeAPIToken(ctx context.Context, tenantID, id uuid.UUID) error {
 	tag, err := s.pool.Exec(ctx, `UPDATE api_tokens SET revoked_at = now()
 		WHERE tenant_id = $1 AND id = $2 AND revoked_at IS NULL`, tenantID, id)
@@ -123,19 +120,16 @@ func (s *Server) RevokeAPIToken(ctx context.Context, tenantID, id uuid.UUID) err
 	return nil
 }
 
-// UnusedClientTTL is how long a registered client without any code or token is kept.
 const UnusedClientTTL = 24 * time.Hour
 
-// Cleanup deletes expired authorization codes, token pairs whose refresh token expired, web
-// sessions past their expiry, and clients registered more than UnusedClientTTL ago that have no
+// Cleanup deletes expired authorization codes, token pairs whose refresh token expired, and clients registered more than UnusedClientTTL ago that have no
 // code or token left (registrations nobody completed, or whose grants all expired). Run it
 // periodically.
 func (s *Server) Cleanup(ctx context.Context) error {
-	now := s.now()
+	now := time.Now()
 	for _, q := range []string{
 		"DELETE FROM oauth_codes WHERE expires_at < $1::timestamptz - interval '1 day'",
 		"DELETE FROM oauth_tokens WHERE refresh_expires_at < $1",
-		"DELETE FROM web_sessions WHERE expires_at < $1",
 		`DELETE FROM oauth_clients c WHERE c.created_at < $1::timestamptz - interval '` +
 			fmt.Sprintf("%d seconds", int(UnusedClientTTL.Seconds())) + `'
 			AND NOT EXISTS (SELECT 1 FROM oauth_codes WHERE client_id = c.client_id)

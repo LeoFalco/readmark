@@ -65,7 +65,6 @@ func post[Req any](route bridgeapi.Route[Req], payload Req) Result {
 	return Result{Message: message}
 }
 
-// write posts a call that changes WhatsApp.
 func write[Req any](route bridgeapi.Route[Req], payload Req) Result {
 	if readOnly {
 		return Result{Message: readOnlyMsg}

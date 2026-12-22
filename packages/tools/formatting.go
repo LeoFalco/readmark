@@ -1,12 +1,11 @@
-// Text the tools return for messages: date, chat, sender and content.
-package main
+package tools
 
 import (
 	"fmt"
 	"strings"
 )
 
-func formatMessage(m Message) string {
+func FormatMessage(m Message) string {
 	out := fmt.Sprintf("[%s] ", m.Timestamp.Format("2006-01-02 15:04:05"))
 	if m.ChatName != "" {
 		out += fmt.Sprintf("Chat: %s ", m.ChatName)
@@ -31,13 +30,13 @@ func formatMessage(m Message) string {
 	return out + fmt.Sprintf("From: %s: %s%s%s\n", sender, status, contentPrefix, m.Content)
 }
 
-func formatMessagesList(messages []Message) string {
+func FormatMessages(messages []Message) string {
 	if len(messages) == 0 {
 		return "No messages to display."
 	}
 	var b strings.Builder
 	for _, m := range messages {
-		b.WriteString(formatMessage(m))
+		b.WriteString(FormatMessage(m))
 	}
 	return b.String()
 }

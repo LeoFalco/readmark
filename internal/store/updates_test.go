@@ -34,8 +34,8 @@ func TestEditRevokeAndRead(t *testing.T) {
 	if ok, err := s.ApplyEdit(ctx, tenant, []string{lid, chat}, "in1", store.Author{Users: []string{"123", "5511999990001"}}, "hello!", base); err != nil || !ok {
 		t.Fatalf("edit by the author: %t, %v", ok, err)
 	}
-	if ok, _ := s.ApplyEdit(ctx, tenant, []string{chat}, "mine", store.Author{Users: []string{"me"}}, "x", base); ok {
-		t.Fatal("a contact edited the owner's message")
+	if ok, err := s.ApplyEdit(ctx, tenant, []string{chat}, "mine", store.Author{Users: []string{"me"}}, "x", base); err != nil || ok {
+		t.Fatalf("a contact editing the owner's message: %t, %v", ok, err)
 	}
 	if ok, err := s.ApplyRevoke(ctx, tenant, []string{chat}, "in2", store.Author{Users: []string{"5511999990001"}}, base); err != nil || !ok {
 		t.Fatalf("revoke: %t, %v", ok, err)
@@ -130,11 +130,11 @@ func TestChatSummariesAndNames(t *testing.T) {
 	if byName[0].JID != lid || byName[1].JID != alice {
 		t.Fatalf("by name: %s, %s", byName[0].JID, byName[1].JID)
 	}
-	direct, _ := s.ListChats(ctx, tenant, store.ChatFilter{JIDContains: "5511999990001", ExcludeGroups: true})
+	direct, _ := s.ListChatSummaries(ctx, tenant, store.ChatFilter{JIDContains: "5511999990001", ExcludeGroups: true})
 	if len(direct) != 1 || direct[0].JID != alice {
 		t.Fatalf("direct %+v", direct)
 	}
-	involving, _ := s.ListChats(ctx, tenant, store.ChatFilter{Participant: "5511999990001"})
+	involving, _ := s.ListChatSummaries(ctx, tenant, store.ChatFilter{Participant: "5511999990001"})
 	if len(involving) != 2 {
 		t.Fatalf("participant chats %+v", involving)
 	}
@@ -234,8 +234,8 @@ func TestPollsAndVotes(t *testing.T) {
 		t.Fatal("an older vote replaced a newer one")
 	}
 	vote("222", nil, at.Add(4*time.Minute))
-	if ok, _ := s.StorePollVote(ctx, tenant, store.PollVote{PollID: "unknown", Voter: "1", VotedAt: at}); ok {
-		t.Fatal("stored a vote for an unknown poll")
+	if ok, err := s.StorePollVote(ctx, tenant, store.PollVote{PollID: "unknown", Voter: "1", VotedAt: at}); err != nil || ok {
+		t.Fatalf("vote for an unknown poll: %t, %v", ok, err)
 	}
 	votes, err := s.PollVotes(ctx, tenant, "p1")
 	if err != nil || len(votes) != 2 || !slices.Equal(votes[0].Options, []string{"b"}) || votes[1].Options != nil {

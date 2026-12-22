@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/LeoFalco/hub/internal/sessions"
 	"github.com/LeoFalco/hub/internal/store"
+	"github.com/LeoFalco/hub/packages/whatsapp"
 	"github.com/google/uuid"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -17,15 +17,10 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 )
 
-// eventTimeout bounds the store writes of one event.
 const eventTimeout = 30 * time.Second
 
 // HandleEvent stores what a tenant's WhatsApp event changes. It is the sessions manager's OnEvent.
-func (s *Service) HandleEvent(tenantID uuid.UUID, client sessions.Client, evt any) {
-	wa, ok := client.(WhatsApp)
-	if !ok {
-		return
-	}
+func (s *Service) HandleEvent(tenantID uuid.UUID, wa sessions.Client, evt any) {
 	ctx, cancel := context.WithTimeout(context.Background(), eventTimeout)
 	defer cancel()
 	ss := &session{Service: s, tenant: tenantID, wa: wa, st: s.state(tenantID)}
@@ -78,62 +73,17 @@ func (ss *session) upsertContact(ctx context.Context, c store.Contact) {
 	}
 }
 
-func extractTextContent(msg *waE2E.Message) string {
-	switch {
-	case msg == nil:
-		return ""
-	case msg.GetConversation() != "":
-		return msg.GetConversation()
-	case msg.GetExtendedTextMessage() != nil:
-		return msg.GetExtendedTextMessage().GetText()
-	case msg.GetImageMessage() != nil:
-		return msg.GetImageMessage().GetCaption()
-	case msg.GetVideoMessage() != nil:
-		return msg.GetVideoMessage().GetCaption()
-	case msg.GetDocumentMessage() != nil:
-		return msg.GetDocumentMessage().GetCaption()
-	}
-	return ""
-}
-
-// remoteMedia is what the media messages have in common: where the file is and how to decrypt it.
-type remoteMedia interface {
-	GetURL() string
-	GetMediaKey() []byte
-	GetFileSHA256() []byte
-	GetFileEncSHA256() []byte
-	GetFileLength() uint64
-}
-
-// mediaFields fills the media columns of m from msg. The file itself is never stored: the URL and
-// keys are enough to download it on demand. The name comes from the message time.
+// The file itself is never stored: the URL and
+// keys are enough to download it on demand.
 func mediaFields(m *store.Message, msg *waE2E.Message) {
-	stamp := m.Timestamp.UTC().Format("20060102_150405")
-	var media remoteMedia
-	switch {
-	case msg.GetImageMessage() != nil:
-		m.MediaType, m.Filename, media = "image", "image_"+stamp+".jpg", msg.GetImageMessage()
-	case msg.GetVideoMessage() != nil:
-		m.MediaType, m.Filename, media = "video", "video_"+stamp+".mp4", msg.GetVideoMessage()
-	case msg.GetAudioMessage() != nil:
-		m.MediaType, m.Filename, media = "audio", "audio_"+stamp+".ogg", msg.GetAudioMessage()
-	case msg.GetDocumentMessage() != nil:
-		m.MediaType, m.Filename, media = "document", msg.GetDocumentMessage().GetFileName(), msg.GetDocumentMessage()
-		if m.Filename == "" {
-			m.Filename = "document_" + stamp
-		}
-	default:
-		return
-	}
-	m.URL, m.MediaKey, m.FileSHA256, m.FileEncSHA256, m.FileLength =
-		media.GetURL(), media.GetMediaKey(), media.GetFileSHA256(), media.GetFileEncSHA256(), media.GetFileLength()
+	f := whatsapp.MediaOf(msg, m.Timestamp.UTC())
+	m.MediaType, m.Filename, m.URL, m.MediaKey, m.FileSHA256, m.FileEncSHA256, m.FileLength =
+		f.Type, f.Filename, f.URL, f.MediaKey, f.FileSHA256, f.FileEncSHA256, f.FileLength
 }
 
-// newStoredMessage turns a WhatsApp message into a messages row. ok is false when it has neither
-// text nor media, which the hub does not keep.
 func newStoredMessage(id, chatJID, sender string, timestamp time.Time, isFromMe bool, msg *waE2E.Message) (store.Message, bool) {
 	m := store.Message{ID: id, ChatJID: chatJID, Sender: sender, Timestamp: timestamp, IsFromMe: isFromMe,
-		Content: extractTextContent(msg), ForwardingScore: forwardingScore(msg)}
+		Content: whatsapp.Text(msg), ForwardingScore: whatsapp.ForwardingScore(msg)}
 	mediaFields(&m, msg)
 	return m, m.Content != "" || m.MediaType != ""
 }
@@ -171,7 +121,6 @@ func (ss *session) handleMessage(ctx context.Context, msg *events.Message) {
 	}
 }
 
-// applyEditOrRevoke updates the stored message an incoming edit or delete for everyone points to.
 // The row may be keyed by phone number or by LID, in the chat and in the sender, so every known
 // spelling is matched.
 func (ss *session) applyEditOrRevoke(ctx context.Context, msg *events.Message, pm *waE2E.ProtocolMessage) {
@@ -192,7 +141,7 @@ func (ss *session) applyEditOrRevoke(ctx context.Context, msg *events.Message, p
 	target := pm.GetKey().GetID()
 	var err error
 	if pm.GetType() == waE2E.ProtocolMessage_MESSAGE_EDIT {
-		_, err = ss.store.ApplyEdit(ctx, ss.tenant, chats, target, by, extractTextContent(pm.GetEditedMessage()), at)
+		_, err = ss.store.ApplyEdit(ctx, ss.tenant, chats, target, by, whatsapp.Text(pm.GetEditedMessage()), at)
 	} else {
 		_, err = ss.store.ApplyRevoke(ctx, ss.tenant, chats, target, by, at)
 	}
@@ -201,19 +150,8 @@ func (ss *session) applyEditOrRevoke(ctx context.Context, msg *events.Message, p
 	}
 }
 
-// isFallbackName tells a made-up name from a real one, so a real name replaces it when one
-// appears: "Group <id>" for a group, a number for a person.
-func isFallbackName(name string, jid types.JID) bool {
-	if jid.Server == types.GroupServer {
-		return name == "" || name == "Group "+jid.User
-	}
-	return strings.Trim(name, "0123456789") == ""
-}
-
-// chatName picks the chat name: the stored one, the group name a history sync carries
-// (historyName), the group name from the network, or the contact name, with the number last.
 func (ss *session) chatName(ctx context.Context, jid types.JID, historyName string) string {
-	if c, err := ss.store.GetChat(ctx, ss.tenant, jid.String()); err == nil && !isFallbackName(c.Name, jid) {
+	if c, err := ss.store.GetChat(ctx, ss.tenant, jid.String()); err == nil && !whatsapp.IsFallbackName(c.Name, jid) {
 		return c.Name
 	}
 	if jid.Server != types.GroupServer {
@@ -242,8 +180,6 @@ type historyWaiter struct {
 	done    chan struct{}
 }
 
-// historySender is the stored sender of a history message: the participant in a group, the owner
-// for the owner's messages, otherwise the other person in the chat.
 func (ss *session) historySender(chat types.JID, msg *waHistorySync.HistorySyncMsg) string {
 	key := msg.GetMessage().GetKey()
 	if key.GetFromMe() {
@@ -330,7 +266,7 @@ func (ss *session) handleHistorySync(ctx context.Context, hs *events.HistorySync
 	ss.log.Info("history sync stored", "tenant", ss.tenant, "messages", stored)
 }
 
-// storePollVote stores the decrypted vote of a poll the hub sent. Each vote carries the full
+// Each vote carries the full
 // selection and replaces the previous one.
 func (ss *session) storePollVote(ctx context.Context, msg *events.Message) {
 	vote, err := ss.wa.DecryptPollVote(ctx, msg)

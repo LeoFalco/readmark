@@ -20,16 +20,15 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// SendRequest is a text message. ReplyTo is the ID of a stored message to quote; Mentions are
+// ReplyTo is the ID of a stored message to quote; Mentions are
 // phone numbers or JIDs, each of which the text must name as "@<number>".
 type SendRequest struct {
-	Recipient string
-	Message   string
-	ReplyTo   string
-	Mentions  []string
+	Recipient string   `json:"recipient"`
+	Message   string   `json:"message"`
+	ReplyTo   string   `json:"reply_to,omitempty"`
+	Mentions  []string `json:"mentions,omitempty"`
 }
 
-// SendMessage sends a text message and stores it.
 func (s *Service) SendMessage(ctx context.Context, tenantID uuid.UUID, req SendRequest) (string, error) {
 	ss, err := s.session(tenantID)
 	if err != nil {
@@ -37,7 +36,7 @@ func (s *Service) SendMessage(ctx context.Context, tenantID uuid.UUID, req SendR
 	}
 	to, err := whatsapp.ToJID(req.Recipient)
 	if err != nil {
-		return "", fmt.Errorf("invalid recipient: %w", err)
+		return "", badInput("invalid recipient: %w", err)
 	}
 	msg := &waE2E.Message{Conversation: proto.String(req.Message)}
 	if req.ReplyTo != "" || len(req.Mentions) > 0 {
@@ -55,7 +54,7 @@ func (ss *session) contextInfo(ctx context.Context, replyTo string, mentions []s
 	for _, m := range mentions {
 		jid, err := whatsapp.ToJID(m)
 		if err != nil {
-			return nil, fmt.Errorf("invalid mention %q: %w", m, err)
+			return nil, badInput("invalid mention %q: %w", m, err)
 		}
 		info.MentionedJID = append(info.MentionedJID, jid.String())
 	}
@@ -64,7 +63,7 @@ func (ss *session) contextInfo(ctx context.Context, replyTo string, mentions []s
 	}
 	quoted, err := ss.store.FindMessage(ctx, ss.tenant, replyTo, "")
 	if errors.Is(err, store.ErrNotFound) {
-		return nil, fmt.Errorf("message to reply not found: %s", replyTo)
+		return nil, badInput("message to reply not found: %s", replyTo)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to load message to reply %s: %w", replyTo, err)
@@ -123,15 +122,6 @@ func mediaForName(name string) (whatsmeow.MediaType, string) {
 	return whatsmeow.MediaDocument, "application/octet-stream"
 }
 
-var mediaTypes = map[string]whatsmeow.MediaType{
-	"image":    whatsmeow.MediaImage,
-	"video":    whatsmeow.MediaVideo,
-	"audio":    whatsmeow.MediaAudio,
-	"document": whatsmeow.MediaDocument,
-}
-
-// FileRequest is a file to send. Its kind (image, video, voice note for Ogg Opus, otherwise
-// document) comes from the extension of Filename.
 type FileRequest struct {
 	Recipient string
 	Filename  string
@@ -139,7 +129,6 @@ type FileRequest struct {
 	Caption   string
 }
 
-// SendFile uploads a file and sends it.
 func (s *Service) SendFile(ctx context.Context, tenantID uuid.UUID, req FileRequest) (string, error) {
 	ss, err := s.session(tenantID)
 	if err != nil {
@@ -147,7 +136,7 @@ func (s *Service) SendFile(ctx context.Context, tenantID uuid.UUID, req FileRequ
 	}
 	to, err := whatsapp.ToJID(req.Recipient)
 	if err != nil {
-		return "", fmt.Errorf("invalid recipient: %w", err)
+		return "", badInput("invalid recipient: %w", err)
 	}
 	kind, mimeType := mediaForName(req.Filename)
 	msg, err := ss.buildMediaMessage(ctx, req.Data, kind, mimeType, filepath.Base(req.Filename), req.Caption)
@@ -157,8 +146,6 @@ func (s *Service) SendFile(ctx context.Context, tenantID uuid.UUID, req FileRequ
 	return ss.deliver(ctx, req.Recipient, to, msg)
 }
 
-// buildMediaMessage uploads data and builds a message of the given kind, with the caption and,
-// for a document, the title.
 func (ss *session) buildMediaMessage(ctx context.Context, data []byte, kind whatsmeow.MediaType, mimeType, title, caption string) (*waE2E.Message, error) {
 	switch {
 	case len(data) == 0:
@@ -170,7 +157,7 @@ func (ss *session) buildMediaMessage(ctx context.Context, data []byte, kind what
 	var waveform []byte
 	if kind == whatsmeow.MediaAudio {
 		var err error
-		if seconds, waveform, err = analyzeOggOpus(data); err != nil {
+		if seconds, waveform, err = whatsapp.AnalyzeOggOpus(data); err != nil {
 			return nil, fmt.Errorf("audio must be Ogg Opus: %w", err)
 		}
 	}
@@ -206,41 +193,14 @@ func (ss *session) buildMediaMessage(ctx context.Context, data []byte, kind what
 	}}, nil
 }
 
-// contextInfoField points at the ContextInfo of the content types the hub stores and can forward.
-func contextInfoField(msg *waE2E.Message) **waE2E.ContextInfo {
-	switch {
-	case msg == nil:
-		return nil
-	case msg.ExtendedTextMessage != nil:
-		return &msg.ExtendedTextMessage.ContextInfo
-	case msg.ImageMessage != nil:
-		return &msg.ImageMessage.ContextInfo
-	case msg.VideoMessage != nil:
-		return &msg.VideoMessage.ContextInfo
-	case msg.AudioMessage != nil:
-		return &msg.AudioMessage.ContextInfo
-	case msg.DocumentMessage != nil:
-		return &msg.DocumentMessage.ContextInfo
-	}
-	return nil
-}
-
-// forwardingScore is how many times the message was already forwarded.
-func forwardingScore(msg *waE2E.Message) uint32 {
-	if f := contextInfoField(msg); f != nil {
-		return (*f).GetForwardingScore()
-	}
-	return 0
-}
-
 func (ss *session) storedInChat(ctx context.Context, chatJID, messageID string) (store.Message, types.JID, error) {
 	chat, err := whatsapp.ParseChatJID(chatJID)
 	if err != nil {
-		return store.Message{}, chat, fmt.Errorf("invalid chat_jid: %w", err)
+		return store.Message{}, chat, badInput("invalid chat_jid: %w", err)
 	}
 	m, err := ss.store.GetMessage(ctx, ss.tenant, chatJID, messageID)
 	if errors.Is(err, store.ErrNotFound) {
-		return m, chat, fmt.Errorf("message not found: %s", messageID)
+		return m, chat, badInput("message not found: %s", messageID)
 	}
 	if err != nil {
 		return m, chat, fmt.Errorf("failed to load message %s: %w", messageID, err)
@@ -248,8 +208,6 @@ func (ss *session) storedInChat(ctx context.Context, chatJID, messageID string) 
 	return m, chat, nil
 }
 
-// Forward sends a stored message to recipient with WhatsApp's "Forwarded" label. Media is
-// downloaded and uploaded again.
 func (s *Service) Forward(ctx context.Context, tenantID uuid.UUID, chatJID, messageID, recipient string) (string, error) {
 	ss, err := s.session(tenantID)
 	if err != nil {
@@ -257,7 +215,7 @@ func (s *Service) Forward(ctx context.Context, tenantID uuid.UUID, chatJID, mess
 	}
 	to, err := whatsapp.ToJID(recipient)
 	if err != nil {
-		return "", fmt.Errorf("invalid recipient: %w", err)
+		return "", badInput("invalid recipient: %w", err)
 	}
 	original, _, err := ss.storedInChat(ctx, chatJID, messageID)
 	if err != nil {
@@ -270,16 +228,14 @@ func (s *Service) Forward(ctx context.Context, tenantID uuid.UUID, chatJID, mess
 			return "", fmt.Errorf("error downloading media to forward: %w", err)
 		}
 		_, mimeType := mediaForName(original.Filename)
-		if msg, err = ss.buildMediaMessage(ctx, data, mediaTypes[original.MediaType], mimeType, original.Filename, original.Content); err != nil {
+		if msg, err = ss.buildMediaMessage(ctx, data, downloadable(original).GetMediaType(), mimeType, original.Filename, original.Content); err != nil {
 			return "", err
 		}
 	}
-	*contextInfoField(msg) = &waE2E.ContextInfo{IsForwarded: proto.Bool(true), ForwardingScore: proto.Uint32(original.ForwardingScore + 1)}
-	resp, err := ss.wa.SendMessage(ctx, to, msg)
-	if err != nil {
-		return "", ss.explain(fmt.Errorf("error sending message: %w", err))
+	*whatsapp.ContextInfoField(msg) = &waE2E.ContextInfo{IsForwarded: proto.Bool(true), ForwardingScore: proto.Uint32(original.ForwardingScore + 1)}
+	if _, err := ss.deliver(ctx, recipient, to, msg); err != nil {
+		return "", err
 	}
-	ss.storeSent(ctx, to, resp, msg)
 	return fmt.Sprintf("Message forwarded to %s", recipient), nil
 }
 
@@ -315,7 +271,6 @@ func (ss *session) ownMessage(ctx context.Context, chatJID, messageID string) (s
 	return m, chat, nil
 }
 
-// Edit replaces the text of a text message the owner sent within EditWindow.
 func (s *Service) Edit(ctx context.Context, tenantID uuid.UUID, chatJID, messageID, text string) (string, error) {
 	ss, err := s.session(tenantID)
 	if err != nil {
@@ -327,8 +282,8 @@ func (s *Service) Edit(ctx context.Context, tenantID uuid.UUID, chatJID, message
 		return "", err
 	case m.MediaType != "":
 		return "", errors.New("only text messages can be edited")
-	case time.Since(m.Timestamp) > EditWindow:
-		return "", fmt.Errorf("message is older than %.0f minutes and can no longer be edited", EditWindow.Minutes())
+	case time.Since(m.Timestamp) > whatsapp.EditWindow:
+		return "", fmt.Errorf("message is older than %.0f minutes and can no longer be edited", whatsapp.EditWindow.Minutes())
 	}
 	edit := ss.wa.BuildEdit(chat, messageID, &waE2E.Message{Conversation: proto.String(text)})
 	if _, err := ss.wa.SendMessage(ctx, chat, edit); err != nil {
@@ -340,7 +295,6 @@ func (s *Service) Edit(ctx context.Context, tenantID uuid.UUID, chatJID, message
 	return "message edited", nil
 }
 
-// Delete deletes for everyone a message the owner sent within DeleteWindow.
 func (s *Service) Delete(ctx context.Context, tenantID uuid.UUID, chatJID, messageID string) (string, error) {
 	ss, err := s.session(tenantID)
 	if err != nil {
@@ -350,9 +304,9 @@ func (s *Service) Delete(ctx context.Context, tenantID uuid.UUID, chatJID, messa
 	switch {
 	case err != nil:
 		return "", err
-	case time.Since(m.Timestamp) > DeleteWindow:
+	case time.Since(m.Timestamp) > whatsapp.DeleteWindow:
 		// The other phones ignore a later revoke, so sending it would only erase the local copy.
-		return "", fmt.Errorf("message is older than %.0f hours and can no longer be deleted for everyone", DeleteWindow.Hours())
+		return "", fmt.Errorf("message is older than %.0f hours and can no longer be deleted for everyone", whatsapp.DeleteWindow.Hours())
 	}
 	if _, err := ss.wa.SendMessage(ctx, chat, ss.wa.BuildRevoke(chat, types.EmptyJID, messageID)); err != nil {
 		return "", ss.explain(fmt.Errorf("error sending delete: %w", err))
@@ -372,7 +326,7 @@ func (s *Service) MarkRead(ctx context.Context, tenantID uuid.UUID, chatJID stri
 	}
 	chat, err := whatsapp.ParseChatJID(chatJID)
 	if err != nil {
-		return "", fmt.Errorf("invalid chat_jid: %w", err)
+		return "", badInput("invalid chat_jid: %w", err)
 	}
 	unread, err := ss.store.UnreadMessages(ctx, tenantID, chatJID)
 	if err != nil {
@@ -409,7 +363,6 @@ func (s *Service) MarkRead(ctx context.Context, tenantID uuid.UUID, chatJID stri
 	return fmt.Sprintf("%d message(s) marked as read", len(unread)), nil
 }
 
-// Media is a downloaded file.
 type Media struct {
 	Data      []byte
 	MediaType string
@@ -417,8 +370,6 @@ type Media struct {
 	Mimetype  string
 }
 
-// DownloadMedia downloads the media of a stored message. When the CDN URL expired, it asks the
-// phone to upload the file again.
 func (s *Service) DownloadMedia(ctx context.Context, tenantID uuid.UUID, chatJID, messageID string) (Media, error) {
 	ss, err := s.session(tenantID)
 	if err != nil {
@@ -444,25 +395,9 @@ func (s *Service) DownloadMedia(ctx context.Context, tenantID uuid.UUID, chatJID
 	return Media{Data: data, MediaType: m.MediaType, Filename: m.Filename, Mimetype: mimeType}, nil
 }
 
-// downloadable implements whatsmeow.DownloadableMessage for a stored message.
-type downloadable struct{ store.Message }
-
-func (d downloadable) GetDirectPath() string             { return directPathFromURL(d.URL) }
-func (d downloadable) GetURL() string                    { return d.URL }
-func (d downloadable) GetMediaKey() []byte               { return d.MediaKey }
-func (d downloadable) GetFileLength() uint64             { return d.FileLength }
-func (d downloadable) GetFileSHA256() []byte             { return d.FileSHA256 }
-func (d downloadable) GetFileEncSHA256() []byte          { return d.FileEncSHA256 }
-func (d downloadable) GetMediaType() whatsmeow.MediaType { return mediaTypes[d.MediaType] }
-
-// directPathFromURL recovers the direct path from a CDN URL. The query stays: whatsmeow appends
-// "&hash=..." to the direct path, and the CDN checks oh and oe.
-func directPathFromURL(url string) string {
-	_, pathPart, ok := strings.Cut(url, ".net/")
-	if !ok {
-		return url
-	}
-	return "/" + pathPart
+func downloadable(m store.Message) whatsapp.Media {
+	return whatsapp.Media{Type: m.MediaType, Filename: m.Filename, URL: m.URL, MediaKey: m.MediaKey,
+		FileSHA256: m.FileSHA256, FileEncSHA256: m.FileEncSHA256, FileLength: m.FileLength}
 }
 
 func (ss *session) download(ctx context.Context, m store.Message) ([]byte, error) {
@@ -476,7 +411,7 @@ func (ss *session) download(ctx context.Context, m store.Message) ([]byte, error
 	case m.FileLength > MaxFileSize:
 		return nil, fmt.Errorf("file too large: %d bytes (at most %d)", m.FileLength, MaxFileSize)
 	}
-	data, err := ss.wa.Download(ctx, downloadable{m})
+	data, err := ss.wa.Download(ctx, downloadable(m))
 	if errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith403) ||
 		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith404) ||
 		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith410) {
@@ -489,12 +424,10 @@ func (ss *session) download(ctx context.Context, m store.Message) ([]byte, error
 	return data, nil
 }
 
-// retryMediaDownload asks the phone to upload the media again, waits for the notification, stores
-// the new path and downloads again.
 func (ss *session) retryMediaDownload(ctx context.Context, m store.Message) ([]byte, error) {
 	chat, err := types.ParseJID(m.ChatJID)
 	if err != nil {
-		return nil, fmt.Errorf("invalid chat JID: %w", err)
+		return nil, badInput("invalid chat JID: %w", err)
 	}
 	info := &types.MessageInfo{ID: m.ID, MessageSource: types.MessageSource{
 		Chat: chat, Sender: senderJID(ctx, ss.wa, m.Sender, m.IsFromMe), IsFromMe: m.IsFromMe, IsGroup: chat.Server == types.GroupServer,
@@ -503,7 +436,7 @@ func (ss *session) retryMediaDownload(ctx context.Context, m store.Message) ([]b
 	ss.st.mediaRetryWaiters.Store(m.ID, ch)
 	defer ss.st.mediaRetryWaiters.Delete(m.ID)
 
-	waitCtx, cancel := context.WithTimeout(ctx, ss.mediaRetryTimeout)
+	waitCtx, cancel := context.WithTimeout(ctx, mediaRetryTimeout)
 	defer cancel()
 	if err := ss.wa.SendMediaRetryReceipt(waitCtx, info, m.MediaKey); err != nil {
 		return nil, fmt.Errorf("failed to send media retry receipt: %w", err)
@@ -512,7 +445,7 @@ func (ss *session) retryMediaDownload(ctx context.Context, m store.Message) ([]b
 	select {
 	case evt = <-ch:
 	case <-waitCtx.Done():
-		return nil, fmt.Errorf("phone did not answer media retry within %s (is it online?)", ss.mediaRetryTimeout)
+		return nil, fmt.Errorf("phone did not answer media retry within %s (is it online?)", mediaRetryTimeout)
 	}
 	retry, err := whatsmeow.DecryptMediaRetryNotification(evt, m.MediaKey)
 	if err != nil {
@@ -525,7 +458,7 @@ func (ss *session) retryMediaDownload(ctx context.Context, m store.Message) ([]b
 	if err := ss.store.SetMediaURL(ctx, ss.tenant, m.ChatJID, m.ID, m.URL); err != nil {
 		ss.log.Warn("store new media path", "tenant", ss.tenant, "message", m.ID, "err", err)
 	}
-	return ss.wa.Download(ctx, downloadable{m})
+	return ss.wa.Download(ctx, downloadable(m))
 }
 
 // RequestHistory asks the phone for up to count messages older than the oldest stored message of
@@ -537,10 +470,10 @@ func (s *Service) RequestHistory(ctx context.Context, tenantID uuid.UUID, chatJI
 	}
 	chat, err := whatsapp.ParseChatJID(chatJID)
 	if err != nil {
-		return "", fmt.Errorf("invalid chat_jid: %w", err)
+		return "", badInput("invalid chat_jid: %w", err)
 	}
 	if count <= 0 {
-		count = DefaultHistoryCount
+		count = whatsapp.DefaultHistoryCount
 	}
 	chatJID = chat.String()
 	oldest, err := ss.store.OldestMessage(ctx, tenantID, chatJID)
@@ -568,8 +501,8 @@ func (s *Service) RequestHistory(ctx context.Context, tenantID uuid.UUID, chatJI
 	}
 	select {
 	case <-waiter.done:
-	case <-time.After(ss.historyTimeout):
-		return fmt.Sprintf("history request sent, but the phone did not answer within %s (it must be online)", ss.historyTimeout), nil
+	case <-time.After(whatsapp.HistoryAnswerTimeout):
+		return fmt.Sprintf("history request sent, but the phone did not answer within %s (it must be online)", whatsapp.HistoryAnswerTimeout), nil
 	case <-ctx.Done():
 		return "", errors.New("history request canceled before the phone answered")
 	}
@@ -580,8 +513,6 @@ func (s *Service) RequestHistory(ctx context.Context, tenantID uuid.UUID, chatJI
 	return fmt.Sprintf("%d older message(s) stored", older), nil
 }
 
-var phoneFormatting = strings.NewReplacer("+", "", " ", "", "-", "", "(", "", ")", "")
-
 // CheckNumbers reports, one line per number, whether it is on WhatsApp and the JID WhatsApp
 // resolved for it, which can differ from the number given.
 func (s *Service) CheckNumbers(ctx context.Context, tenantID uuid.UUID, phones []string) (string, error) {
@@ -589,39 +520,6 @@ func (s *Service) CheckNumbers(ctx context.Context, tenantID uuid.UUID, phones [
 	if err != nil {
 		return "", err
 	}
-	queries := make([]string, len(phones))
-	for i, phone := range phones {
-		digits := phoneFormatting.Replace(phone)
-		if digits == "" || strings.Trim(digits, "0123456789") != "" {
-			return "", fmt.Errorf("invalid phone number %q: use digits with the country code", phone)
-		}
-		queries[i] = "+" + digits
-	}
-	resp, err := ss.wa.IsOnWhatsApp(ctx, queries)
-	if err != nil {
-		return "", ss.explain(fmt.Errorf("error checking numbers: %w", err))
-	}
-	byQuery := make(map[string]types.IsOnWhatsAppResponse, len(resp))
-	for _, info := range resp {
-		byQuery[strings.TrimPrefix(info.Query, "+")] = info
-	}
-	lines := make([]string, len(queries))
-	for i, q := range queries {
-		number := q[1:]
-		info, ok := byQuery[number]
-		if !ok || !info.IsIn {
-			lines[i] = number + ": not on WhatsApp"
-			continue
-		}
-		// With LID addressing the JID is the LID, and the phone number JID comes separately.
-		jid := info.PhoneNumber
-		if jid.IsEmpty() {
-			jid = info.JID
-		}
-		lines[i] = fmt.Sprintf("%s: on WhatsApp as %s", number, jid)
-		if v := info.VerifiedName; v != nil && v.Details.GetVerifiedName() != "" {
-			lines[i] += fmt.Sprintf(", business %q (verified level: %s)", v.Details.GetVerifiedName(), v.VerifiedLevel)
-		}
-	}
-	return strings.Join(lines, "\n"), nil
+	message, err := whatsapp.CheckNumbers(ctx, ss.wa, phones)
+	return message, ss.explain(err)
 }

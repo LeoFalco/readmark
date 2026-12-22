@@ -29,13 +29,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 )
 
-// Scopes.
 const (
 	ScopeRead = "wa:read"
 	ScopeSend = "wa:send"
 )
 
-// Lifetimes.
 const (
 	CodeTTL         = 60 * time.Second
 	AccessTokenTTL  = time.Hour
@@ -50,43 +48,31 @@ const (
 	codePrefix    = "hub_ac_"
 )
 
-// TenantIDKey is the TokenInfo.Extra key holding the tenant id (a uuid string).
-const TenantIDKey = "tenant_id"
+// tenantIDKey is the TokenInfo.Extra key holding the tenant id (a uuid string).
+const tenantIDKey = "tenant_id"
 
 var supportedScopes = []string{ScopeRead, ScopeSend}
 
-// Sessions is the browser session of the consent screen; *login.Service implements it.
-type Sessions interface {
-	CurrentUser(r *http.Request) (login.User, bool)
-	CSRFToken(u login.User) string
-	CheckCSRF(r *http.Request, u login.User) bool
-}
-
-// Config configures the Server.
 type Config struct {
 	Pool *pgxpool.Pool
 	// BaseURL is the public URL of the service, without a trailing slash. It is the issuer; the
 	// protected resource is BaseURL + "/mcp".
-	BaseURL  string
-	Sessions Sessions
+	BaseURL string
+	// Sessions is the browser session of the consent screen.
+	Sessions *login.Service
 	// AllowRegister, when set, is asked before each dynamic client registration; returning false
-	// answers 429. Hook for a rate limiter.
-	AllowRegister func(r *http.Request) bool
-	// Now is the clock; nil means time.Now.
-	Now func() time.Time
+	// answers 429 with retryAfter. Hook for a rate limiter.
+	AllowRegister func(r *http.Request) (ok bool, retryAfter time.Duration)
 }
 
-// Server is the authorization server.
 type Server struct {
 	pool          *pgxpool.Pool
 	baseURL       string
 	resource      string
-	sessions      Sessions
-	allowRegister func(r *http.Request) bool
-	now           func() time.Time
+	sessions      *login.Service
+	allowRegister func(r *http.Request) (bool, time.Duration)
 }
 
-// New checks cfg and returns the Server.
 func New(cfg Config) (*Server, error) {
 	if cfg.Pool == nil || cfg.Sessions == nil {
 		return nil, errors.New("oauth: pool and sessions are required")
@@ -102,23 +88,14 @@ func New(cfg Config) (*Server, error) {
 		resource:      base + "/mcp",
 		sessions:      cfg.Sessions,
 		allowRegister: cfg.AllowRegister,
-		now:           cfg.Now,
-	}
-	if s.now == nil {
-		s.now = time.Now
 	}
 	return s, nil
 }
 
-// Resource returns the protected resource identifier, BaseURL + "/mcp".
-func (s *Server) Resource() string { return s.resource }
-
-// ResourceMetadataURL returns the URL of the protected resource metadata.
 func (s *Server) ResourceMetadataURL() string {
 	return s.baseURL + "/.well-known/oauth-protected-resource/mcp"
 }
 
-// Register adds the authorization server routes to mux.
 func (s *Server) Register(mux *http.ServeMux) {
 	prm := auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
 		Resource:               s.resource,

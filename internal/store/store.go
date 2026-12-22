@@ -13,15 +13,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// ErrNotFound is returned when a requested row does not exist for the tenant.
 var ErrNotFound = errors.New("store: not found")
 
-// Store reads and writes tenant data.
 type Store struct {
 	pool *pgxpool.Pool
 }
 
-// New returns a Store on pool. The pool's role must not bypass row level security in production.
+// The pool's role must not bypass row level security in production.
 func New(pool *pgxpool.Pool) *Store {
 	return &Store{pool: pool}
 }
@@ -30,15 +28,13 @@ func (s *Store) tenant(ctx context.Context, tenantID uuid.UUID, fn func(pgx.Tx) 
 	return db.WithTenant(ctx, s.pool, tenantID, fn)
 }
 
-// Chat is a row of chats.
 type Chat struct {
 	JID             string
 	Name            string
 	LastMessageTime time.Time
-	LastRead        *time.Time
 }
 
-// Message is a row of messages. Sender is the user part of the sender JID.
+// Sender is the user part of the sender JID.
 type Message struct {
 	ID              string
 	ChatJID         string
@@ -69,7 +65,6 @@ type Contact struct {
 	BusinessName string
 }
 
-// StoreChat creates the chat or updates its name and last message time. It never clears last_read.
 func (s *Store) StoreChat(ctx context.Context, tenantID uuid.UUID, c Chat) error {
 	return s.tenant(ctx, tenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx,
@@ -89,7 +84,6 @@ func (s *Store) StoreMessage(ctx context.Context, tenantID uuid.UUID, m Message)
 	return s.StoreMessages(ctx, tenantID, []Message{m})
 }
 
-// StoreMessages stores several messages as StoreMessage does, in one transaction.
 func (s *Store) StoreMessages(ctx context.Context, tenantID uuid.UUID, msgs []Message) error {
 	if len(msgs) == 0 {
 		return nil
@@ -130,7 +124,6 @@ func putMessage(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, m Message) e
 	return err
 }
 
-// UpsertContact creates or replaces a contact's names. An empty name keeps the stored one.
 func (s *Store) UpsertContact(ctx context.Context, tenantID uuid.UUID, c Contact) error {
 	return s.tenant(ctx, tenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx,

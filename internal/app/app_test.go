@@ -15,6 +15,7 @@ import (
 	"github.com/LeoFalco/hub/internal/db"
 	"github.com/LeoFalco/hub/internal/db/dbtest"
 	"github.com/LeoFalco/hub/internal/oauth"
+	"github.com/LeoFalco/hub/internal/sessions"
 	"github.com/LeoFalco/hub/internal/store"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -40,7 +41,7 @@ func TestHealthz(t *testing.T) {
 	}
 }
 
-// apiToken creates a personal API token for a new signed-in tenant.
+// apiToken creates a personal API token of tenant with scopes.
 func apiToken(t *testing.T, h *harness, tenant uuid.UUID, scopes ...string) string {
 	t.Helper()
 	_, plain, err := h.app.OAuth.CreateAPIToken(h.ctx, tenant, uuid.Nil, "test", scopes)
@@ -177,10 +178,15 @@ func TestConfigFromEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.DeviceDatabaseURL != c.DatabaseURL || c.BaseURL != "https://hub.example" || c.MaxTenants != 20 ||
-		c.Retention != 168*time.Hour || c.Addr != ":8080" || c.RequestsPerMinute != 60 || c.SendsPerDay != 200 ||
-		c.RegistersPerHour != 10 || c.AllowRLSBypass || c.TrustProxy || c.MCPSessionIdle != 30*time.Minute ||
-		c.MCPMaxSessions != 20 {
+	// What is unset falls back: the device store to the main database, each limit to its own
+	// default, the switches to off. The base URL loses its trailing slash.
+	if c.DeviceDatabaseURL != c.DatabaseURL || c.BaseURL != "https://hub.example" || c.AllowRLSBypass || c.TrustProxy {
+		t.Fatalf("unset settings: %+v", c)
+	}
+	if c.MaxTenants != sessions.DefaultMaxTenants || c.MaxAccounts != app.DefaultMaxAccounts || c.Retention != app.DefaultRetention ||
+		c.Addr != app.DefaultAddr || c.RequestsPerMinute != app.DefaultRequestsPerMinute || c.SendsPerDay != app.DefaultSendsPerDay ||
+		c.RegistersPerHour != app.DefaultRegistersPerHour || c.MCPSessionIdle != app.DefaultMCPSessionIdle ||
+		c.MCPMaxSessions != app.DefaultMCPMaxSessions {
 		t.Fatalf("defaults: %+v", c)
 	}
 	env["HUB_MCP_SESSION_IDLE"], env["HUB_MCP_MAX_SESSIONS"] = "45m", "5"

@@ -29,24 +29,16 @@ import (
 
 // Options are the parts tests replace.
 type Options struct {
-	// Factory creates the WhatsApp clients. Required.
 	Factory sessions.ClientFactory
 	// Providers, when set, replace the GitHub and Google providers built from the Config.
 	Providers []login.Provider
-	// LoginHTTPClient is used for the upstream login calls; nil means the default.
-	LoginHTTPClient *http.Client
-	// Now is the clock of the OAuth server, login, rate limits and retention; nil means time.Now.
-	Now func() time.Time
 	// MCPPollInterval is how often wait_for_messages checks the store; 0 means its default.
 	MCPPollInterval time.Duration
-	// JobInterval is how often the background jobs run; 0 means an hour.
-	JobInterval time.Duration
-	// Ticker drives the background jobs; nil means real time.
-	Ticker jobs.Ticker
-	Log    *slog.Logger
+	Log             *slog.Logger
 }
 
-// App is the wired service.
+const jobInterval = time.Hour
+
 type App struct {
 	Config   Config
 	Pool     *pgxpool.Pool
@@ -60,8 +52,7 @@ type App struct {
 	// dynamic client registrations per IP.
 	Requests, Sends, Registers *ratelimit.Limiter
 	// MCP serves /mcp; Serve closes its sessions on shutdown.
-	MCP *hubmcp.Handler
-	// Handler serves every route.
+	MCP     *hubmcp.Handler
 	Handler http.Handler
 
 	opts Options
@@ -73,21 +64,15 @@ func New(cfg Config, pool *pgxpool.Pool, opts Options) (*App, error) {
 	if opts.Factory == nil {
 		return nil, errors.New("app: no WhatsApp client factory")
 	}
-	if opts.Now == nil {
-		opts.Now = time.Now
-	}
-	if opts.JobInterval <= 0 {
-		opts.JobInterval = time.Hour
-	}
 	log := opts.Log
 	if log == nil {
 		log = slog.Default()
 	}
 	a := &App{Config: cfg, Pool: pool, opts: opts, log: log}
 	a.Store = store.New(pool)
-	a.Requests = ratelimit.New(cfg.RequestsPerMinute, time.Minute, opts.Now)
-	a.Sends = ratelimit.New(cfg.SendsPerDay, 24*time.Hour, opts.Now)
-	a.Registers = ratelimit.New(cfg.RegistersPerHour, time.Hour, opts.Now)
+	a.Requests = ratelimit.New(cfg.RequestsPerMinute, time.Minute, time.Now)
+	a.Sends = ratelimit.New(cfg.SendsPerDay, 24*time.Hour, time.Now)
+	a.Registers = ratelimit.New(cfg.RegistersPerHour, time.Hour, time.Now)
 
 	// The manager's event hook and the bridge's client source point at each other.
 	var br *bridge.Service
@@ -107,10 +92,10 @@ func New(cfg Config, pool *pgxpool.Pool, opts Options) (*App, error) {
 	providers := opts.Providers
 	if providers == nil {
 		if cfg.GitHubClientID != "" {
-			providers = append(providers, login.GitHub(cfg.GitHubClientID, cfg.GitHubSecret, "https://api.github.com"))
+			providers = append(providers, login.GitHub(cfg.GitHubClientID, cfg.GitHubSecret))
 		}
 		if cfg.GoogleClientID != "" {
-			providers = append(providers, login.Google(cfg.GoogleClientID, cfg.GoogleSecret, "https://openidconnect.googleapis.com/v1/userinfo"))
+			providers = append(providers, login.Google(cfg.GoogleClientID, cfg.GoogleSecret))
 		}
 	}
 	if len(providers) == 0 {
@@ -118,24 +103,18 @@ func New(cfg Config, pool *pgxpool.Pool, opts Options) (*App, error) {
 	}
 	var err error
 	a.Login, err = login.New(login.Config{Pool: pool, BaseURL: cfg.BaseURL, SessionKey: cfg.SessionKey,
-		Providers: providers, MaxTenants: cfg.MaxAccounts, HTTPClient: opts.LoginHTTPClient, Now: opts.Now})
+		Providers: providers, MaxAccounts: cfg.MaxAccounts})
 	if err != nil {
 		return nil, err
 	}
-	a.OAuth, err = oauth.New(oauth.Config{Pool: pool, BaseURL: cfg.BaseURL, Sessions: a.Login, Now: opts.Now,
-		AllowRegister: func(r *http.Request) bool {
-			ok, _ := a.Registers.Allow(ratelimit.ClientIP(r, cfg.TrustProxy))
-			return ok
+	a.OAuth, err = oauth.New(oauth.Config{Pool: pool, BaseURL: cfg.BaseURL, Sessions: a.Login,
+		AllowRegister: func(r *http.Request) (bool, time.Duration) {
+			return a.Registers.Allow(ratelimit.ClientIP(r, cfg.TrustProxy))
 		}})
 	if err != nil {
 		return nil, err
 	}
-	var links []web.Provider
-	for _, p := range providers {
-		links = append(links, web.Provider{Name: p.Name, Label: p.Label})
-	}
-	a.Panel, err = web.New(web.Config{Pool: pool, BaseURL: cfg.BaseURL, Login: a.Login, Sessions: a.Sessions, OAuth: a.OAuth,
-		Bridge: br, Providers: links, MaxTenants: cfg.MaxTenants, MaxAccounts: cfg.MaxAccounts, Log: log})
+	a.Panel, err = web.New(web.Config{BaseURL: cfg.BaseURL, Login: a.Login, Sessions: a.Sessions, OAuth: a.OAuth, Providers: providers, Retention: cfg.Retention, Log: log})
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +151,6 @@ func livez(w http.ResponseWriter, _ *http.Request) {
 	fmt.Fprintln(w, "ok")
 }
 
-// healthz answers 200 when the database answers a ping, 503 otherwise. It needs no auth.
 func (a *App) healthz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
@@ -186,11 +164,11 @@ func (a *App) healthz(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintln(w, "ok")
 }
 
-// Jobs returns the background jobs: retention and OAuth cleanup.
-func (a *App) Jobs() []jobs.Job {
+func (a *App) jobs() []jobs.Job {
 	return []jobs.Job{
-		jobs.Retention(a.Store, a.Config.Retention, a.opts.JobInterval, a.opts.Now, a.log),
-		{Name: "oauth-cleanup", Interval: a.opts.JobInterval, Run: a.OAuth.Cleanup},
+		jobs.Retention(a.Store, a.Config.Retention, jobInterval, time.Now, a.log),
+		{Name: "oauth-cleanup", Interval: jobInterval, Run: a.OAuth.Cleanup},
+		{Name: "login-cleanup", Interval: jobInterval, Run: a.Login.Cleanup},
 	}
 }
 
@@ -210,7 +188,7 @@ func (a *App) Serve(ctx context.Context, ln net.Listener, shutdownTimeout time.D
 	jobsCtx, stopJobs := context.WithCancel(context.Background())
 	jobsDone := make(chan struct{})
 	go func() {
-		jobs.Run(jobsCtx, a.log, a.opts.Ticker, a.Jobs()...)
+		jobs.Run(jobsCtx, a.log, jobs.RealTicker, a.jobs()...)
 		close(jobsDone)
 	}()
 	defer func() {
@@ -218,7 +196,6 @@ func (a *App) Serve(ctx context.Context, ln net.Listener, shutdownTimeout time.D
 		<-jobsDone
 	}()
 
-	// Every request context derives from base, which shutdown cancels.
 	base, cancelRequests := context.WithCancel(context.Background())
 	defer cancelRequests()
 	srv := &http.Server{
@@ -250,8 +227,6 @@ func (a *App) Serve(ctx context.Context, ln net.Listener, shutdownTimeout time.D
 	return nil
 }
 
-// Run is the whole service: open and migrate the database, refuse a role that bypasses row level
-// security, open the device store, wire the app and serve on cfg.Addr until ctx ends.
 func Run(ctx context.Context, cfg Config, log *slog.Logger) error {
 	pool, err := db.Open(ctx, cfg.DatabaseURL)
 	if err != nil {

@@ -7,9 +7,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/LeoFalco/hub/internal/db"
+	"github.com/LeoFalco/hub/internal/sessions"
 )
 
-// Config is the service configuration, read from the environment by ConfigFromEnv.
 type Config struct {
 	// DatabaseURL is the hub's Postgres (HUB_DATABASE_URL). Its role must not bypass row level
 	// security unless AllowRLSBypass.
@@ -45,9 +47,7 @@ type Config struct {
 	MCPMaxSessions int
 }
 
-// Defaults of the optional settings.
 const (
-	DefaultMaxTenants        = 20
 	DefaultMaxAccounts       = 200
 	DefaultRetention         = 7 * 24 * time.Hour
 	DefaultAddr              = ":8080"
@@ -58,7 +58,6 @@ const (
 	DefaultMCPMaxSessions    = 20
 )
 
-// ConfigFromEnv reads the configuration with getenv (os.Getenv in production).
 func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	c := Config{
 		DatabaseURL:       getenv("HUB_DATABASE_URL"),
@@ -70,7 +69,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		GoogleClientID:    getenv("HUB_GOOGLE_CLIENT_ID"),
 		GoogleSecret:      getenv("HUB_GOOGLE_CLIENT_SECRET"),
 		Addr:              getenv("HUB_ADDR"),
-		AllowRLSBypass:    getenv("HUB_ALLOW_RLS_BYPASS") == "1",
+		AllowRLSBypass:    getenv(db.EnvAllowRLSBypass) == "1",
 		TrustProxy:        getenv("HUB_TRUST_PROXY") == "1",
 	}
 	var errs []error
@@ -108,35 +107,42 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		}
 		*dst = n
 	}
-	intVar("HUB_MAX_TENANTS", DefaultMaxTenants, &c.MaxTenants)
+	intVar("HUB_MAX_TENANTS", sessions.DefaultMaxTenants, &c.MaxTenants)
 	intVar("HUB_MAX_ACCOUNTS", DefaultMaxAccounts, &c.MaxAccounts)
 	intVar("HUB_RATE_REQUESTS_PER_MINUTE", DefaultRequestsPerMinute, &c.RequestsPerMinute)
 	intVar("HUB_RATE_SENDS_PER_DAY", DefaultSendsPerDay, &c.SendsPerDay)
 	intVar("HUB_RATE_REGISTERS_PER_HOUR", DefaultRegistersPerHour, &c.RegistersPerHour)
 	intVar("HUB_MCP_MAX_SESSIONS", DefaultMCPMaxSessions, &c.MCPMaxSessions)
 	if c.MaxTenants == 0 {
-		c.MaxTenants = DefaultMaxTenants
+		c.MaxTenants = sessions.DefaultMaxTenants
 	}
 	if c.MCPMaxSessions == 0 {
 		c.MCPMaxSessions = DefaultMCPMaxSessions
 	}
-	c.MCPSessionIdle = DefaultMCPSessionIdle
-	if v := getenv("HUB_MCP_SESSION_IDLE"); v != "" {
-		d, err := time.ParseDuration(v)
-		if err != nil || d < time.Minute {
-			errs = append(errs, errors.New("HUB_MCP_SESSION_IDLE must be a duration of at least 1m (e.g. 30m)"))
-		} else {
-			c.MCPSessionIdle = d
+	durVar := func(name string, def, min time.Duration, dst *time.Duration) {
+		*dst = def
+		v := getenv(name)
+		if v == "" {
+			return
 		}
-	}
-	c.Retention = DefaultRetention
-	if v := getenv("HUB_RETENTION"); v != "" {
 		d, err := time.ParseDuration(v)
-		if err != nil || d < time.Hour {
-			errs = append(errs, errors.New("HUB_RETENTION must be a duration of at least 1h (e.g. 168h)"))
-		} else {
-			c.Retention = d
+		if err != nil || d < min {
+			errs = append(errs, fmt.Errorf("%s must be a duration of at least %s (e.g. %s)", name, shortDuration(min), shortDuration(def)))
+			return
 		}
+		*dst = d
 	}
+	durVar("HUB_MCP_SESSION_IDLE", DefaultMCPSessionIdle, time.Minute, &c.MCPSessionIdle)
+	durVar("HUB_RETENTION", DefaultRetention, time.Hour, &c.Retention)
 	return c, errors.Join(errs...)
+}
+
+// shortDuration writes d without the zero units time.Duration.String keeps ("1h", not "1h0m0s").
+func shortDuration(d time.Duration) string {
+	s := d.String()
+	s = strings.TrimSuffix(s, "0s")
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return s
 }

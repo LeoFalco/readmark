@@ -1,4 +1,4 @@
-package bridge
+package whatsapp
 
 import (
 	"bytes"
@@ -8,8 +8,8 @@ import (
 	"math/rand"
 )
 
-// analyzeOggOpus reads the duration of an Ogg Opus file from the granule of its last page and generates a synthetic waveform.
-func analyzeOggOpus(data []byte) (duration uint32, waveform []byte, err error) {
+// AnalyzeOggOpus reads the duration of an Ogg Opus file from the granule of its last page and generates a synthetic waveform.
+func AnalyzeOggOpus(data []byte) (duration uint32, waveform []byte, err error) {
 	if len(data) < 4 || string(data[0:4]) != "OggS" {
 		return 0, nil, errors.New("not a valid Ogg file (missing OggS signature)")
 	}

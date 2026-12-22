@@ -17,9 +17,6 @@ import (
 // checked again on every request.
 const apiTokenInfoTTL = time.Hour
 
-// Verifier returns the go-sdk TokenVerifier for OAuth access tokens and personal API tokens. The
-// TokenInfo carries the scopes, the expiration, the user id (when known) and, in
-// Extra[TenantIDKey], the tenant id. Extra also has "client_id" (OAuth) or "api_token_id".
 func (s *Server) Verifier() auth.TokenVerifier {
 	return func(ctx context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
 		switch {
@@ -40,7 +37,7 @@ func (s *Server) verifyAccess(ctx context.Context, token string) (*auth.TokenInf
 		expires          time.Time
 	)
 	err := s.pool.QueryRow(ctx, `SELECT client_id, tenant_id, user_id, scopes, expires_at FROM oauth_tokens
-		WHERE access_hash = $1 AND revoked_at IS NULL AND expires_at > $2`, hashToken(token), s.now()).
+		WHERE access_hash = $1 AND revoked_at IS NULL AND expires_at > $2`, hashToken(token), time.Now()).
 		Scan(&clientID, &tenantID, &userID, &scopes, &expires)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, auth.ErrInvalidToken
@@ -48,12 +45,9 @@ func (s *Server) verifyAccess(ctx context.Context, token string) (*auth.TokenInf
 	if err != nil {
 		return nil, fmt.Errorf("oauth: verify token: %w", err)
 	}
-	return &auth.TokenInfo{
-		Scopes:     scopes,
-		Expiration: expires,
-		UserID:     userID.String(),
-		Extra:      map[string]any{TenantIDKey: tenantID.String(), "client_id": clientID},
-	}, nil
+	info := NewTokenInfo(tenantID, scopes, expires)
+	info.UserID = userID.String()
+	return info, nil
 }
 
 func (s *Server) verifyAPIToken(ctx context.Context, token string) (*auth.TokenInfo, error) {
@@ -69,7 +63,7 @@ func (s *Server) verifyAPIToken(ctx context.Context, token string) (*auth.TokenI
 			UPDATE api_tokens SET last_used_at = $2 FROM t
 			WHERE api_tokens.id = t.id AND (last_used_at IS NULL OR last_used_at < $2::timestamptz - interval '1 minute')
 		)
-		SELECT id, tenant_id, user_id, scopes FROM t`, hashToken(token), s.now()).
+		SELECT id, tenant_id, user_id, scopes FROM t`, hashToken(token), time.Now()).
 		Scan(&id, &tenantID, &userID, &scopes)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, auth.ErrInvalidToken
@@ -77,23 +71,22 @@ func (s *Server) verifyAPIToken(ctx context.Context, token string) (*auth.TokenI
 	if err != nil {
 		return nil, fmt.Errorf("oauth: verify api token: %w", err)
 	}
-	info := &auth.TokenInfo{
-		Scopes:     scopes,
-		Expiration: s.now().Add(apiTokenInfoTTL),
-		Extra:      map[string]any{TenantIDKey: tenantID.String(), "api_token_id": id.String()},
-	}
+	info := NewTokenInfo(tenantID, scopes, time.Now().Add(apiTokenInfoTTL))
 	if userID != nil {
 		info.UserID = userID.String()
 	}
 	return info, nil
 }
 
-// TenantID returns the tenant of a verified token.
+func NewTokenInfo(tenantID uuid.UUID, scopes []string, expires time.Time) *auth.TokenInfo {
+	return &auth.TokenInfo{Scopes: scopes, Expiration: expires, Extra: map[string]any{tenantIDKey: tenantID.String()}}
+}
+
 func TenantID(info *auth.TokenInfo) (uuid.UUID, bool) {
 	if info == nil {
 		return uuid.Nil, false
 	}
-	s, _ := info.Extra[TenantIDKey].(string)
+	s, _ := info.Extra[tenantIDKey].(string)
 	id, err := uuid.Parse(s)
 	return id, err == nil && id != uuid.Nil
 }

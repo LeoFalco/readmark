@@ -3,6 +3,7 @@ package main
 import (
 	"time"
 
+	"github.com/LeoFalco/hub/packages/whatsapp"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -40,63 +41,10 @@ func eventHandler(client *bridgeClient) func(any) {
 	}
 }
 
-func extractTextContent(msg *waE2E.Message) string {
-	switch {
-	case msg == nil:
-		return ""
-	case msg.GetConversation() != "":
-		return msg.GetConversation()
-	case msg.GetExtendedTextMessage() != nil:
-		return msg.GetExtendedTextMessage().GetText()
-	case msg.GetImageMessage() != nil:
-		return msg.GetImageMessage().GetCaption()
-	case msg.GetVideoMessage() != nil:
-		return msg.GetVideoMessage().GetCaption()
-	case msg.GetDocumentMessage() != nil:
-		return msg.GetDocumentMessage().GetCaption()
-	}
-	return ""
-}
-
-// remoteMedia is what the media messages have in common: where the file is and how to decrypt it.
-type remoteMedia interface {
-	GetURL() string
-	GetMediaKey() []byte
-	GetFileSHA256() []byte
-	GetFileEncSHA256() []byte
-	GetFileLength() uint64
-}
-
-// extractMediaInfo names the file after the message time, so a message delivered again keeps the name
-// of the file already downloaded.
-func extractMediaInfo(msg *waE2E.Message, sent time.Time) mediaInfo {
-	stamp := sent.Local().Format("20060102_150405")
-	var kind, filename string
-	var media remoteMedia
-	switch {
-	case msg.GetImageMessage() != nil:
-		kind, filename, media = "image", "image_"+stamp+".jpg", msg.GetImageMessage()
-	case msg.GetVideoMessage() != nil:
-		kind, filename, media = "video", "video_"+stamp+".mp4", msg.GetVideoMessage()
-	case msg.GetAudioMessage() != nil:
-		kind, filename, media = "audio", "audio_"+stamp+".ogg", msg.GetAudioMessage()
-	case msg.GetDocumentMessage() != nil:
-		kind, filename, media = "document", msg.GetDocumentMessage().GetFileName(), msg.GetDocumentMessage()
-		if filename == "" {
-			filename = "document_" + stamp
-		}
-	default:
-		return mediaInfo{}
-	}
-	return mediaInfo{kind, filename, media.GetURL(), media.GetMediaKey(), media.GetFileSHA256(), media.GetFileEncSHA256(), media.GetFileLength()}
-}
-
-// newStoredMessage turns a WhatsApp message into a messages row. ok is false when it has neither
-// text nor media, which the bridge does not keep.
 func newStoredMessage(id, chatJID, sender string, timestamp time.Time, isFromMe bool, msg *waE2E.Message) (m storedMessage, ok bool) {
 	m = storedMessage{
 		ID: id, ChatJID: chatJID, Sender: sender, Timestamp: timestamp, IsFromMe: isFromMe,
-		Content: extractTextContent(msg), mediaInfo: extractMediaInfo(msg, timestamp), ForwardingScore: forwardingScore(msg),
+		Content: whatsapp.Text(msg), mediaInfo: whatsapp.MediaOf(msg, timestamp.Local()), ForwardingScore: whatsapp.ForwardingScore(msg),
 	}
 	return m, m.Content != "" || m.Type != ""
 }

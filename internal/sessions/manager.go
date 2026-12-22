@@ -30,35 +30,32 @@ const (
 )
 
 var (
-	// ErrCapacity is returned by Pair when the beta's paired and pairing tenants are at the limit.
-	ErrCapacity = errors.New("sessions: no free session slot")
-	// ErrInvalidPhone is returned by Pair for a phone that is not 8 to 15 digits.
-	ErrInvalidPhone = errors.New("sessions: invalid phone number")
-	// ErrAlreadyPaired is returned by Pair for a tenant that has a device; it must log out first.
-	ErrAlreadyPaired = errors.New("sessions: tenant already paired")
-	// ErrAlreadyPairing is returned by Pair while another Pair call of the same tenant runs.
+	ErrCapacity       = errors.New("sessions: no free session slot")
+	ErrInvalidPhone   = errors.New("sessions: invalid phone number")
+	ErrAlreadyPaired  = errors.New("sessions: tenant already paired")
 	ErrAlreadyPairing = errors.New("sessions: a pairing of this tenant is already starting")
-	// ErrTenantNotFound is returned for an unknown tenant.
 	ErrTenantNotFound = errors.New("sessions: tenant not found")
 )
 
-// Options configure a Manager.
+const (
+	// clientDisplayName is what the phone shows while linking; WhatsApp accepts only
+	// "Browser (OS)" forms.
+	clientDisplayName = "Chrome (Linux)"
+	pairReadyWait     = 20 * time.Second
+)
+
+const DefaultMaxTenants = 20
+
 type Options struct {
-	// MaxTenants caps the tenants that are paired or pairing (HUB_MAX_TENANTS). Default 20.
+	// MaxTenants caps the tenants that are paired or pairing (HUB_MAX_TENANTS).
 	MaxTenants int
-	// ClientDisplayName is what the phone shows for the linked device; WhatsApp accepts only
-	// "Browser (OS)" forms. Default "Chrome (Linux)".
-	ClientDisplayName string
-	// QRWait bounds the wait for the connection to be ready to pair after Connect. Default 20s.
-	QRWait time.Duration
 	// PairTimeout is how long a pairing code waits to be typed on the phone. After it the client
 	// is dropped and the tenant goes back to unpaired, freeing the slot. Default 3 minutes.
 	PairTimeout time.Duration
 	// OnEvent, when set, receives every whatsmeow event of every tenant with the client that
 	// emitted it (the bridge hooks in here).
 	OnEvent func(tenantID uuid.UUID, client Client, evt any)
-	// Log defaults to slog.Default().
-	Log *slog.Logger
+	Log     *slog.Logger
 }
 
 // pairing is a tenant's pairing in this process: starting (client nil) or waiting for the phone.
@@ -72,7 +69,6 @@ type pairing struct {
 	qrAt time.Time
 }
 
-// Manager owns the clients of all tenants.
 type Manager struct {
 	pool    *pgxpool.Pool
 	factory ClientFactory
@@ -83,16 +79,9 @@ type Manager struct {
 	pairings map[uuid.UUID]*pairing
 }
 
-// NewManager returns a Manager whose tenant rows are in pool.
 func NewManager(pool *pgxpool.Pool, factory ClientFactory, opts Options) *Manager {
 	if opts.MaxTenants <= 0 {
-		opts.MaxTenants = 20
-	}
-	if opts.ClientDisplayName == "" {
-		opts.ClientDisplayName = "Chrome (Linux)"
-	}
-	if opts.QRWait <= 0 {
-		opts.QRWait = 20 * time.Second
+		opts.MaxTenants = DefaultMaxTenants
 	}
 	if opts.PairTimeout <= 0 {
 		opts.PairTimeout = 3 * time.Minute
@@ -104,8 +93,6 @@ func NewManager(pool *pgxpool.Pool, factory ClientFactory, opts Options) *Manage
 		clients: map[uuid.UUID]Client{}, pairings: map[uuid.UUID]*pairing{}}
 }
 
-// NormalizePhone strips spaces, dashes, dots, parentheses and a leading + and checks that what
-// remains is an international number of 8 to 15 digits.
 func NormalizePhone(phone string) (string, error) {
 	out := make([]byte, 0, len(phone))
 	for i := 0; i < len(phone); i++ {
@@ -125,7 +112,6 @@ func NormalizePhone(phone string) (string, error) {
 	return string(out), nil
 }
 
-// Client returns the running client of a tenant.
 func (m *Manager) Client(tenantID uuid.UUID) (Client, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -252,14 +238,9 @@ func (m *Manager) reserve(ctx context.Context, tenantID uuid.UUID, phone string)
 		}
 		previous.status = Status(prev)
 
-		var used int
-		if err := tx.QueryRow(ctx,
-			`SELECT count(*) FROM tenants WHERE id <> $1
-			 AND (status IN ('pairing', 'connected', 'disconnected') OR device_jid IS NOT NULL)`,
-			tenantID).Scan(&used); err != nil {
+		if full, err := m.full(ctx, tx, tenantID); err != nil {
 			return err
-		}
-		if used >= m.opts.MaxTenants {
+		} else if full {
 			return ErrCapacity
 		}
 		_, err = tx.Exec(ctx, "UPDATE tenants SET status = 'pairing', phone = NULLIF($2, '') WHERE id = $1", tenantID, phone)
@@ -269,6 +250,23 @@ func (m *Manager) reserve(ctx context.Context, tenantID uuid.UUID, phone string)
 		return previous, fmt.Errorf("sessions: reserve slot: %w", err)
 	}
 	return previous, err
+}
+
+type querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func (m *Manager) full(ctx context.Context, q querier, except uuid.UUID) (bool, error) {
+	var used int
+	err := q.QueryRow(ctx,
+		`SELECT count(*) FROM tenants WHERE id <> $1
+		 AND (status IN ('pairing', 'connected', 'disconnected') OR device_jid IS NOT NULL)`,
+		except).Scan(&used)
+	return used >= m.opts.MaxTenants, err
+}
+
+func (m *Manager) Full(ctx context.Context) (bool, error) {
+	return m.full(ctx, m.pool, uuid.Nil)
 }
 
 func (m *Manager) startPairing(ctx context.Context, tenantID uuid.UUID, phone string, p *pairing) (string, error) {
@@ -298,7 +296,7 @@ func (m *Manager) startPairing(ctx context.Context, tenantID uuid.UUID, phone st
 	}
 	select {
 	case <-ready:
-	case <-time.After(m.opts.QRWait):
+	case <-time.After(pairReadyWait):
 		client.Disconnect()
 		return "", errors.New("sessions: timed out waiting for the connection to pair")
 	case <-ctx.Done():
@@ -308,7 +306,7 @@ func (m *Manager) startPairing(ctx context.Context, tenantID uuid.UUID, phone st
 
 	var code string
 	if phone != "" {
-		code, err = client.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, m.opts.ClientDisplayName)
+		code, err = client.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, clientDisplayName)
 		if err != nil {
 			client.Disconnect()
 			return "", fmt.Errorf("sessions: pair phone: %w", err)
@@ -326,7 +324,6 @@ func (m *Manager) startPairing(ctx context.Context, tenantID uuid.UUID, phone st
 	return code, nil
 }
 
-// pairingDone forgets the tenant's pairing of client after PairSuccess.
 func (m *Manager) pairingDone(tenantID uuid.UUID, client Client) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -343,8 +340,6 @@ func (m *Manager) pairingDone(tenantID uuid.UUID, client Client) {
 	}
 }
 
-// abandonPairing drops a pairing client that did not pair (the code expired or the phone refused
-// it) and puts the tenant back to unpaired, which frees its slot.
 func (m *Manager) abandonPairing(tenantID uuid.UUID, client Client, reason string) {
 	m.mu.Lock()
 	p := m.pairings[tenantID]
@@ -373,17 +368,26 @@ func (m *Manager) abandonPairing(tenantID uuid.UUID, client Client, reason strin
 	m.opts.Log.Info("pairing abandoned", "tenant", tenantID, "reason", reason)
 }
 
-// Status returns the tenant's session status.
-func (m *Manager) Status(ctx context.Context, tenantID uuid.UUID) (Status, error) {
-	var s string
-	err := m.pool.QueryRow(ctx, "SELECT status FROM tenants WHERE id = $1", tenantID).Scan(&s)
+type State struct {
+	Status Status
+	// Phone is the paired number, digits only; empty until it is known.
+	Phone    string
+	PairedAt *time.Time
+	// Linked says a device is linked, whatever the connection status.
+	Linked bool
+}
+
+func (m *Manager) State(ctx context.Context, tenantID uuid.UUID) (State, error) {
+	var s State
+	err := m.pool.QueryRow(ctx, "SELECT status, COALESCE(phone, ''), paired_at, device_jid IS NOT NULL FROM tenants WHERE id = $1",
+		tenantID).Scan(&s.Status, &s.Phone, &s.PairedAt, &s.Linked)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrTenantNotFound
+		return s, ErrTenantNotFound
 	}
 	if err != nil {
-		return "", fmt.Errorf("sessions: status: %w", err)
+		return s, fmt.Errorf("sessions: state: %w", err)
 	}
-	return Status(s), nil
+	return s, nil
 }
 
 // Logout unlinks the tenant's device from the phone, stops its client and forgets the device,
@@ -408,6 +412,10 @@ func (m *Manager) Logout(ctx context.Context, tenantID uuid.UUID) error {
 		client.Disconnect()
 		if err != nil {
 			m.opts.Log.Warn("whatsapp logout failed; forgetting the device anyway", "tenant", tenantID, "err", err)
+		}
+		// whatsmeow sends LoggedOut only when the phone unlinks the device.
+		if m.opts.OnEvent != nil {
+			m.opts.OnEvent(tenantID, client, &events.LoggedOut{})
 		}
 	}
 
@@ -510,7 +518,6 @@ func (m *Manager) start(ctx context.Context, tenantID uuid.UUID, deviceJID strin
 	return nil
 }
 
-// stop disconnects and forgets a tenant's running client, if any.
 func (m *Manager) stop(tenantID uuid.UUID) {
 	m.mu.Lock()
 	client, ok := m.clients[tenantID]
@@ -521,7 +528,6 @@ func (m *Manager) stop(tenantID uuid.UUID) {
 	}
 }
 
-// Close disconnects every client.
 func (m *Manager) Close() {
 	m.mu.Lock()
 	clients := m.clients

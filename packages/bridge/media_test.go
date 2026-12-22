@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/LeoFalco/hub/packages/bridgeapi"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/LeoFalco/hub/packages/bridgeapi"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waMmsRetry"
 	"go.mau.fi/whatsmeow/types/events"
@@ -32,7 +32,7 @@ func storeMedia(t *testing.T, ms *MessageStore, id, chat, mediaType string) {
 	if err := ms.StoreChat(chat, "Ana", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := putMessage(ms.db, storedMessage{ID: id, ChatJID: chat, Sender: "5511999", Content: "", Timestamp: time.Now(), IsFromMe: false, mediaInfo: mediaInfo{mediaType, "file.bin", mediaURL, mediaKey, []byte("sha"), []byte("enc"), 3}}); err != nil {
+	if err := putMessage(ms.db, storedMessage{ID: id, ChatJID: chat, Sender: "5511999", Content: "", Timestamp: time.Now(), IsFromMe: false, mediaInfo: mediaInfo{Type: mediaType, Filename: "file.bin", URL: mediaURL, MediaKey: mediaKey, FileSHA256: []byte("sha"), FileEncSHA256: []byte("enc"), FileLength: 3}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -247,18 +247,5 @@ func TestWriteFileAtomic(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
 		t.Errorf("temporary file left behind: %d entries", len(entries))
-	}
-}
-
-func TestDirectPathFromURL(t *testing.T) {
-	cases := map[string]string{
-		"https://mmg.whatsapp.net/v/t62.7118-24/1_2_n.enc?ccb=11-4&oh=x": "/v/t62.7118-24/1_2_n.enc?ccb=11-4&oh=x",
-		"https://mmg.whatsapp.net/v/t62/abc.enc":                         "/v/t62/abc.enc",
-		"no-domain":                                                      "no-domain",
-	}
-	for in, want := range cases {
-		if got := directPathFromURL(in); got != want {
-			t.Errorf("directPathFromURL(%q) = %q, want %q", in, got, want)
-		}
 	}
 }

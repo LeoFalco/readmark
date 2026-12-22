@@ -26,7 +26,6 @@ func (ss *session) contactName(ctx context.Context, jid types.JID) string {
 	return c.PushName
 }
 
-// GroupParticipants lists a group's members: count, then one "name (number)" per line.
 func (s *Service) GroupParticipants(ctx context.Context, tenantID uuid.UUID, groupJID string) (string, error) {
 	ss, err := s.session(tenantID)
 	if err != nil {
@@ -47,7 +46,6 @@ func (s *Service) AddGroupParticipants(ctx context.Context, tenantID uuid.UUID, 
 	return message, ss.explain(err)
 }
 
-// LeaveGroup takes the owner out of a group.
 func (s *Service) LeaveGroup(ctx context.Context, tenantID uuid.UUID, groupJID string) (string, error) {
 	ss, err := s.session(tenantID)
 	if err != nil {
@@ -63,12 +61,12 @@ func (s *Service) SendPoll(ctx context.Context, tenantID uuid.UUID, chatJID, que
 	if err != nil {
 		return "", err
 	}
-	if question == "" || len(options) < MinPollOptions || len(options) > MaxPollOptions {
-		return "", fmt.Errorf("a poll needs a question and %d to %d options", MinPollOptions, MaxPollOptions)
+	if question == "" || len(options) < whatsapp.MinPollOptions || len(options) > whatsapp.MaxPollOptions {
+		return "", fmt.Errorf("a poll needs a question and %d to %d options", whatsapp.MinPollOptions, whatsapp.MaxPollOptions)
 	}
 	chat, err := whatsapp.ToJID(chatJID)
 	if err != nil {
-		return "", fmt.Errorf("invalid chat_jid: %w", err)
+		return "", badInput("invalid chat_jid: %w", err)
 	}
 	resp, err := ss.wa.SendMessage(ctx, chat, ss.wa.BuildPollCreation(question, options, selectable))
 	if err != nil {
@@ -81,8 +79,6 @@ func (s *Service) SendPoll(ctx context.Context, tenantID uuid.UUID, chatJID, que
 	return fmt.Sprintf("poll sent (id %s)", resp.ID), nil
 }
 
-// PollVotes lists the votes of a poll sent through the hub (the chat's latest poll when pollID is
-// empty) and, in a group, who has not voted yet.
 func (s *Service) PollVotes(ctx context.Context, tenantID uuid.UUID, chatJID, pollID string) (string, error) {
 	ss, err := s.session(tenantID)
 	if err != nil {
@@ -139,7 +135,6 @@ func (s *Service) PollVotes(ctx context.Context, tenantID uuid.UUID, chatJID, po
 	return output, nil
 }
 
-// SetTyping shows "typing", "recording" or stops it ("paused") in a chat.
 func (s *Service) SetTyping(ctx context.Context, tenantID uuid.UUID, chatJID, state string) (string, error) {
 	ss, err := s.session(tenantID)
 	if err != nil {
@@ -147,10 +142,10 @@ func (s *Service) SetTyping(ctx context.Context, tenantID uuid.UUID, chatJID, st
 	}
 	chat, err := whatsapp.ToJID(chatJID)
 	if err != nil {
-		return "", fmt.Errorf("invalid chat_jid: %w", err)
+		return "", badInput("invalid chat_jid: %w", err)
 	}
 	switch state {
-	case TypingPaused:
+	case whatsapp.TypingPaused:
 		if err := ss.wa.SendChatPresence(ctx, chat, types.ChatPresencePaused, ""); err != nil {
 			return "", ss.explain(fmt.Errorf("error stopping typing: %w", err))
 		}
@@ -159,16 +154,16 @@ func (s *Service) SetTyping(ctx context.Context, tenantID uuid.UUID, chatJID, st
 			return "", ss.explain(fmt.Errorf("typing stopped but failed to go offline: %w", err))
 		}
 		return "typing stopped", nil
-	case TypingText, TypingAudio:
+	case whatsapp.TypingText, whatsapp.TypingAudio:
 	default:
-		return "", fmt.Errorf("state must be one of %s", strings.Join(TypingStates, ", "))
+		return "", fmt.Errorf("state must be one of %s", strings.Join(whatsapp.TypingStates, ", "))
 	}
 	// WhatsApp shows a chat state only from an account that is online.
 	if err := ss.wa.SendPresence(ctx, types.PresenceAvailable); err != nil {
 		return "", ss.explain(fmt.Errorf("error going online: %w", err))
 	}
 	media := types.ChatPresenceMediaText
-	if state == TypingAudio {
+	if state == whatsapp.TypingAudio {
 		media = types.ChatPresenceMediaAudio
 	}
 	if err := ss.wa.SendChatPresence(ctx, chat, types.ChatPresenceComposing, media); err != nil {
@@ -204,7 +199,7 @@ func (s *Service) LastSeen(ctx context.Context, tenantID uuid.UUID, recipient st
 		err = errors.New("not a contact")
 	}
 	if err != nil {
-		return "", fmt.Errorf("invalid recipient: %w", err)
+		return "", badInput("invalid recipient: %w", err)
 	}
 	jid = jid.ToNonAD()
 	keys := []string{jid.String()}
@@ -236,7 +231,7 @@ func (s *Service) LastSeen(ctx context.Context, tenantID uuid.UUID, recipient st
 	}
 	select {
 	case <-ch:
-	case <-time.After(ss.presenceWait):
+	case <-time.After(presenceWait):
 	case <-ctx.Done():
 	}
 

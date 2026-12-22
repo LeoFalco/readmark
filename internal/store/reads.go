@@ -25,8 +25,6 @@ func (s *Store) FindMessage(ctx context.Context, tenantID uuid.UUID, id, chatJID
 	return m, err
 }
 
-// OldestMessage loads the oldest stored message of a chat; the error is ErrNotFound when the chat
-// has none.
 func (s *Store) OldestMessage(ctx context.Context, tenantID uuid.UUID, chatJID string) (Message, error) {
 	msgs, err := s.ListMessages(ctx, tenantID, MessageFilter{ChatJID: chatJID, Ascending: true, Limit: 1})
 	if err != nil {
@@ -38,7 +36,6 @@ func (s *Store) OldestMessage(ctx context.Context, tenantID uuid.UUID, chatJID s
 	return msgs[0], nil
 }
 
-// CountBefore counts the messages of a chat older than before.
 func (s *Store) CountBefore(ctx context.Context, tenantID uuid.UUID, chatJID string, before time.Time) (int, error) {
 	var n int
 	err := s.tenant(ctx, tenantID, func(tx pgx.Tx) error {
@@ -54,7 +51,6 @@ const unreadWhere = `NOT m.is_from_me AND m.timestamp > GREATEST(
 	COALESCE((SELECT max(o.timestamp) FROM messages o
 		WHERE o.tenant_id = m.tenant_id AND o.chat_jid = m.chat_jid AND o.is_from_me), '-infinity'))`
 
-// UnreadChat is a chat with unread incoming messages.
 type UnreadChat struct {
 	JID         string
 	Name        string
@@ -62,7 +58,6 @@ type UnreadChat struct {
 	LastMessage time.Time
 }
 
-// UnreadChats lists the chats with unread incoming messages, the most recent first.
 func (s *Store) UnreadChats(ctx context.Context, tenantID uuid.UUID, limit int) ([]UnreadChat, error) {
 	limit, _ = page(limit, 0)
 	chats := []UnreadChat{}
@@ -83,11 +78,10 @@ func (s *Store) UnreadChats(ctx context.Context, tenantID uuid.UUID, limit int) 
 	return chats, err
 }
 
-// UnreadMessages lists the unread incoming messages of a chat, the oldest first.
 func (s *Store) UnreadMessages(ctx context.Context, tenantID uuid.UUID, chatJID string) ([]Message, error) {
 	msgs := []Message{}
 	err := s.tenant(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+prefixed("m.", messageColumns)+` FROM messages m
+		rows, err := tx.Query(ctx, `SELECT `+messageColumns+` FROM messages m
 			JOIN chats c ON c.tenant_id = m.tenant_id AND c.jid = m.chat_jid
 			WHERE m.chat_jid = $1 AND `+unreadWhere+` ORDER BY m.timestamp, m.id`, chatJID)
 		if err != nil {
@@ -99,7 +93,6 @@ func (s *Store) UnreadMessages(ctx context.Context, tenantID uuid.UUID, chatJID 
 	return msgs, err
 }
 
-// MaxSeq returns the sequence number of the newest stored message, 0 when there is none.
 func (s *Store) MaxSeq(ctx context.Context, tenantID uuid.UUID) (int64, error) {
 	var n int64
 	err := s.tenant(ctx, tenantID, func(tx pgx.Tx) error {
@@ -108,8 +101,6 @@ func (s *Store) MaxSeq(ctx context.Context, tenantID uuid.UUID) (int64, error) {
 	return n, err
 }
 
-// NewIncoming lists the incoming messages not deleted, stored after the sequence number afterSeq,
-// with a timestamp from since on, in the chats listed (all when none), in the order they were stored.
 func (s *Store) NewIncoming(ctx context.Context, tenantID uuid.UUID, afterSeq int64, since time.Time, chats []string) ([]Message, error) {
 	msgs := []Message{}
 	err := s.tenant(ctx, tenantID, func(tx pgx.Tx) error {
@@ -126,7 +117,6 @@ func (s *Store) NewIncoming(ctx context.Context, tenantID uuid.UUID, afterSeq in
 	return msgs, err
 }
 
-// SearchContacts finds the address book contacts whose names or JID contain query.
 func (s *Store) SearchContacts(ctx context.Context, tenantID uuid.UUID, query string, limit int) ([]Contact, error) {
 	limit, _ = page(limit, 0)
 	contacts := []Contact{}
@@ -154,7 +144,6 @@ type Names struct {
 	Contact string
 }
 
-// LookupNames returns the names of the given JIDs that have any.
 func (s *Store) LookupNames(ctx context.Context, tenantID uuid.UUID, jids []string) (map[string]Names, error) {
 	names := map[string]Names{}
 	if len(jids) == 0 {
@@ -189,31 +178,4 @@ func nonNil(s []string) []string {
 		return []string{}
 	}
 	return s
-}
-
-// prefixed qualifies the bare column names of messageColumns with p.
-func prefixed(p, columns string) string {
-	out := []byte{}
-	word := []byte{}
-	flush := func() {
-		w := string(word)
-		switch w {
-		case "id", "chat_jid", "sender", "content", "timestamp", "is_from_me", "media_type", "filename", "url",
-			"media_key", "file_sha256", "file_enc_sha256", "file_length", "forwarding_score", "edited_at", "deleted_at", "seq":
-			out = append(out, p...)
-		}
-		out = append(out, word...)
-		word = word[:0]
-	}
-	for i := 0; i < len(columns); i++ {
-		c := columns[i]
-		if c == '_' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' {
-			word = append(word, c)
-			continue
-		}
-		flush()
-		out = append(out, c)
-	}
-	flush()
-	return string(out)
 }

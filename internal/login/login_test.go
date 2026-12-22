@@ -30,11 +30,11 @@ func newEnv(t *testing.T, maxTenants int) *env {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	svc, err := login.New(login.Config{
-		Pool:       d.App,
-		BaseURL:    srv.URL,
-		SessionKey: []byte(strings.Repeat("k", 32)),
-		Providers:  []login.Provider{fake.Provider()},
-		MaxTenants: maxTenants,
+		Pool:        d.App,
+		BaseURL:     srv.URL,
+		SessionKey:  []byte(strings.Repeat("k", 32)),
+		Providers:   []login.Provider{fake.Provider()},
+		MaxAccounts: maxTenants,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -165,17 +165,43 @@ func TestHTTPSCookiesUseTheHostPrefix(t *testing.T) {
 	}
 }
 
-func TestTamperedSessionCookieIsIgnored(t *testing.T) {
+func TestSessionCookieWithAWrongSignatureIsIgnored(t *testing.T) {
 	e := newEnv(t, 0)
-	req, _ := http.NewRequest(http.MethodGet, e.srv.URL+"/whoami", nil)
-	req.AddCookie(&http.Cookie{Name: "hub_session", Value: "eyJ0IjoieCJ9.AAAA"})
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
+	e.fake.SetUser(login.Identity{ProviderUserID: "9"})
+	c := logintest.NoRedirectClient(t)
+	logintest.Login(t, c, e.srv.URL, "/login/fake")
+	u, _ := url.Parse(e.srv.URL)
+	var session *http.Cookie
+	for _, ck := range c.Jar.Cookies(u) {
+		if ck.Name == "hub_session" {
+			session = ck
+		}
 	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("tampered cookie: status %d", resp.StatusCode)
+	if session == nil {
+		t.Fatal("no session cookie after login")
+	}
+	payload, sig, ok := strings.Cut(session.Value, ".")
+	if !ok || sig == "" {
+		t.Fatalf("session cookie %q is not payload.signature", session.Value)
+	}
+	whoami := func(value string) int {
+		req, _ := http.NewRequest(http.MethodGet, e.srv.URL+"/whoami", nil)
+		req.AddCookie(&http.Cookie{Name: "hub_session", Value: value})
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := whoami(session.Value); code != http.StatusOK {
+		t.Fatalf("untouched cookie: status %d", code)
+	}
+	// The payload still names a live session, so only the signature check can refuse these.
+	for _, forged := range []string{strings.Repeat("A", len(sig)), ""} {
+		if code := whoami(payload + "." + forged); code != http.StatusUnauthorized {
+			t.Fatalf("signature %q: status %d", forged, code)
+		}
 	}
 }
 

@@ -20,7 +20,7 @@
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
     <label for="name">Name</label>
     <div class="row">
-      <input id="name" name="name" maxlength="100" placeholder="my script" required>
+      <input id="name" name="name" maxlength="{{.MaxNameLen}}" placeholder="my script" required>
       <button type="submit">Create key</button>
     </div>
     <label class="check"><input type="checkbox" name="send"> Also allow sending messages (wa:send)</label>

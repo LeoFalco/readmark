@@ -13,7 +13,6 @@ import (
 	"golang.org/x/oauth2/endpoints"
 )
 
-// Identity is the account a provider vouches for.
 type Identity struct {
 	// ProviderUserID is the provider's stable id of the account (not the email).
 	ProviderUserID string
@@ -29,6 +28,9 @@ type Provider struct {
 	Name string
 	// Label is shown on the login page.
 	Label string
+	// AvatarHost is the origin serving the avatars of Identity.AvatarURL ("https://host", where the
+	// host may start with "*."), for the content security policy of the pages that show them.
+	AvatarHost string
 	// OAuth2 holds the client credentials, endpoint and scopes. RedirectURL is filled by New when
 	// empty.
 	OAuth2 oauth2.Config
@@ -36,12 +38,12 @@ type Provider struct {
 	FetchIdentity func(ctx context.Context, client *http.Client) (Identity, error)
 }
 
-// GitHub returns the GitHub provider. apiURL is the API base, "https://api.github.com" in
-// production.
-func GitHub(clientID, clientSecret, apiURL string) Provider {
+func GitHub(clientID, clientSecret string) Provider {
+	const apiURL = "https://api.github.com"
 	return Provider{
-		Name:  "github",
-		Label: "GitHub",
+		Name:       "github",
+		Label:      "GitHub",
+		AvatarHost: "https://avatars.githubusercontent.com",
 		OAuth2: oauth2.Config{
 			ClientID:     clientID,
 			ClientSecret: clientSecret,
@@ -86,12 +88,12 @@ func GitHub(clientID, clientSecret, apiURL string) Provider {
 	}
 }
 
-// Google returns the Google provider (OpenID Connect userinfo). userinfoURL is
-// "https://openidconnect.googleapis.com/v1/userinfo" in production.
-func Google(clientID, clientSecret, userinfoURL string) Provider {
+func Google(clientID, clientSecret string) Provider {
+	const userinfoURL = "https://openidconnect.googleapis.com/v1/userinfo"
 	return Provider{
-		Name:  "google",
-		Label: "Google",
+		Name:       "google",
+		Label:      "Google",
+		AvatarHost: "https://*.googleusercontent.com",
 		OAuth2: oauth2.Config{
 			ClientID:     clientID,
 			ClientSecret: clientSecret,

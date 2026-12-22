@@ -4,13 +4,13 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"github.com/LeoFalco/hub/packages/bridgeapi"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/LeoFalco/hub/packages/bridgeapi"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/store"
@@ -282,7 +282,7 @@ func TestForwardMessage(t *testing.T) {
 		{"aud1", "audio", "audio_1.ogg", "", 0},
 	} {
 		if err := putMessage(ms.db, storedMessage{ID: m.id, ChatJID: mediaChat, Sender: "5511999", Content: m.content, Timestamp: time.Now(),
-			mediaInfo: mediaInfo{m.kind, m.name, mediaURL, mediaKey, []byte("sha"), []byte("enc"), 3}, ForwardingScore: m.score}); err != nil {
+			mediaInfo: mediaInfo{Type: m.kind, Filename: m.name, URL: mediaURL, MediaKey: mediaKey, FileSHA256: []byte("sha"), FileEncSHA256: []byte("enc"), FileLength: 3}, ForwardingScore: m.score}); err != nil {
 			t.Fatal(err)
 		}
 	}

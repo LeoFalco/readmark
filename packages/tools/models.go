@@ -1,12 +1,16 @@
-// Structures returned by the SQLite reads. Field order is the JSON key order clients see.
-package main
+// Structures the read tools return. Field order is the JSON key order clients see.
 
-import "time"
+package tools
 
-// isoTime marshals as ISO-8601 with a numeric offset (never "Z"), the form the tools have always returned.
-type isoTime struct{ time.Time }
+import (
+	"strings"
+	"time"
+)
 
-func (t isoTime) String() string {
+// IsoTime marshals as ISO-8601 with a numeric offset (never "Z"), the form the tools have always returned.
+type IsoTime struct{ time.Time }
+
+func (t IsoTime) String() string {
 	layout := "2006-01-02T15:04:05-07:00"
 	if t.Nanosecond() != 0 {
 		layout = "2006-01-02T15:04:05.000000-07:00"
@@ -14,12 +18,12 @@ func (t isoTime) String() string {
 	return t.Format(layout)
 }
 
-func (t isoTime) MarshalJSON() ([]byte, error) {
+func (t IsoTime) MarshalJSON() ([]byte, error) {
 	return []byte(`"` + t.String() + `"`), nil
 }
 
 type Message struct {
-	Timestamp  isoTime `json:"timestamp"`
+	Timestamp  IsoTime `json:"timestamp"`
 	Sender     string  `json:"sender"`
 	Content    string  `json:"content"`
 	IsFromMe   bool    `json:"is_from_me"`
@@ -35,7 +39,7 @@ type Message struct {
 type Chat struct {
 	JID             string   `json:"jid"`
 	Name            string   `json:"name"`
-	LastMessageTime *isoTime `json:"last_message_time"`
+	LastMessageTime *IsoTime `json:"last_message_time"`
 	LastMessage     *string  `json:"last_message"`
 	LastSender      *string  `json:"last_sender"`
 	LastIsFromMe    *bool    `json:"last_is_from_me"`
@@ -45,6 +49,11 @@ type Contact struct {
 	PhoneNumber string  `json:"phone_number"`
 	Name        *string `json:"name"`
 	JID         string  `json:"jid"`
+}
+
+func PhoneOf(jid string) string {
+	user, _, _ := strings.Cut(jid, "@")
+	return user
 }
 
 type MessageContext struct {
@@ -60,24 +69,8 @@ type UnreadChat struct {
 	LastMessageTime string `json:"last_message_time"`
 }
 
-// Result is the answer of the tools that act through the bridge.
-type Result struct {
-	Success bool    `json:"success"`
-	Message string  `json:"message,omitempty"`
-	Text    *string `json:"text,omitempty"`
-	// Set by download_media and transcribe_audio.
-	FilePath string `json:"file_path,omitempty"`
-}
-
 type WaitResult struct {
 	Messages []Message `json:"messages"`
 	Cursor   string    `json:"cursor"`
 	TimedOut bool      `json:"timed_out"`
-}
-
-type WatchResult struct {
-	Success  bool     `json:"success"`
-	Message  string   `json:"message,omitempty"`
-	Watching []string `json:"watching,omitempty"`
-	Note     string   `json:"note,omitempty"`
 }

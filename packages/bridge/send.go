@@ -112,8 +112,6 @@ func mediaForPath(path string) (whatsmeow.MediaType, string) {
 	return whatsmeow.MediaDocument, "application/octet-stream"
 }
 
-// buildMediaMessage uploads the file and builds a message of the given kind, with the caption and,
-// for a document, the title.
 func buildMediaMessage(ctx context.Context, client *bridgeClient, caption, path string, kind whatsmeow.MediaType, title string) (*waE2E.Message, error) {
 	data, err := readMediaFile(path)
 	if err != nil {
@@ -134,7 +132,7 @@ func buildMediaMessage(ctx context.Context, client *bridgeClient, caption, path 
 			FileEncSHA256: resp.FileEncSHA256, FileSHA256: resp.FileSHA256, FileLength: &resp.FileLength,
 		}}, nil
 	case whatsmeow.MediaAudio:
-		seconds, waveform, err := analyzeOggOpus(data)
+		seconds, waveform, err := whatsapp.AnalyzeOggOpus(data)
 		if err != nil {
 			return nil, fmt.Errorf("failed to analyze Ogg Opus file: %w", err)
 		}
@@ -208,33 +206,6 @@ func storeSent(client *bridgeClient, chat types.JID, resp whatsmeow.SendResponse
 	}
 }
 
-// contextInfoField points at the ContextInfo of the content types the bridge stores and can forward.
-func contextInfoField(msg *waE2E.Message) **waE2E.ContextInfo {
-	switch {
-	case msg == nil:
-		return nil
-	case msg.ExtendedTextMessage != nil:
-		return &msg.ExtendedTextMessage.ContextInfo
-	case msg.ImageMessage != nil:
-		return &msg.ImageMessage.ContextInfo
-	case msg.VideoMessage != nil:
-		return &msg.VideoMessage.ContextInfo
-	case msg.AudioMessage != nil:
-		return &msg.AudioMessage.ContextInfo
-	case msg.DocumentMessage != nil:
-		return &msg.DocumentMessage.ContextInfo
-	}
-	return nil
-}
-
-// forwardingScore is how many times the message was already forwarded. WhatsApp labels it "Forwarded many times" from 5.
-func forwardingScore(msg *waE2E.Message) uint32 {
-	if f := contextInfoField(msg); f != nil {
-		return (*f).GetForwardingScore()
-	}
-	return 0
-}
-
 // forwardMessage sends a stored message to recipient with WhatsApp's "Forwarded" label. Media is downloaded
 // and uploaded again: the store lacks the mimetype, duration and dimensions a reused upload needs, and the
 // download asks the phone for a new copy when the stored one expired.
@@ -256,11 +227,11 @@ func forwardMessage(ctx context.Context, client *bridgeClient, req bridgeapi.For
 			return "", fmt.Errorf("error downloading media to forward: %w", err)
 		}
 		// The stored kind and name, not the downloaded copy's: its name starts with the message ID.
-		if msg, err = buildMediaMessage(ctx, client, original.Content, path, mediaTypes[original.Type], original.Filename); err != nil {
+		if msg, err = buildMediaMessage(ctx, client, original.Content, path, original.GetMediaType(), original.Filename); err != nil {
 			return "", err
 		}
 	}
-	*contextInfoField(msg) = &waE2E.ContextInfo{IsForwarded: proto.Bool(true), ForwardingScore: proto.Uint32(original.ForwardingScore + 1)}
+	*whatsapp.ContextInfoField(msg) = &waE2E.ContextInfo{IsForwarded: proto.Bool(true), ForwardingScore: proto.Uint32(original.ForwardingScore + 1)}
 
 	resp, err := client.SendMessage(ctx, recipientJID, msg)
 	if err != nil {

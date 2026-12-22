@@ -14,7 +14,6 @@ import (
 func TestEnsureNoRLSBypass(t *testing.T) {
 	d := dbtest.Open(t)
 	ctx := context.Background()
-	t.Setenv(db.EnvAllowRLSBypass, "")
 
 	if err := db.EnsureNoRLSBypass(ctx, d.App); err != nil {
 		t.Fatalf("plain role refused: %v", err)
@@ -45,10 +44,5 @@ func TestEnsureNoRLSBypass(t *testing.T) {
 	defer bypass.Close()
 	if err := db.EnsureNoRLSBypass(ctx, bypass); !errors.Is(err, db.ErrRLSBypass) {
 		t.Fatalf("bypassrls role: err = %v, want ErrRLSBypass", err)
-	}
-
-	t.Setenv(db.EnvAllowRLSBypass, "1")
-	if err := db.EnsureNoRLSBypass(ctx, d.Admin); err != nil {
-		t.Fatalf("escape hatch ignored: %v", err)
 	}
 }
