@@ -43,6 +43,7 @@ jobs:
           context: .
           platforms: linux/amd64
           push: true
+          build-args: HUB_RELEASE=${{ github.sha }}
           tags: |
             ${{ env.IMAGE }}:${{ github.sha }}
             ${{ env.IMAGE }}:latest

@@ -6,7 +6,7 @@
   <span class="pill"><span class="dot"></span>{{.Label}}</span>
   {{if or .Phone .PairedAt .Paired}}<div class="status-foot">
     <dl class="meta">
-      {{if .Phone}}<div><dt>{{if .CanPair}}Last number{{else}}Number{{end}}</dt><dd>{{.Phone}}</dd></div>{{end}}
+      {{if .Phone}}<div><dt>{{if .CanPair}}Last number{{else}}Number{{end}}</dt><dd class="sentry-mask">{{.Phone}}</dd></div>{{end}}
       {{if .PairedAt}}<div><dt>Linked since</dt><dd>{{time .PairedAt}}</dd></div>{{end}}
     </dl>
     {{if .Paired}}<form method="post" action="/dashboard/unpair">
@@ -14,7 +14,7 @@
       <button type="submit" class="secondary small" title="Unlink this device from your WhatsApp. Stored messages stay until they expire; agents lose access to new ones.">Unpair</button>
     </form>{{end}}
   </div>{{end}}
-  {{if .QR}}<div class="qr-box">
+  {{if .QR}}<div class="qr-box sentry-block">
     {{.QR}}
     <ol class="steps">
       <li>Open WhatsApp on your phone.</li>

@@ -88,6 +88,9 @@ transaction, so no database connection is held while waiting.
 | `HUB_MCP_SESSION_IDLE` | 30m | MCP sessions close after this long without a request (at least 1m) |
 | `HUB_MCP_MAX_SESSIONS` | 20 | live MCP sessions per tenant; opening one more closes the least recently used |
 | `HUB_TRUST_PROXY` | off | `1` takes the client IP from the last `X-Forwarded-For` entry; set it behind Caddy, never when the service is reachable directly |
+| `HUB_SENTRY_DSN` | off | Sentry DSN for the hub: errors (each error log and panic), traces and warning/error logs |
+| `HUB_SENTRY_WEB_DSN` | off | Sentry DSN for the panel in the browser: errors, traces and session replays; visible in the page |
+| `HUB_SENTRY_TRACES_SAMPLE_RATE` | 1 | share of requests the hub traces, from 0 to 1 |
 | `HUB_ALLOW_RLS_BYPASS` | off | `1` accepts a superuser or BYPASSRLS role; local development only |
 
 ## Data lifecycle

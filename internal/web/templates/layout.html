@@ -8,6 +8,8 @@
 <link rel="icon" href="{{asset "icon.svg"}}" type="image/svg+xml">
 <link rel="stylesheet" href="{{asset "style.css"}}">
 <script src="{{asset "hx.js"}}" defer></script>
+{{if .SentryDSN}}<script src="https://browser.sentry-cdn.com/11.29.0/bundle.tracing.replay.min.js" integrity="sha384-J28kOkQaQ9ik8OmFqzuVHHDHkeKsThLydroBRGkpX4H7RN/fzSArUi/6UXFQNOMm" crossorigin="anonymous" defer></script>
+<script src="{{asset "sentry.js"}}" defer data-dsn="{{.SentryDSN}}" data-release="{{.Release}}"{{with .User}} data-tenant="{{.TenantID}}" data-email="{{.Email}}" data-name="{{.Name}}"{{end}}></script>{{end}}
 </head>
 <body{{if .User}} class="app"{{end}}>
 {{if .User}}
@@ -40,6 +42,7 @@
 </main>
 <footer>
   Readmark is an independent hobby project. It is not affiliated with, endorsed by or sponsored by WhatsApp or Meta.
+  {{if .SentryDSN}}Errors and recordings of how this panel is used go to Sentry, without message content.{{end}}
 </footer>
 </div>
 </body>

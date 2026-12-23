@@ -1,7 +1,8 @@
 // Package web is the server-rendered panel: the landing page, the dashboard (session status,
 // pairing with a phone code, unpairing), the connected OAuth apps, the personal API tokens, the
 // MCP connection instructions and account deletion. Pages use html/template and a small embedded
-// script for the status polling; nothing loads from a CDN. Every state-changing form carries the
+// script for the status polling. Only the Sentry browser SDK loads from another origin, and only
+// when a DSN is configured. Every state-changing form carries the
 // login CSRF token.
 package web
 
@@ -16,12 +17,14 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/LeoFalco/hub/internal/login"
 	"github.com/LeoFalco/hub/internal/oauth"
 	"github.com/LeoFalco/hub/internal/sessions"
+	"github.com/getsentry/sentry-go"
 	"github.com/google/uuid"
 	"rsc.io/qr"
 )
@@ -42,6 +45,10 @@ type Config struct {
 	// Retention is how long messages are kept, for the landing page.
 	Retention time.Duration
 	Log       *slog.Logger
+	// SentryDSN turns on Sentry in the browser (errors, traces, session replay); Release is the
+	// version it reports. Empty DSN: the pages load nothing from Sentry.
+	SentryDSN string
+	Release   string
 }
 
 type Panel struct {
@@ -49,6 +56,9 @@ type Panel struct {
 	pages map[string]*template.Template
 	csp   string
 }
+
+// sentryCDN serves the browser SDK that layout.html loads, pinned there by version and hash.
+const sentryCDN = "https://browser.sentry-cdn.com"
 
 var pageNames = []string{"landing", "dashboard", "tokens", "connect", "account"}
 
@@ -61,8 +71,17 @@ func New(cfg Config) (*Panel, error) {
 			imgSrc += " " + pr.AvatarHost
 		}
 	}
-	p.csp = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src " + imgSrc +
-		"; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+	scriptSrc, connectSrc := "'self'", "'self'"
+	if cfg.SentryDSN != "" {
+		dsn, err := url.Parse(cfg.SentryDSN)
+		if err != nil || dsn.Host == "" {
+			return nil, errors.New("web: the Sentry DSN is not a URL")
+		}
+		scriptSrc += " " + sentryCDN
+		connectSrc += " https://" + dsn.Host
+	}
+	p.csp = "default-src 'none'; script-src " + scriptSrc + "; style-src 'self'; font-src 'self'; img-src " + imgSrc +
+		"; connect-src " + connectSrc + "; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 	versions, err := assetVersions()
 	if err != nil {
 		return nil, err
@@ -139,9 +158,18 @@ func staticHandler(next http.Handler) http.Handler {
 
 type userHandler func(w http.ResponseWriter, r *http.Request, u login.User)
 
+// currentUser is the signed-in user, whom it also names on what Sentry records for the request.
+func (p *Panel) currentUser(r *http.Request) (login.User, bool) {
+	u, ok := p.cfg.Login.CurrentUser(r)
+	if hub := sentry.GetHubFromContext(r.Context()); ok && hub != nil {
+		hub.Scope().SetUser(sentry.User{ID: u.TenantID.String(), Email: u.Email, Name: u.Name})
+	}
+	return u, ok
+}
+
 func (p *Panel) user(h userHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		u, ok := p.cfg.Login.CurrentUser(r)
+		u, ok := p.currentUser(r)
 		if !ok {
 			if r.Header.Get("HX-Request") != "" {
 				w.WriteHeader(http.StatusUnauthorized)
@@ -157,7 +185,7 @@ func (p *Panel) user(h userHandler) http.HandlerFunc {
 func (p *Panel) form(h userHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-		u, ok := p.cfg.Login.CurrentUser(r)
+		u, ok := p.currentUser(r)
 		if !ok {
 			http.Error(w, "your session expired; sign in again", http.StatusForbidden)
 			return
@@ -179,6 +207,9 @@ type page struct {
 	BaseURL string
 	Error   string
 	Data    any
+	// SentryDSN and Release configure Sentry in the browser; empty DSN leaves it out.
+	SentryDSN string
+	Release   string
 }
 
 func (p *Panel) render(w http.ResponseWriter, name string, status int, pg page) {
@@ -194,7 +225,7 @@ func (p *Panel) execute(w http.ResponseWriter, name, tmpl string, status int, pg
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "same-origin")
 	h.Set("Content-Security-Policy", p.csp)
-	pg.BaseURL = p.cfg.BaseURL
+	pg.BaseURL, pg.SentryDSN, pg.Release = p.cfg.BaseURL, p.cfg.SentryDSN, p.cfg.Release
 	w.WriteHeader(status)
 	if err := p.pages[name].ExecuteTemplate(w, tmpl, pg); err != nil {
 		p.cfg.Log.Error("web: render", "page", name, "err", err)

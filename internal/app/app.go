@@ -22,6 +22,7 @@ import (
 	"github.com/LeoFalco/hub/internal/sessions"
 	"github.com/LeoFalco/hub/internal/store"
 	"github.com/LeoFalco/hub/internal/web"
+	"github.com/getsentry/sentry-go"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -114,12 +115,13 @@ func New(cfg Config, pool *pgxpool.Pool, opts Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.Panel, err = web.New(web.Config{BaseURL: cfg.BaseURL, Login: a.Login, Sessions: a.Sessions, OAuth: a.OAuth, Providers: providers, Retention: cfg.Retention, Log: log})
+	a.Panel, err = web.New(web.Config{BaseURL: cfg.BaseURL, Login: a.Login, Sessions: a.Sessions, OAuth: a.OAuth, Providers: providers, Retention: cfg.Retention, Log: log,
+		SentryDSN: cfg.SentryWebDSN, Release: cfg.Release})
 	if err != nil {
 		return nil, err
 	}
 
-	a.Handler = a.routes()
+	a.Handler = traced(a.routes())
 	return a, nil
 }
 
@@ -131,6 +133,9 @@ func (a *App) routes() http.Handler {
 
 	limit := a.Requests.Middleware("requests", func(r *http.Request) (string, bool) {
 		id, ok := oauth.TenantID(auth.TokenInfoFromContext(r.Context()))
+		if ok {
+			SentryUser(r, sentry.User{ID: id.String()})
+		}
 		return id.String(), ok
 	})
 	a.MCP = hubmcp.NewHandler(hubmcp.Deps{Store: a.Store, Bridge: a.Bridge, Log: a.log, PollInterval: a.opts.MCPPollInterval,

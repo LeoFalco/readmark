@@ -13,7 +13,7 @@ Readmark is an independent hobby project. It is not affiliated with, endorsed by
 - **Panel**: sign in with GitHub or Google, pair one WhatsApp number with a QR code or an 8 character code, see the session status, unpair.
 - **Remote MCP server** at `/mcp` (Streamable HTTP) protected by OAuth 2.1. Each agent asks for consent; access is `wa:read` by default and `wa:send` only when you grant it. Connected agents are listed in the panel and can be revoked.
 - **REST API** at `/v1/...` with personal API keys created in the panel.
-- **Privacy limits**: messages are kept 7 days, media is never stored (it is downloaded on demand), and every account's data is isolated in Postgres with row level security.
+- **Privacy limits**: messages are kept 7 days, media is never stored (it is downloaded on demand), and every account's data is isolated in Postgres with row level security. Errors and session recordings of the panel go to Sentry with the account's name and email, never with message content, API keys, pairing codes or phone numbers.
 
 ## Connect an agent
 
