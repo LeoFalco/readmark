@@ -186,8 +186,16 @@ func TestConfigFromEnv(t *testing.T) {
 	if c.MaxTenants != sessions.DefaultMaxTenants || c.MaxAccounts != app.DefaultMaxAccounts || c.Retention != app.DefaultRetention ||
 		c.Addr != app.DefaultAddr || c.RequestsPerMinute != app.DefaultRequestsPerMinute || c.SendsPerDay != app.DefaultSendsPerDay ||
 		c.RegistersPerHour != app.DefaultRegistersPerHour || c.MCPSessionIdle != app.DefaultMCPSessionIdle ||
-		c.MCPMaxSessions != app.DefaultMCPMaxSessions {
+		c.MCPMaxSessions != app.DefaultMCPMaxSessions || c.SentryDSN != "" || c.SentryTracesSampleRate != 1 {
 		t.Fatalf("defaults: %+v", c)
+	}
+	env["HUB_SENTRY_TRACES_SAMPLE_RATE"] = "2"
+	if _, err := app.ConfigFromEnv(func(k string) string { return env[k] }); err == nil {
+		t.Fatal("a trace sample rate above 1 was accepted")
+	}
+	env["HUB_SENTRY_TRACES_SAMPLE_RATE"] = "0.25"
+	if c, err = app.ConfigFromEnv(func(k string) string { return env[k] }); err != nil || c.SentryTracesSampleRate != 0.25 {
+		t.Fatalf("trace sample rate: %v %v", err, c.SentryTracesSampleRate)
 	}
 	env["HUB_MCP_SESSION_IDLE"], env["HUB_MCP_MAX_SESSIONS"] = "45m", "5"
 	if c, err = app.ConfigFromEnv(func(k string) string { return env[k] }); err != nil ||

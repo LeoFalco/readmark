@@ -20,7 +20,9 @@ RUN apk add --no-cache ca-certificates tzdata \
     && adduser -S -D -H -u 65532 -G hub hub
 COPY --from=build /out/hub /usr/local/bin/hub
 USER 65532:65532
-ENV HUB_ADDR=:8080
+# The commit the image was built from, which Sentry shows as the release.
+ARG HUB_RELEASE=
+ENV HUB_ADDR=:8080 HUB_RELEASE=$HUB_RELEASE
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD wget -q -O /dev/null http://127.0.0.1:8080/livez || exit 1

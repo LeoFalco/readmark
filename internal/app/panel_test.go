@@ -21,6 +21,9 @@ func TestPanelSmoke(t *testing.T) {
 	if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "script-src 'self'") {
 		t.Fatalf("CSP %q", resp.Header.Get("Content-Security-Policy"))
 	}
+	if strings.Contains(page, "sentry") {
+		t.Fatal("the page loads Sentry without a DSN")
+	}
 	resp, _ = h.get("/dashboard")
 	if resp.StatusCode != http.StatusFound || !strings.HasPrefix(resp.Header.Get("Location"), "/login?return=") {
 		t.Fatalf("dashboard without login: %d %s", resp.StatusCode, resp.Header.Get("Location"))
@@ -177,5 +180,29 @@ func TestLandingShowsWaitlistWhenFull(t *testing.T) {
 	resp, page := h.postForm("/dashboard/pair", url.Values{"phone": {"5511987654321"}, "csrf": {csrfOf(t, page)}})
 	if resp.StatusCode != http.StatusOK || !strings.Contains(page, "waitlist") {
 		t.Fatalf("pair when full: %d\n%s", resp.StatusCode, page)
+	}
+}
+
+func TestPanelLoadsSentryWithDSN(t *testing.T) {
+	h := newHarness(t, func(c *app.Config) { c.SentryWebDSN, c.Release = "https://key@o1.ingest.us.sentry.io/2", "abc123" })
+	resp, page := h.get("/")
+	csp := resp.Header.Get("Content-Security-Policy")
+	if !strings.Contains(csp, "script-src 'self' https://browser.sentry-cdn.com;") ||
+		!strings.Contains(csp, "connect-src 'self' https://o1.ingest.us.sentry.io;") {
+		t.Fatalf("CSP %q", csp)
+	}
+	if !strings.Contains(page, `data-dsn="https://key@o1.ingest.us.sentry.io/2" data-release="abc123"`) ||
+		!strings.Contains(page, `integrity="sha384-`) {
+		t.Fatalf("landing:\n%s", page)
+	}
+	if resp, _ := h.get("/static/sentry.js"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("sentry.js: %d", resp.StatusCode)
+	}
+
+	// Signed in, the browser is told which account it is, and the phone number stays out of replays.
+	tenant := h.signIn("sentry-user")
+	_, page = h.get("/dashboard")
+	if !strings.Contains(page, `data-tenant="`+tenant.String()+`"`) {
+		t.Fatalf("dashboard:\n%s", page)
 	}
 }

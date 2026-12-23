@@ -45,6 +45,14 @@ type Config struct {
 	// (HUB_MCP_MAX_SESSIONS), closing the least recently used one when a new one opens.
 	MCPSessionIdle time.Duration
 	MCPMaxSessions int
+	// SentryDSN (HUB_SENTRY_DSN) turns on error, trace and log reporting for the hub, and
+	// SentryWebDSN (HUB_SENTRY_WEB_DSN) for the panel in the browser; empty means off.
+	// SentryTracesSampleRate (HUB_SENTRY_TRACES_SAMPLE_RATE, 0 to 1) is the share of requests traced.
+	SentryDSN              string
+	SentryWebDSN           string
+	SentryTracesSampleRate float64
+	// Release (HUB_RELEASE) is the commit the image was built from, for Sentry.
+	Release string
 }
 
 const (
@@ -71,6 +79,11 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		Addr:              getenv("HUB_ADDR"),
 		AllowRLSBypass:    getenv(db.EnvAllowRLSBypass) == "1",
 		TrustProxy:        getenv("HUB_TRUST_PROXY") == "1",
+		SentryDSN:         getenv("HUB_SENTRY_DSN"),
+		SentryWebDSN:      getenv("HUB_SENTRY_WEB_DSN"),
+		Release:           getenv("HUB_RELEASE"),
+
+		SentryTracesSampleRate: 1,
 	}
 	var errs []error
 	if c.DatabaseURL == "" {
@@ -93,6 +106,13 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	}
 	if c.Addr == "" {
 		c.Addr = DefaultAddr
+	}
+	if v := getenv("HUB_SENTRY_TRACES_SAMPLE_RATE"); v != "" {
+		rate, err := strconv.ParseFloat(v, 64)
+		if err != nil || rate < 0 || rate > 1 {
+			errs = append(errs, errors.New("HUB_SENTRY_TRACES_SAMPLE_RATE must be a number from 0 to 1"))
+		}
+		c.SentryTracesSampleRate = rate
 	}
 	intVar := func(name string, def int, dst *int) {
 		v := getenv(name)
