@@ -117,6 +117,16 @@ transaction, so no database connection is held while waiting.
   healthcheck uses it.
 - MCP request bodies may be up to 24 MiB, so the 16 MiB files of `send_file` and
   `send_audio_message` fit as base64. Caddy allows 32 MB.
+- Uploads (`internal/uploads`): base64 in a tool call passes through the model, which costs
+  tokens and can corrupt the file, so a client with a shell sends files out of band.
+  `create_upload` reserves an upload and answers its URL, `PUT /uploads/{id}`, and a secret
+  for the `Authorization` header (not the URL, which access logs record). The PUT passes the
+  file straight to WhatsApp's media servers (`bridge.Service.Upload`) and the hub keeps only the
+  reference WhatsApp answers; `send_file` with `upload_id` sends it once. Reservations and
+  references live in memory for 10 minutes (from the reservation, then from the upload), at most
+  10 per tenant; a restart drops them and the client reserves again. The PUT is outside the
+  OAuth middleware, authenticated by the secret (kept as a SHA-256 hash), and counts in the
+  tenant's requests per minute; the send counts in the sends per day.
 - Shutdown (SIGTERM): stop accepting connections, cancel every request context and close the MCP
   sessions (ending SSE streams and `wait_for_messages`), wait up to 15 s, stop the jobs and close
   the WhatsApp sessions. Compose gives the container 30 s (`stop_grace_period`).

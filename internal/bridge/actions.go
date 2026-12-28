@@ -146,51 +146,100 @@ func (s *Service) SendFile(ctx context.Context, tenantID uuid.UUID, req FileRequ
 	return ss.deliver(ctx, req.Recipient, to, msg)
 }
 
+// Upload is a file already on WhatsApp's media servers, ready to be sent by the tenant whose
+// session uploaded it. The hub keeps only this reference, never the file.
+type Upload struct {
+	kind     whatsmeow.MediaType
+	mimeType string
+	title    string
+	resp     whatsmeow.UploadResponse
+	seconds  uint32
+	waveform []byte
+}
+
+// Upload sends data to WhatsApp's media servers through the tenant's session. The file name's
+// extension decides how it will be sent, as in SendFile.
+func (s *Service) Upload(ctx context.Context, tenantID uuid.UUID, filename string, data []byte) (Upload, error) {
+	ss, err := s.session(tenantID)
+	if err != nil {
+		return Upload{}, err
+	}
+	kind, mimeType := mediaForName(filename)
+	return ss.upload(ctx, data, kind, mimeType, filepath.Base(filename))
+}
+
+// SendUpload sends a file Upload returned for the same tenant.
+func (s *Service) SendUpload(ctx context.Context, tenantID uuid.UUID, recipient string, up Upload, caption string) (string, error) {
+	ss, err := s.session(tenantID)
+	if err != nil {
+		return "", err
+	}
+	to, err := whatsapp.ToJID(recipient)
+	if err != nil {
+		return "", badInput("invalid recipient: %w", err)
+	}
+	return ss.deliver(ctx, recipient, to, up.message(caption))
+}
+
 func (ss *session) buildMediaMessage(ctx context.Context, data []byte, kind whatsmeow.MediaType, mimeType, title, caption string) (*waE2E.Message, error) {
+	up, err := ss.upload(ctx, data, kind, mimeType, title)
+	if err != nil {
+		return nil, err
+	}
+	return up.message(caption), nil
+}
+
+func (ss *session) upload(ctx context.Context, data []byte, kind whatsmeow.MediaType, mimeType, title string) (Upload, error) {
 	switch {
 	case len(data) == 0:
-		return nil, errors.New("the file is empty")
+		return Upload{}, badInput("the file is empty")
 	case len(data) > MaxFileSize:
-		return nil, fmt.Errorf("file too large: %d bytes (at most %d)", len(data), MaxFileSize)
+		return Upload{}, badInput("file too large: %d bytes (at most %d)", len(data), MaxFileSize)
 	}
-	var seconds uint32
-	var waveform []byte
+	up := Upload{kind: kind, mimeType: mimeType, title: title}
 	if kind == whatsmeow.MediaAudio {
 		var err error
-		if seconds, waveform, err = whatsapp.AnalyzeOggOpus(data); err != nil {
-			return nil, fmt.Errorf("audio must be Ogg Opus: %w", err)
+		if up.seconds, up.waveform, err = whatsapp.AnalyzeOggOpus(data); err != nil {
+			return Upload{}, badInput("audio must be Ogg Opus: %w", err)
 		}
 	}
 	resp, err := ss.wa.Upload(ctx, data, kind)
 	if err != nil {
-		return nil, ss.explain(fmt.Errorf("error uploading media: %w", err))
+		return Upload{}, ss.explain(fmt.Errorf("error uploading media: %w", err))
 	}
+	up.resp = resp
+	return up, nil
+}
+
+func (up Upload) message(caption string) *waE2E.Message {
+	resp, kind, mimeType, title := up.resp, up.kind, up.mimeType, up.title
+	seconds, waveform := up.seconds, up.waveform
 	switch kind {
 	case whatsmeow.MediaImage:
 		return &waE2E.Message{ImageMessage: &waE2E.ImageMessage{
 			Caption: proto.String(caption), Mimetype: proto.String(mimeType),
 			URL: &resp.URL, DirectPath: &resp.DirectPath, MediaKey: resp.MediaKey,
 			FileEncSHA256: resp.FileEncSHA256, FileSHA256: resp.FileSHA256, FileLength: &resp.FileLength,
-		}}, nil
+		}}
 	case whatsmeow.MediaAudio:
 		return &waE2E.Message{AudioMessage: &waE2E.AudioMessage{
 			Mimetype: proto.String(mimeType),
 			URL:      &resp.URL, DirectPath: &resp.DirectPath, MediaKey: resp.MediaKey,
 			FileEncSHA256: resp.FileEncSHA256, FileSHA256: resp.FileSHA256, FileLength: &resp.FileLength,
 			Seconds: proto.Uint32(seconds), PTT: proto.Bool(true), Waveform: waveform,
-		}}, nil
+		}}
 	case whatsmeow.MediaVideo:
 		return &waE2E.Message{VideoMessage: &waE2E.VideoMessage{
 			Caption: proto.String(caption), Mimetype: proto.String(mimeType),
 			URL: &resp.URL, DirectPath: &resp.DirectPath, MediaKey: resp.MediaKey,
 			FileEncSHA256: resp.FileEncSHA256, FileSHA256: resp.FileSHA256, FileLength: &resp.FileLength,
-		}}, nil
+		}}
 	}
 	return &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{
 		Title: proto.String(title), FileName: proto.String(title), Caption: proto.String(caption), Mimetype: proto.String(mimeType),
 		URL: &resp.URL, DirectPath: &resp.DirectPath, MediaKey: resp.MediaKey,
 		FileEncSHA256: resp.FileEncSHA256, FileSHA256: resp.FileSHA256, FileLength: &resp.FileLength,
-	}}, nil
+	}}
 }
 
 func (ss *session) storedInChat(ctx context.Context, chatJID, messageID string) (store.Message, types.JID, error) {

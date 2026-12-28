@@ -15,6 +15,7 @@ import (
 	"github.com/LeoFalco/hub/internal/bridge"
 	"github.com/LeoFalco/hub/internal/oauth"
 	"github.com/LeoFalco/hub/internal/store"
+	"github.com/LeoFalco/hub/internal/uploads"
 	"github.com/LeoFalco/hub/packages/tools"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -38,6 +39,10 @@ type Deps struct {
 	// MaxSessionsPerTenant caps the live MCP sessions per tenant; opening one more closes the
 	// tenant's least recently used session. Default DefaultMaxSessionsPerTenant.
 	MaxSessionsPerTenant int
+	// Uploads, when set, adds create_upload and lets send_file take an upload_id; BaseURL is the
+	// public URL the upload URLs start with.
+	Uploads *uploads.Store
+	BaseURL string
 }
 
 const (

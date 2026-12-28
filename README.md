@@ -41,7 +41,7 @@ url = "https://readmark.dpdns.org/mcp"
 | Area | Tools |
 | --- | --- |
 | Read and search | `list_chats`, `get_chat`, `list_unread_chats`, `list_messages`, `get_message_context`, `search_contacts`, `get_direct_chat_by_contact`, `get_contact_chats`, `get_last_interaction`, `get_last_seen`, `request_chat_history` |
-| Send (needs `wa:send`) | `send_message`, `send_file`, `send_audio_message`, `send_poll`, `forward_message`, `send_reaction`, `set_typing`, `mark_chat_read` |
+| Send (needs `wa:send`) | `send_message`, `create_upload`, `send_file`, `send_audio_message`, `send_poll`, `forward_message`, `send_reaction`, `set_typing`, `mark_chat_read` |
 | Change your messages (needs `wa:send`) | `edit_message`, `delete_message` |
 | Groups and contacts | `get_group_participants`, `add_group_participants`, `leave_group`, `check_whatsapp_numbers`, `get_poll_votes` |
 | Media | `download_media` |
