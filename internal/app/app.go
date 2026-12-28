@@ -21,6 +21,7 @@ import (
 	"github.com/LeoFalco/hub/internal/ratelimit"
 	"github.com/LeoFalco/hub/internal/sessions"
 	"github.com/LeoFalco/hub/internal/store"
+	"github.com/LeoFalco/hub/internal/uploads"
 	"github.com/LeoFalco/hub/internal/web"
 	"github.com/getsentry/sentry-go"
 	"github.com/google/uuid"
@@ -53,7 +54,9 @@ type App struct {
 	// dynamic client registrations per IP.
 	Requests, Sends, Registers *ratelimit.Limiter
 	// MCP serves /mcp; Serve closes its sessions on shutdown.
-	MCP     *hubmcp.Handler
+	MCP *hubmcp.Handler
+	// Uploads holds the files sent with PUT /uploads/{id} until send_file names them.
+	Uploads *uploads.Store
 	Handler http.Handler
 
 	opts Options
@@ -74,6 +77,7 @@ func New(cfg Config, pool *pgxpool.Pool, opts Options) (*App, error) {
 	a.Requests = ratelimit.New(cfg.RequestsPerMinute, time.Minute, time.Now)
 	a.Sends = ratelimit.New(cfg.SendsPerDay, 24*time.Hour, time.Now)
 	a.Registers = ratelimit.New(cfg.RegistersPerHour, time.Hour, time.Now)
+	a.Uploads = uploads.NewStore(uploads.DefaultTTL, uploads.DefaultMaxPerTenant, time.Now)
 
 	// The manager's event hook and the bridge's client source point at each other.
 	var br *bridge.Service
@@ -139,8 +143,12 @@ func (a *App) routes() http.Handler {
 		return id.String(), ok
 	})
 	a.MCP = hubmcp.NewHandler(hubmcp.Deps{Store: a.Store, Bridge: a.Bridge, Log: a.log, PollInterval: a.opts.MCPPollInterval,
-		SessionIdle: a.Config.MCPSessionIdle, MaxSessionsPerTenant: a.Config.MCPMaxSessions})
+		SessionIdle: a.Config.MCPSessionIdle, MaxSessionsPerTenant: a.Config.MCPMaxSessions,
+		Uploads: a.Uploads, BaseURL: a.Config.BaseURL})
 	mux.Handle("/mcp", a.OAuth.Middleware(limit(a.MCP)))
+	// The upload secret authenticates the PUT, so it stays outside the OAuth middleware.
+	mux.Handle("PUT /uploads/{id}", &uploads.Handler{Store: a.Uploads, Uploader: a.Bridge, Log: a.log,
+		Limit: func(tenant uuid.UUID) error { return a.Requests.Check(tenant.String(), "requests") }})
 	apiHandler := api.NewHandler(api.Deps{Store: a.Store, Bridge: a.Bridge, Sessions: a.Sessions, Log: a.log})
 	mux.Handle("/v1/", a.OAuth.Middleware(limit(apiHandler)))
 	mux.HandleFunc("GET /healthz", a.healthz)

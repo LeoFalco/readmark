@@ -945,7 +945,7 @@
     }
   },
   {
-    "description": "Send a file such as a picture, video or document via WhatsApp to the specified recipient. For group messages use the JID.\n    The kind comes from the file name's extension: images (jpg, png, gif, webp) and videos (mp4, mov, avi) are sent as such,\n    Ogg Opus audio (ogg, opus) as a voice note, anything else as a document. At most 16 MiB.\n\n    Args:\n        recipient: The recipient - either a phone number with country code but no + or other symbols,\n                 or a JID (e.g., \"123456789@s.whatsapp.net\" or a group JID like \"123456789@g.us\")\n        filename: The file name, with its extension (e.g. \"report.pdf\")\n        content_base64: The file content, base64 encoded\n        caption: Optional text shown with an image, video or document",
+    "description": "Send a file such as a picture, video or document via WhatsApp to the specified recipient. For group messages use the JID.\n    The kind comes from the file name's extension: images (jpg, png, gif, webp) and videos (mp4, mov, avi) are sent as such,\n    Ogg Opus audio (ogg, opus) as a voice note, anything else as a document. At most 16 MiB.\n    Give either content_base64 with filename, or upload_id. When you can run a shell, prefer create_upload and\n    upload_id: the file then never passes through the conversation as base64.\n\n    Args:\n        recipient: The recipient - either a phone number with country code but no + or other symbols,\n                 or a JID (e.g., \"123456789@s.whatsapp.net\" or a group JID like \"123456789@g.us\")\n        filename: The file name, with its extension (e.g. \"report.pdf\"); not used with upload_id\n        content_base64: The file content, base64 encoded\n        upload_id: An upload from create_upload whose file was already sent with PUT\n        caption: Optional text shown with an image, video or document",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -960,12 +960,13 @@
         },
         "recipient": {
           "type": "string"
+        },
+        "upload_id": {
+          "type": "string"
         }
       },
       "required": [
-        "recipient",
-        "filename",
-        "content_base64"
+        "recipient"
       ],
       "type": "object"
     },

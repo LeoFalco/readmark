@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/LeoFalco/hub/internal/bridge"
 	"github.com/LeoFalco/hub/internal/oauth"
@@ -15,9 +16,21 @@ import (
 type (
 	SendFileArgs struct {
 		Recipient     string `json:"recipient"`
-		Filename      string `json:"filename"`
-		ContentBase64 string `json:"content_base64"`
+		Filename      string `json:"filename,omitempty"`
+		ContentBase64 string `json:"content_base64,omitempty"`
+		UploadID      string `json:"upload_id,omitempty"`
 		Caption       string `json:"caption,omitempty"`
+	}
+	CreateUploadArgs struct {
+		Filename string `json:"filename"`
+	}
+	// UploadSlot tells the client where to PUT the file of an upload.
+	UploadSlot struct {
+		UploadID      string `json:"upload_id"`
+		URL           string `json:"url"`
+		Authorization string `json:"authorization"`
+		ExpiresAt     string `json:"expires_at"`
+		Curl          string `json:"curl"`
 	}
 	SendAudioArgs struct {
 		Recipient     string `json:"recipient"`
@@ -42,6 +55,23 @@ func decodeFile(content string) ([]byte, error) {
 	return data, nil
 }
 
+func (t *toolset) uploadTTL() time.Duration { return t.Uploads.TTL() }
+
+// sendUpload forgets the upload only after it was sent, so a refused send (rate limit,
+// disconnected phone) can be retried with the same upload_id.
+func (t *toolset) sendUpload(c call, a SendFileArgs) (any, error) {
+	if t.Uploads == nil {
+		return result("", fmt.Errorf("uploads are not available on this server"))
+	}
+	up, release, err := t.Uploads.Claim(c.tenant, a.UploadID)
+	if err != nil {
+		return result("", err)
+	}
+	out, err := t.Bridge.SendUpload(c.ctx, c.tenant, a.Recipient, up, a.Caption)
+	release(err == nil)
+	return result(out, err)
+}
+
 func (t *toolset) addActionTools(s *mcp.Server) {
 	const read, send = oauth.ScopeRead, oauth.ScopeSend
 	b := t.Bridge
@@ -52,19 +82,55 @@ func (t *toolset) addActionTools(s *mcp.Server) {
 	addTool(s, send, tools.Spec[SendFileArgs]{Name: "send_file", Description: fmt.Sprintf(`Send a file such as a picture, video or document via WhatsApp to the specified recipient. For group messages use the JID.
 The kind comes from the file name's extension: images (jpg, png, gif, webp) and videos (mp4, mov, avi) are sent as such,
 Ogg Opus audio (ogg, opus) as a voice note, anything else as a document. At most %d MiB.
+Give either content_base64 with filename, or upload_id. When you can run a shell, prefer create_upload and
+upload_id: the file then never passes through the conversation as base64.
 
 Args:
     `+tools.RecipientArg+`
-    filename: The file name, with its extension (e.g. "report.pdf")
+    filename: The file name, with its extension (e.g. "report.pdf"); not used with upload_id
     content_base64: The file content, base64 encoded
+    upload_id: An upload from create_upload whose file was already sent with PUT
     caption: Optional text shown with an image, video or document`, bridge.MaxFileSize>>20)},
 		func(c call, a SendFileArgs) (any, error) {
+			switch {
+			case a.UploadID != "" && a.ContentBase64 != "":
+				return result("", fmt.Errorf("give either content_base64 or upload_id, not both"))
+			case a.UploadID != "":
+				return t.sendUpload(c, a)
+			case a.ContentBase64 == "":
+				return result("", fmt.Errorf("give content_base64 with filename, or upload_id"))
+			case strings.TrimSpace(a.Filename) == "":
+				return result("", fmt.Errorf("filename is required with content_base64"))
+			}
 			data, err := decodeFile(a.ContentBase64)
 			if err != nil {
 				return result("", err)
 			}
 			return result(b.SendFile(c.ctx, c.tenant, bridge.FileRequest{Recipient: a.Recipient, Filename: a.Filename, Data: data, Caption: a.Caption}))
 		})
+	if t.Uploads != nil {
+		addTool(s, send, tools.Spec[CreateUploadArgs]{Name: "create_upload", Description: fmt.Sprintf(`Reserve an upload to send a file without passing it through the conversation as base64.
+PUT the file to the returned url with the returned Authorization header (the curl field is a ready command:
+replace <path> with the file's path), then call send_file with upload_id. The file goes straight to
+WhatsApp's media servers; the hub keeps only a reference, which expires %d minutes after the reservation or the upload.
+At most %d MiB.
+
+Args:
+    filename: The file name, with its extension (e.g. "report.pdf"); the extension decides how it is sent`, int(t.uploadTTL().Minutes()), bridge.MaxFileSize>>20)},
+			func(c call, a CreateUploadArgs) (any, error) {
+				if strings.TrimSpace(a.Filename) == "" {
+					return result("", fmt.Errorf("filename is required"))
+				}
+				r, err := t.Uploads.Reserve(c.tenant, a.Filename)
+				if err != nil {
+					return result("", err)
+				}
+				url := strings.TrimRight(t.BaseURL, "/") + "/uploads/" + r.ID
+				authz := "Bearer " + r.Secret
+				return UploadSlot{UploadID: r.ID, URL: url, Authorization: authz, ExpiresAt: r.ExpiresAt.UTC().Format(time.RFC3339),
+					Curl: fmt.Sprintf(`curl -sS --fail-with-body -T "<path>" -H "Authorization: %s" %s`, authz, url)}, nil
+			})
+	}
 	addTool(s, send, tools.Spec[SendAudioArgs]{Name: "send_audio_message", Description: `Send an Ogg Opus audio file as a WhatsApp voice note to the specified recipient. For group messages use the JID.
 Other audio formats are not converted: send them with send_file as a document.
 
