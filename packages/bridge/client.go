@@ -38,6 +38,7 @@ type whatsAppAPI interface {
 	SendMessage(ctx context.Context, to types.JID, message *waE2E.Message, extra ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error)
 	SendPresence(ctx context.Context, state types.Presence) error
 	SetGroupPhoto(ctx context.Context, jid types.JID, avatar []byte) (string, error)
+	SetGroupTopic(ctx context.Context, jid types.JID, previousID, newID, topic string) error
 	SubscribePresence(ctx context.Context, jid types.JID) error
 	UpdateGroupParticipants(ctx context.Context, jid types.JID, participantChanges []types.JID, action whatsmeow.ParticipantChange) ([]types.GroupParticipant, error)
 	WaitForConnection(timeout time.Duration) bool

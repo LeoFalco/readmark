@@ -40,26 +40,27 @@ type Route[Req any] string
 func (r Route[Req]) Path() string { return "/api/" + string(r) }
 
 const (
-	Send           Route[SendRequest]         = "send"
-	SendFile       Route[SendFileRequest]     = "send_file"
-	Forward        Route[ForwardRequest]      = "forward"
-	Download       Route[MessageRef]          = "download"
-	React          Route[ReactRequest]        = "react"
-	Edit           Route[EditRequest]         = "edit"
-	Delete         Route[MessageRef]          = "delete"
-	MarkRead       Route[ChatRequest]         = "mark_read"
-	Typing         Route[TypingRequest]       = "typing"
-	LastSeen       Route[LastSeenRequest]     = "last_seen"
-	GroupCreate    Route[GroupCreateRequest]  = "group_create"
-	GroupAdd       Route[GroupAddRequest]     = "group_add"
-	GroupInfo      Route[GroupRequest]        = "group_info"
-	GroupLeave     Route[GroupRequest]        = "group_leave"
-	GroupInvite    Route[GroupInviteRequest]  = "group_invite"
-	GroupPhoto     Route[GroupPhotoRequest]   = "group_photo"
-	Poll           Route[PollRequest]         = "poll"
-	PollVotes      Route[PollVotesRequest]    = "poll_votes"
-	RequestHistory Route[HistoryRequest]      = "request_history"
-	CheckNumbers   Route[CheckNumbersRequest] = "check_numbers"
+	Send             Route[SendRequest]             = "send"
+	SendFile         Route[SendFileRequest]         = "send_file"
+	Forward          Route[ForwardRequest]          = "forward"
+	Download         Route[MessageRef]              = "download"
+	React            Route[ReactRequest]            = "react"
+	Edit             Route[EditRequest]             = "edit"
+	Delete           Route[MessageRef]              = "delete"
+	MarkRead         Route[ChatRequest]             = "mark_read"
+	Typing           Route[TypingRequest]           = "typing"
+	LastSeen         Route[LastSeenRequest]         = "last_seen"
+	GroupCreate      Route[GroupCreateRequest]      = "group_create"
+	GroupAdd         Route[GroupAddRequest]         = "group_add"
+	GroupInfo        Route[GroupRequest]            = "group_info"
+	GroupLeave       Route[GroupRequest]            = "group_leave"
+	GroupInvite      Route[GroupInviteRequest]      = "group_invite"
+	GroupPhoto       Route[GroupPhotoRequest]       = "group_photo"
+	GroupDescription Route[GroupDescriptionRequest] = "group_description"
+	Poll             Route[PollRequest]             = "poll"
+	PollVotes        Route[PollVotesRequest]        = "poll_votes"
+	RequestHistory   Route[HistoryRequest]          = "request_history"
+	CheckNumbers     Route[CheckNumbersRequest]     = "check_numbers"
 )
 
 type SendRequest struct {
@@ -131,6 +132,11 @@ type GroupAddRequest struct {
 type GroupInviteRequest struct {
 	GroupJID string `json:"group_jid"`
 	Reset    bool   `json:"reset,omitempty"`
+}
+
+type GroupDescriptionRequest struct {
+	GroupJID    string `json:"group_jid"`
+	Description string `json:"description"`
 }
 
 type GroupPhotoRequest struct {

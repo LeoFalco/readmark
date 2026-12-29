@@ -33,6 +33,7 @@ type Fake struct {
 	Groups   map[types.JID]*types.GroupInfo
 	Left     []types.JID
 	Photos   map[types.JID][]byte
+	Topics   map[types.JID]string
 	// Media is what Download returns; Vote is what DecryptPollVote returns.
 	Media  []byte
 	Vote   *waE2E.PollVoteMessage
@@ -160,6 +161,17 @@ func (f *Fake) GetGroupInviteLink(_ context.Context, jid types.JID, reset bool) 
 		return "https://chat.whatsapp.com/new-" + jid.User, nil
 	}
 	return "https://chat.whatsapp.com/" + jid.User, nil
+}
+
+// SetGroupTopic records the description in Topics by group.
+func (f *Fake) SetGroupTopic(_ context.Context, jid types.JID, _, _, topic string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.Topics == nil {
+		f.Topics = map[types.JID]string{}
+	}
+	f.Topics[jid] = topic
+	return nil
 }
 
 // SetGroupPhoto records the photo in Photos by group.

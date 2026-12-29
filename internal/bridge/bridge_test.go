@@ -331,6 +331,10 @@ func TestFilesMediaHistoryPollsAndNumbers(t *testing.T) {
 		t.Fatalf("SetGroupPhoto = %q, %v; photos %v", out, err, e.wa.Photos)
 	}
 
+	if out, err := e.svc.SetGroupDescription(ctx, e.tenant, group, "Trip plans"); err != nil || out != "description set for group "+group || e.wa.Topics[groupJID] != "Trip plans" {
+		t.Fatalf("SetGroupDescription = %q, %v; topics %v", out, err, e.wa.Topics)
+	}
+
 	if out, err := e.svc.LeaveGroup(ctx, e.tenant, group); err != nil || out != "left group "+group || !slices.Equal(e.wa.Left, []types.JID{groupJID}) {
 		t.Fatalf("LeaveGroup = %q, %v; left %v", out, err, e.wa.Left)
 	}

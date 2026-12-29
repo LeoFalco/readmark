@@ -1460,6 +1460,42 @@
     }
   },
   {
+    "description": "Replace a WhatsApp group's description. Requires being an admin of the group, unless it lets\n    everyone edit its info.\n\n    Args:\n        group_jid: The group JID (ends with @g.us, from list_chats)\n        description: The new description, at most 2048 characters; empty removes it\n    ",
+    "inputSchema": {
+      "properties": {
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "group_jid": {
+          "title": "Group Jid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "group_jid",
+        "description"
+      ],
+      "title": "set_group_descriptionArguments",
+      "type": "object"
+    },
+    "name": "set_group_description",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "set_group_descriptionOutput",
+      "type": "object"
+    }
+  },
+  {
     "description": "Send a native WhatsApp poll to a chat or group.\n\n    Args:\n        chat_jid: The chat JID (group ends with @g.us) or a phone number with country code\n        question: The poll question\n        options: 2 to 12 answer options\n        selectable_count: How many options each person may pick; 1 = single choice, 0 = any number\n    ",
     "inputSchema": {
       "properties": {

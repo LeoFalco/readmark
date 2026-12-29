@@ -71,6 +71,7 @@ type fakeAPI struct {
 	left        []types.JID
 	leaveErr    error
 	photo       []byte
+	topic       string
 	download    func(msg whatsmeow.DownloadableMessage) ([]byte, error)
 	retryErr    error
 	retryInfo   *types.MessageInfo
@@ -221,6 +222,11 @@ func (f *fakeAPI) GetGroupInviteLink(ctx context.Context, jid types.JID, reset b
 func (f *fakeAPI) SetGroupPhoto(ctx context.Context, jid types.JID, avatar []byte) (string, error) {
 	f.photo = avatar
 	return "photo-id", nil
+}
+
+func (f *fakeAPI) SetGroupTopic(ctx context.Context, jid types.JID, previousID, newID, topic string) error {
+	f.topic = topic
+	return nil
 }
 
 func (f *fakeAPI) LeaveGroup(ctx context.Context, jid types.JID) error {

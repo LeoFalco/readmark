@@ -253,6 +253,13 @@ Args:
     reset: Revoke the current link and make a new one; whoever has the old link can no longer join (default False)`,
 		Fixes: []SchemaFix{Defaults(map[string]any{"reset": false})}}
 
+	SetGroupDescription = Spec[bridgeapi.GroupDescriptionRequest]{Name: "set_group_description", Description: fmt.Sprintf(`Replace a WhatsApp group's description. Requires being an admin of the group, unless it lets
+everyone edit its info.
+
+Args:
+    group_jid: The group JID (ends with @g.us, from list_chats)
+    description: The new description, at most %d characters; empty removes it`, whatsapp.MaxGroupDescriptionLength)}
+
 	SetGroupPhoto = Spec[bridgeapi.GroupPhotoRequest]{Name: "set_group_photo", Description: fmt.Sprintf(`Replace a WhatsApp group's photo. Requires being an admin of the group, unless it lets everyone
 edit its info.
 
