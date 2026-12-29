@@ -55,6 +55,24 @@ func (s *Service) AddGroupParticipants(ctx context.Context, tenantID uuid.UUID, 
 	return message, ss.explain(err)
 }
 
+func (s *Service) GroupInviteLink(ctx context.Context, tenantID uuid.UUID, groupJID string, reset bool) (string, error) {
+	ss, err := s.session(tenantID)
+	if err != nil {
+		return "", err
+	}
+	link, err := whatsapp.GroupInviteLink(ctx, ss.wa, groupJID, reset)
+	return link, ss.explain(err)
+}
+
+func (s *Service) SetGroupPhoto(ctx context.Context, tenantID uuid.UUID, groupJID, photoBase64 string) (string, error) {
+	ss, err := s.session(tenantID)
+	if err != nil {
+		return "", err
+	}
+	message, err := whatsapp.SetGroupPhoto(ctx, ss.wa, groupJID, photoBase64)
+	return message, ss.explain(err)
+}
+
 func (s *Service) LeaveGroup(ctx context.Context, tenantID uuid.UUID, groupJID string) (string, error) {
 	ss, err := s.session(tenantID)
 	if err != nil {

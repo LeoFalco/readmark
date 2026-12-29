@@ -70,6 +70,7 @@ type fakeAPI struct {
 	addErr      error
 	left        []types.JID
 	leaveErr    error
+	photo       []byte
 	download    func(msg whatsmeow.DownloadableMessage) ([]byte, error)
 	retryErr    error
 	retryInfo   *types.MessageInfo
@@ -211,6 +212,15 @@ func (f *fakeAPI) CreateGroup(ctx context.Context, req whatsmeow.ReqCreateGroup)
 	}
 	f.created = append(f.created, req)
 	return &types.GroupInfo{JID: types.NewJID("120-new", types.GroupServer), GroupName: types.GroupName{Name: req.Name}}, nil
+}
+
+func (f *fakeAPI) GetGroupInviteLink(ctx context.Context, jid types.JID, reset bool) (string, error) {
+	return "https://chat.whatsapp.com/" + jid.User, nil
+}
+
+func (f *fakeAPI) SetGroupPhoto(ctx context.Context, jid types.JID, avatar []byte) (string, error) {
+	f.photo = avatar
+	return "photo-id", nil
 }
 
 func (f *fakeAPI) LeaveGroup(ctx context.Context, jid types.JID) error {

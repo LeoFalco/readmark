@@ -18,6 +18,14 @@ func createGroup(ctx context.Context, client *bridgeClient, req bridgeapi.GroupC
 	return whatsapp.CreateGroup(ctx, client, req.Name, req.Participants)
 }
 
+func inviteLink(ctx context.Context, client *bridgeClient, req bridgeapi.GroupInviteRequest) (string, error) {
+	return whatsapp.GroupInviteLink(ctx, client, req.GroupJID, req.Reset)
+}
+
+func setPhoto(ctx context.Context, client *bridgeClient, req bridgeapi.GroupPhotoRequest) (string, error) {
+	return whatsapp.SetGroupPhoto(ctx, client, req.GroupJID, req.PhotoBase64)
+}
+
 func addParticipants(ctx context.Context, client *bridgeClient, req bridgeapi.GroupAddRequest) (string, error) {
 	return whatsapp.AddGroupParticipants(ctx, client, req.GroupJID, req.Participants)
 }

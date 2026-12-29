@@ -116,6 +116,8 @@ Returns:
 	addTool(s, tools.CreateGroup, writeTool(bridgeapi.GroupCreate))
 	addTool(s, tools.AddGroupParticipants, writeTool(bridgeapi.GroupAdd))
 	addTool(s, tools.LeaveGroup, writeTool(bridgeapi.GroupLeave))
+	addTool(s, tools.GetGroupInviteLink, writeTool(bridgeapi.GroupInvite))
+	addTool(s, tools.SetGroupPhoto, writeTool(bridgeapi.GroupPhoto))
 	addTool(s, tools.SendPoll, writeTool(bridgeapi.Poll))
 	addTool(s, tools.GetPollVotes("the bridge was running"), lookupTool(bridgeapi.PollVotes))
 	addTool(s, tools.GetGroupParticipants, lookupTool(bridgeapi.GroupInfo))
