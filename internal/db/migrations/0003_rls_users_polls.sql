@@ -11,7 +11,7 @@ CREATE POLICY tenant_isolation ON users
 		OR provider || ':' || provider_user_id = NULLIF(current_setting('app.login_subject', true), ''))
 	WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 
--- Polls sent through the hub: a vote arrives encrypted and names its options by hash, so the
+-- Polls sent through Readmark: a vote arrives encrypted and names its options by hash, so the
 -- options are kept to decode the votes.
 CREATE TABLE polls (
 	tenant_id uuid NOT NULL REFERENCES tenants ON DELETE CASCADE,

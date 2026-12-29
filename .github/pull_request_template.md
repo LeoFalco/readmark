@@ -12,10 +12,10 @@
 
 ## Testing
 
-<!-- Tick only what you ran. The hub tests skip without HUB_TEST_DATABASE_URL. -->
+<!-- Tick only what you ran. Readmark tests skip without READMARK_TEST_DATABASE_URL. -->
 
 - [ ] `npm run preflight`
-- [ ] `go test ./cmd/... ./internal/...` with `HUB_TEST_DATABASE_URL` set
+- [ ] `go test ./cmd/... ./internal/...` with `READMARK_TEST_DATABASE_URL` set
 - [ ] Checked by hand (say what and where):
 
 ## Not verified

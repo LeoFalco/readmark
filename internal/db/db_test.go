@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/LeoFalco/hub/internal/db"
-	"github.com/LeoFalco/hub/internal/db/dbtest"
+	"github.com/LeoFalco/readmark/internal/db"
+	"github.com/LeoFalco/readmark/internal/db/dbtest"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )

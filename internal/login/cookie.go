@@ -19,7 +19,7 @@ type signer struct {
 
 func newSigner(key []byte, purpose string) signer {
 	m := hmac.New(sha256.New, key)
-	m.Write([]byte("hub cookie key: " + purpose))
+	m.Write([]byte("readmark cookie key: " + purpose))
 	return signer{key: m.Sum(nil)}
 }
 

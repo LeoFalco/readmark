@@ -21,9 +21,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/login"
-	"github.com/LeoFalco/hub/internal/oauth"
-	"github.com/LeoFalco/hub/internal/sessions"
+	"github.com/LeoFalco/readmark/internal/login"
+	"github.com/LeoFalco/readmark/internal/oauth"
+	"github.com/LeoFalco/readmark/internal/sessions"
 	"github.com/getsentry/sentry-go"
 	"github.com/google/uuid"
 	"rsc.io/qr"

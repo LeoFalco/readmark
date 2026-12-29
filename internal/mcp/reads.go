@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/oauth"
-	"github.com/LeoFalco/hub/internal/store"
-	"github.com/LeoFalco/hub/packages/tools"
-	"github.com/LeoFalco/hub/packages/whatsapp"
+	"github.com/LeoFalco/readmark/internal/oauth"
+	"github.com/LeoFalco/readmark/internal/store"
+	"github.com/LeoFalco/readmark/packages/tools"
+	"github.com/LeoFalco/readmark/packages/whatsapp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

@@ -1,4 +1,4 @@
-// Package app wires the hub together: database, sessions, bridge, OAuth server, login, MCP, REST
+// Package app wires Readmark together: database, sessions, bridge, OAuth server, login, MCP, REST
 // API, panel, rate limits and background jobs, behind one HTTP handler.
 package app
 
@@ -11,18 +11,18 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/api"
-	"github.com/LeoFalco/hub/internal/bridge"
-	"github.com/LeoFalco/hub/internal/db"
-	"github.com/LeoFalco/hub/internal/jobs"
-	"github.com/LeoFalco/hub/internal/login"
-	hubmcp "github.com/LeoFalco/hub/internal/mcp"
-	"github.com/LeoFalco/hub/internal/oauth"
-	"github.com/LeoFalco/hub/internal/ratelimit"
-	"github.com/LeoFalco/hub/internal/sessions"
-	"github.com/LeoFalco/hub/internal/store"
-	"github.com/LeoFalco/hub/internal/uploads"
-	"github.com/LeoFalco/hub/internal/web"
+	"github.com/LeoFalco/readmark/internal/api"
+	"github.com/LeoFalco/readmark/internal/bridge"
+	"github.com/LeoFalco/readmark/internal/db"
+	"github.com/LeoFalco/readmark/internal/jobs"
+	"github.com/LeoFalco/readmark/internal/login"
+	readmarkmcp "github.com/LeoFalco/readmark/internal/mcp"
+	"github.com/LeoFalco/readmark/internal/oauth"
+	"github.com/LeoFalco/readmark/internal/ratelimit"
+	"github.com/LeoFalco/readmark/internal/sessions"
+	"github.com/LeoFalco/readmark/internal/store"
+	"github.com/LeoFalco/readmark/internal/uploads"
+	"github.com/LeoFalco/readmark/internal/web"
 	"github.com/getsentry/sentry-go"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -54,7 +54,7 @@ type App struct {
 	// dynamic client registrations per IP.
 	Requests, Sends, Registers *ratelimit.Limiter
 	// MCP serves /mcp; Serve closes its sessions on shutdown.
-	MCP *hubmcp.Handler
+	MCP *readmarkmcp.Handler
 	// Uploads holds the files sent with PUT /uploads/{id} until send_file names them.
 	Uploads *uploads.Store
 	Handler http.Handler
@@ -142,7 +142,7 @@ func (a *App) routes() http.Handler {
 		}
 		return id.String(), ok
 	})
-	a.MCP = hubmcp.NewHandler(hubmcp.Deps{Store: a.Store, Bridge: a.Bridge, Log: a.log, PollInterval: a.opts.MCPPollInterval,
+	a.MCP = readmarkmcp.NewHandler(readmarkmcp.Deps{Store: a.Store, Bridge: a.Bridge, Log: a.log, PollInterval: a.opts.MCPPollInterval,
 		SessionIdle: a.Config.MCPSessionIdle, MaxSessionsPerTenant: a.Config.MCPMaxSessions,
 		Uploads: a.Uploads, BaseURL: a.Config.BaseURL})
 	mux.Handle("/mcp", a.OAuth.Middleware(limit(a.MCP)))

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/store"
-	"github.com/LeoFalco/hub/packages/whatsapp"
+	"github.com/LeoFalco/readmark/internal/store"
+	"github.com/LeoFalco/readmark/packages/whatsapp"
 	"github.com/google/uuid"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -86,7 +86,7 @@ func (s *Service) SetGroupDescription(ctx context.Context, tenantID uuid.UUID, g
 	return message, ss.explain(err)
 }
 
-// SetGroupPhotoFromUpload sets the group photo from an image Upload of the same tenant. The hub
+// SetGroupPhotoFromUpload sets the group photo from an image Upload of the same tenant. Readmark
 // keeps only WhatsApp's reference to the file, so the photo is downloaded back from WhatsApp.
 func (s *Service) SetGroupPhotoFromUpload(ctx context.Context, tenantID uuid.UUID, groupJID string, up Upload) (string, error) {
 	ss, err := s.session(tenantID)

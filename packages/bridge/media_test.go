@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/LeoFalco/hub/packages/bridgeapi"
+	"github.com/LeoFalco/readmark/packages/bridgeapi"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waMmsRetry"
 	"go.mau.fi/whatsmeow/types/events"

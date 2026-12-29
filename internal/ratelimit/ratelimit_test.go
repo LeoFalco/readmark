@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/ratelimit"
+	"github.com/LeoFalco/readmark/internal/ratelimit"
 )
 
 type clock struct {

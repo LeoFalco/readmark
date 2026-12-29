@@ -7,8 +7,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/LeoFalco/hub/internal/login"
-	"github.com/LeoFalco/hub/internal/login/logintest"
+	"github.com/LeoFalco/readmark/internal/login"
+	"github.com/LeoFalco/readmark/internal/login/logintest"
 )
 
 func TestConcurrentFirstLoginsRespectMaxTenants(t *testing.T) {

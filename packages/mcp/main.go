@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/LeoFalco/hub/packages/tools"
+	"github.com/LeoFalco/readmark/packages/tools"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

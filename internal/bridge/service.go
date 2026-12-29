@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/sessions"
-	"github.com/LeoFalco/hub/internal/store"
+	"github.com/LeoFalco/readmark/internal/sessions"
+	"github.com/LeoFalco/readmark/internal/store"
 	"github.com/google/uuid"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"

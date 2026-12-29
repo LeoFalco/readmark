@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LeoFalco/hub/packages/bridgeapi"
+	"github.com/LeoFalco/readmark/packages/bridgeapi"
 )
 
 // Longer than the bridge's deadline, so the bridge always answers before this gives up.

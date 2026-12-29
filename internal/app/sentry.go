@@ -13,8 +13,8 @@ import (
 	sentryslog "github.com/getsentry/sentry-go/slog"
 )
 
-// StartSentry turns on error, trace and log reporting when HUB_SENTRY_DSN is set. It returns the
-// log handler to use from then on (base plus Sentry) and a function to call before the process
+// StartSentry turns on error, trace and log reporting when READMARK_SENTRY_DSN is set. It returns
+// the log handler to use from then on (base plus Sentry) and a function to call before the process
 // exits, which sends what is still queued. Without a DSN it returns base unchanged.
 func StartSentry(cfg Config, base slog.Handler) (slog.Handler, func(), error) {
 	if cfg.SentryDSN == "" {
@@ -34,7 +34,7 @@ func StartSentry(cfg Config, base slog.Handler) (slog.Handler, func(), error) {
 		},
 	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("HUB_SENTRY_DSN: %w", err)
+		return nil, nil, fmt.Errorf("READMARK_SENTRY_DSN: %w", err)
 	}
 	logs := sentryslog.Option{LogLevel: []slog.Level{slog.LevelWarn, slog.LevelError}}.NewSentryHandler(context.Background())
 	return slog.NewMultiHandler(base, logs, errorEvents{}), func() { sentry.Flush(2 * time.Second) }, nil

@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/LeoFalco/hub/packages/bridgeapi"
+	"github.com/LeoFalco/readmark/packages/bridgeapi"
 )
 
 var (

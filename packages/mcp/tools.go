@@ -5,8 +5,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/LeoFalco/hub/packages/bridgeapi"
-	"github.com/LeoFalco/hub/packages/tools"
+	"github.com/LeoFalco/readmark/packages/bridgeapi"
+	"github.com/LeoFalco/readmark/packages/tools"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

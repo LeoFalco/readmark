@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/LeoFalco/hub/internal/app"
-	"github.com/LeoFalco/hub/internal/oauth"
+	"github.com/LeoFalco/readmark/internal/app"
+	"github.com/LeoFalco/readmark/internal/oauth"
 )
 
 func TestPanelSmoke(t *testing.T) {
@@ -88,10 +88,10 @@ func TestPanelSmoke(t *testing.T) {
 
 	// API tokens: created once with its plaintext, listed, revoked.
 	resp, page = h.postForm("/tokens", url.Values{"name": {"script"}, "csrf": {csrf}})
-	if resp.StatusCode != http.StatusOK || !strings.Contains(page, "hub_pat_") || !strings.Contains(page, "shown only once") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(page, "readmark_pat_") || !strings.Contains(page, "shown only once") {
 		t.Fatalf("create token: %d\n%s", resp.StatusCode, page)
 	}
-	if _, page = h.get("/tokens"); strings.Contains(page, "hub_pat_") || !strings.Contains(page, "script") {
+	if _, page = h.get("/tokens"); strings.Contains(page, "readmark_pat_") || !strings.Contains(page, "script") {
 		t.Fatalf("token list shows the secret or misses the token:\n%s", page)
 	}
 	list, _ := h.app.OAuth.ListAPITokens(h.ctx, tenant)

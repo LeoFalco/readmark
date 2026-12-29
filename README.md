@@ -69,7 +69,7 @@ Each account is limited to 60 requests per minute across `/mcp` and `/v1`, and 2
 
 ## Run it yourself
 
-Readmark is one Go binary (`cmd/hub`) plus Postgres.
+Readmark is one Go binary (`cmd/readmark`) plus Postgres.
 
 ```bash
 git clone https://github.com/LeoFalco/readmark.git

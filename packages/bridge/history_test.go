@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	"github.com/LeoFalco/hub/packages/bridgeapi"
+	"github.com/LeoFalco/readmark/packages/bridgeapi"
 	"strings"
 	"testing"
 	"time"

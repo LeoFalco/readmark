@@ -6,11 +6,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/bridge"
-	"github.com/LeoFalco/hub/internal/oauth"
-	"github.com/LeoFalco/hub/packages/bridgeapi"
-	"github.com/LeoFalco/hub/packages/tools"
-	"github.com/LeoFalco/hub/packages/whatsapp"
+	"github.com/LeoFalco/readmark/internal/bridge"
+	"github.com/LeoFalco/readmark/internal/oauth"
+	"github.com/LeoFalco/readmark/packages/bridgeapi"
+	"github.com/LeoFalco/readmark/packages/tools"
+	"github.com/LeoFalco/readmark/packages/whatsapp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -133,7 +133,7 @@ Args:
 		addTool(s, send, tools.Spec[CreateUploadArgs]{Name: "create_upload", Description: fmt.Sprintf(`Reserve an upload to send a file without passing it through the conversation as base64.
 PUT the file to the returned url with the returned Authorization header (the curl field is a ready command:
 replace <path> with the file's path), then call send_file (or set_group_photo) with upload_id. The file goes straight to
-WhatsApp's media servers; the hub keeps only a reference, which expires %d minutes after the reservation or the upload.
+WhatsApp's media servers; Readmark keeps only a reference, which expires %d minutes after the reservation or the upload.
 At most %d MiB.
 
 Args:

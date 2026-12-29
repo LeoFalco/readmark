@@ -1,6 +1,6 @@
-// Package uploads lets a client hand a file to the hub outside the MCP call that sends it, so the
+// Package uploads lets a client hand a file to Readmark outside the MCP call that sends it, so the
 // file does not travel as base64 through the model: create_upload reserves an upload, the client
-// PUTs the file to its URL, and send_file names it. The hub passes the file straight to WhatsApp's
+// PUTs the file to its URL, and send_file names it. Readmark passes the file straight to WhatsApp's
 // media servers and keeps only the reference that WhatsApp returns, in memory, for a few minutes.
 package uploads
 
@@ -19,8 +19,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/bridge"
-	"github.com/LeoFalco/hub/internal/ratelimit"
+	"github.com/LeoFalco/readmark/internal/bridge"
+	"github.com/LeoFalco/readmark/internal/ratelimit"
 	"github.com/google/uuid"
 )
 
@@ -59,7 +59,7 @@ type item struct {
 }
 
 // Store holds the reservations and uploaded files of every tenant in the memory of the process,
-// like the rate limits: the hub runs one instance, and a restart only costs the client a retry.
+// like the rate limits: Readmark runs one instance, and a restart only costs the client a retry.
 type Store struct {
 	ttl          time.Duration
 	maxPerTenant int

@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/sessions"
-	"github.com/LeoFalco/hub/internal/store"
-	"github.com/LeoFalco/hub/packages/whatsapp"
+	"github.com/LeoFalco/readmark/internal/sessions"
+	"github.com/LeoFalco/readmark/internal/store"
+	"github.com/LeoFalco/readmark/packages/whatsapp"
 	"github.com/google/uuid"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -277,7 +277,7 @@ func (ss *session) storePollVote(ctx context.Context, msg *events.Message) {
 	pollID := msg.Message.GetPollUpdateMessage().GetPollCreationMessageKey().GetID()
 	poll, err := ss.store.GetPoll(ctx, ss.tenant, pollID, "")
 	if err != nil {
-		return // not a poll sent through the hub
+		return // not a poll sent through Readmark
 	}
 	var chosen []string
 	hashes := whatsmeow.HashPollOptions(poll.Options)

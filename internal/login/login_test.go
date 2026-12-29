@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/LeoFalco/hub/internal/db/dbtest"
-	"github.com/LeoFalco/hub/internal/login"
-	"github.com/LeoFalco/hub/internal/login/logintest"
+	"github.com/LeoFalco/readmark/internal/db/dbtest"
+	"github.com/LeoFalco/readmark/internal/login"
+	"github.com/LeoFalco/readmark/internal/login/logintest"
 )
 
 func TestMain(m *testing.M) { dbtest.Main(m) }
@@ -147,7 +147,7 @@ func TestCallbackRejectsWrongState(t *testing.T) {
 func TestHTTPSCookiesUseTheHostPrefix(t *testing.T) {
 	d := dbtest.Open(t)
 	fake := logintest.NewFake(t)
-	svc, err := login.New(login.Config{Pool: d.App, BaseURL: "https://hub.example",
+	svc, err := login.New(login.Config{Pool: d.App, BaseURL: "https://readmark.example",
 		SessionKey: []byte(strings.Repeat("k", 32)), Providers: []login.Provider{fake.Provider()}})
 	if err != nil {
 		t.Fatal(err)
@@ -155,12 +155,12 @@ func TestHTTPSCookiesUseTheHostPrefix(t *testing.T) {
 	mux := http.NewServeMux()
 	svc.Register(mux)
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://hub.example/login/fake", nil))
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://readmark.example/login/fake", nil))
 	cookies := rec.Result().Cookies()
 	if len(cookies) != 1 {
 		t.Fatalf("cookies %v", cookies)
 	}
-	if c := cookies[0]; c.Name != "__Host-hub_login" || !c.Secure || c.Path != "/" || c.Domain != "" {
+	if c := cookies[0]; c.Name != "__Host-readmark_login" || !c.Secure || c.Path != "/" || c.Domain != "" {
 		t.Fatalf("flow cookie %+v", c)
 	}
 }
@@ -173,7 +173,7 @@ func TestSessionCookieWithAWrongSignatureIsIgnored(t *testing.T) {
 	u, _ := url.Parse(e.srv.URL)
 	var session *http.Cookie
 	for _, ck := range c.Jar.Cookies(u) {
-		if ck.Name == "hub_session" {
+		if ck.Name == "readmark_session" {
 			session = ck
 		}
 	}
@@ -186,7 +186,7 @@ func TestSessionCookieWithAWrongSignatureIsIgnored(t *testing.T) {
 	}
 	whoami := func(value string) int {
 		req, _ := http.NewRequest(http.MethodGet, e.srv.URL+"/whoami", nil)
-		req.AddCookie(&http.Cookie{Name: "hub_session", Value: value})
+		req.AddCookie(&http.Cookie{Name: "readmark_session", Value: value})
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)

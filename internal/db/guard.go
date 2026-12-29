@@ -10,7 +10,7 @@ import (
 
 // EnvAllowRLSBypass names the variable that, set to "1", makes the service skip EnsureNoRLSBypass.
 // It is for local development against a superuser only.
-const EnvAllowRLSBypass = "HUB_ALLOW_RLS_BYPASS"
+const EnvAllowRLSBypass = "READMARK_ALLOW_RLS_BYPASS"
 
 var ErrRLSBypass = errors.New("db: the database role bypasses row level security")
 

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/login/logintest"
-	"github.com/LeoFalco/hub/internal/store"
+	"github.com/LeoFalco/readmark/internal/login/logintest"
+	"github.com/LeoFalco/readmark/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/oauth2"
 )

@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/db/dbtest"
-	"github.com/LeoFalco/hub/internal/jobs"
-	"github.com/LeoFalco/hub/internal/store"
+	"github.com/LeoFalco/readmark/internal/db/dbtest"
+	"github.com/LeoFalco/readmark/internal/jobs"
+	"github.com/LeoFalco/readmark/internal/store"
 	"github.com/google/uuid"
 )
 

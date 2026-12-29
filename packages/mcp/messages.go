@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LeoFalco/hub/packages/tools"
+	"github.com/LeoFalco/readmark/packages/tools"
 )
 
 const messageSelect = `

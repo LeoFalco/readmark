@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/LeoFalco/hub/packages/whatsapp"
+	"github.com/LeoFalco/readmark/packages/whatsapp"
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver for sqlstore
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -18,7 +18,7 @@ import (
 	waLog "go.mau.fi/whatsmeow/util/log"
 )
 
-// Client is a tenant's WhatsApp client: the part of *whatsmeow.Client the hub calls, plus the
+// Client is a tenant's WhatsApp client: the part of *whatsmeow.Client Readmark calls, plus the
 // device store lookups whatsmeowClient adds. The Manager runs it and the bridge acts through it;
 // tests replace it.
 type Client interface {
@@ -79,12 +79,12 @@ type WhatsmeowFactory struct {
 
 // DeviceStoreMaxConns caps the device store's connections. database/sql has no limit by default,
 // and a hosted Postgres reached through a session pooler allows few connections per role (15 on
-// Supabase's free plan, shared with the hub's own pool of 4); past the cap queries wait instead of
+// Supabase's free plan, shared with Readmark's own pool of 4); past the cap queries wait instead of
 // failing.
 const DeviceStoreMaxConns = 5
 
 // NewWhatsmeowFactory opens whatsmeow's device store at the Postgres databaseURL (its tables are
-// prefixed whatsmeow_ and live next to the hub's) and upgrades its schema.
+// prefixed whatsmeow_ and live next to Readmark's) and upgrades its schema.
 func NewWhatsmeowFactory(ctx context.Context, databaseURL string, log waLog.Logger) (*WhatsmeowFactory, error) {
 	// The name the phone lists under Linked devices; whatsmeow's default is "whatsmeow". It applies
 	// to devices paired from now on. The icon is one of WhatsApp's own and cannot be replaced.

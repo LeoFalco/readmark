@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LeoFalco/hub/packages/bridgeapi"
-	"github.com/LeoFalco/hub/packages/whatsapp"
+	"github.com/LeoFalco/readmark/packages/bridgeapi"
+	"github.com/LeoFalco/readmark/packages/whatsapp"
 
 	_ "github.com/mattn/go-sqlite3"
 	"go.mau.fi/whatsmeow/types"

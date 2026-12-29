@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/bridge"
-	hubmcp "github.com/LeoFalco/hub/internal/mcp"
-	"github.com/LeoFalco/hub/internal/store"
+	"github.com/LeoFalco/readmark/internal/bridge"
+	readmarkmcp "github.com/LeoFalco/readmark/internal/mcp"
+	"github.com/LeoFalco/readmark/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -214,7 +214,7 @@ func TestWaitForMessagesIsCappedPerTenant(t *testing.T) {
 func TestWaitForMessagesTimeoutIsCapped(t *testing.T) {
 	e := setup(t)
 	log := slog.New(slog.DiscardHandler)
-	h := hubmcp.NewHandler(hubmcp.Deps{Store: e.store, Bridge: bridge.New(e.store, e.clients, log), Log: log,
+	h := readmarkmcp.NewHandler(readmarkmcp.Deps{Store: e.store, Bridge: bridge.New(e.store, e.clients, log), Log: log,
 		PollInterval: 10 * time.Millisecond, MaxWait: 200 * time.Millisecond})
 	e.srv = httptest.NewServer(auth.RequireBearerToken(e.verify, nil)(h))
 	t.Cleanup(e.srv.Close)

@@ -33,7 +33,7 @@ updates:
         applies-to: security-updates
         patterns: ["*"]
 
-  # The base images of the hub's image.
+  # The base images of Readmark's image.
   - package-ecosystem: docker
     directory: /
     schedule:
@@ -42,7 +42,7 @@ updates:
       docker:
         patterns: ["*"]
 
-  # The images the compose files run next to the hub (Caddy, Postgres for development).
+  # The images the compose files run next to Readmark (Caddy, Postgres for development).
   - package-ecosystem: docker-compose
     directories: ["/", "/deploy"]
     schedule:

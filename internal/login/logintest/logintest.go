@@ -14,7 +14,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/LeoFalco/hub/internal/login"
+	"github.com/LeoFalco/readmark/internal/login"
 	"golang.org/x/oauth2"
 )
 
