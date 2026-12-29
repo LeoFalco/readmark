@@ -77,6 +77,15 @@ func (s *Service) SetGroupPhoto(ctx context.Context, tenantID uuid.UUID, groupJI
 	return message, ss.explain(err)
 }
 
+func (s *Service) SetGroupDescription(ctx context.Context, tenantID uuid.UUID, groupJID, description string) (string, error) {
+	ss, err := s.session(tenantID)
+	if err != nil {
+		return "", err
+	}
+	message, err := whatsapp.SetGroupDescription(ctx, ss.wa, groupJID, description)
+	return message, ss.explain(err)
+}
+
 // SetGroupPhotoFromUpload sets the group photo from an image Upload of the same tenant. The hub
 // keeps only WhatsApp's reference to the file, so the photo is downloaded back from WhatsApp.
 func (s *Service) SetGroupPhotoFromUpload(ctx context.Context, tenantID uuid.UUID, groupJID string, up Upload) (string, error) {

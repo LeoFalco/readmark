@@ -21,6 +21,7 @@ type GroupClient interface {
 	GetGroupInviteLink(ctx context.Context, jid types.JID, reset bool) (string, error)
 	LeaveGroup(ctx context.Context, jid types.JID) error
 	SetGroupPhoto(ctx context.Context, jid types.JID, avatar []byte) (string, error)
+	SetGroupTopic(ctx context.Context, jid types.JID, previousID, newID, topic string) error
 	UpdateGroupParticipants(ctx context.Context, jid types.JID, participantChanges []types.JID, action whatsmeow.ParticipantChange) ([]types.GroupParticipant, error)
 }
 
@@ -133,6 +134,26 @@ func GroupInviteLink(ctx context.Context, client GroupClient, groupJID string, r
 
 // MaxGroupPhotoBytes bounds the photo sent to WhatsApp, which expects a small square JPEG (640x640).
 const MaxGroupPhotoBytes = 1 << 20
+
+// MaxGroupDescriptionLength is the longest group description WhatsApp accepts.
+const MaxGroupDescriptionLength = 2048
+
+// SetGroupDescription replaces the group's description; an empty one removes it. The owner must be a
+// group admin, unless the group lets everyone edit its info.
+func SetGroupDescription(ctx context.Context, client GroupClient, groupJID, description string) (string, error) {
+	group, err := ParseGroupJID(groupJID)
+	if err != nil {
+		return "", fmt.Errorf("invalid group_jid: %w", err)
+	}
+	description = strings.TrimSpace(description)
+	if len([]rune(description)) > MaxGroupDescriptionLength {
+		return "", fmt.Errorf("the description must have at most %d characters", MaxGroupDescriptionLength)
+	}
+	if err := client.SetGroupTopic(ctx, group, "", "", description); err != nil {
+		return "", fmt.Errorf("error setting group description: %w", err)
+	}
+	return "description set for group " + group.String(), nil
+}
 
 // DecodeGroupPhoto decodes the photo_base64 argument, refusing one far above MaxGroupPhotoBytes
 // before decoding it.

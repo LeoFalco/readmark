@@ -23,12 +23,18 @@ type fakeGroups struct {
 	createdWith whatsmeow.ReqCreateGroup
 	reset       bool
 	photo       []byte
+	topic       string
 	err         error
 }
 
 func (f *fakeGroups) GetGroupInviteLink(_ context.Context, jid types.JID, reset bool) (string, error) {
 	f.reset = reset
 	return "https://chat.whatsapp.com/" + jid.User, f.err
+}
+
+func (f *fakeGroups) SetGroupTopic(_ context.Context, _ types.JID, _, _, topic string) error {
+	f.topic = topic
+	return f.err
 }
 
 func (f *fakeGroups) SetGroupPhoto(_ context.Context, _ types.JID, avatar []byte) (string, error) {
@@ -71,6 +77,7 @@ func TestGroupActions(t *testing.T) {
 	add := func(jid string) (string, error) { return AddGroupParticipants(ctx, client, jid, []string{"5511001"}) }
 	leave := func(jid string) (string, error) { return LeaveGroup(ctx, client, jid) }
 	invite := func(jid string) (string, error) { return GroupInviteLink(ctx, client, jid, true) }
+	describe := func(jid string) (string, error) { return SetGroupDescription(ctx, client, jid, " Our team ") }
 	photo := func(jid string) (string, error) { return SetGroupPhoto(ctx, client, jid, []byte("\xff\xd8\xff\x00")) }
 
 	for _, c := range []struct {
@@ -84,6 +91,7 @@ func TestGroupActions(t *testing.T) {
 		{"leave", leave, nil, "left group " + group},
 		{"invite", invite, nil, "https://chat.whatsapp.com/120"},
 		{"photo", photo, nil, "photo set for group " + group},
+		{"description", describe, nil, "description set for group " + group},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			client.changed, client.err = c.changed, nil
@@ -103,8 +111,12 @@ func TestGroupActions(t *testing.T) {
 	if client.left.String() != group {
 		t.Errorf("left %s", client.left)
 	}
-	if !client.reset || string(client.photo) != "\xff\xd8\xff\x00" {
-		t.Errorf("reset %v, photo %x", client.reset, client.photo)
+	if !client.reset || string(client.photo) != "\xff\xd8\xff\x00" || client.topic != "Our team" {
+		t.Errorf("reset %v, photo %x, topic %q", client.reset, client.photo, client.topic)
+	}
+	client.err = nil
+	if _, err := SetGroupDescription(ctx, client, group, strings.Repeat("é", MaxGroupDescriptionLength+1)); err == nil {
+		t.Error("a description above the limit was accepted")
 	}
 
 	client.changed, client.err = []types.GroupParticipant{{JID: ana, Error: 403}}, nil

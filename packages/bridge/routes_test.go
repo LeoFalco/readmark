@@ -264,6 +264,11 @@ func TestGroupInviteAndPhotoRoutes(t *testing.T) {
 	if string(rt.api.photo) != "\xff\xd8\xff\x00" {
 		t.Errorf("photo = %x", rt.api.photo)
 	}
+	rt.expectBadRequest("/api/group_description", `{`, `{}`)
+	rt.expect("/api/group_description", `{"group_jid":"`+group+`","description":" Team "}`, true, "description set for group "+group)
+	if rt.api.topic != "Team" {
+		t.Errorf("topic = %q", rt.api.topic)
+	}
 }
 
 func TestGroupLeaveRoute(t *testing.T) {

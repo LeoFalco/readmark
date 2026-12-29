@@ -135,6 +135,8 @@ func newRESTHandler(client *bridgeClient, token string) http.Handler {
 		func(r bridgeapi.GroupInviteRequest) bool { return r.GroupJID != "" }, inviteLink)
 	route(mux, client, bridgeapi.GroupPhoto, "POST with group_jid and photo_base64 is required",
 		func(r bridgeapi.GroupPhotoRequest) bool { return r.GroupJID != "" && r.PhotoBase64 != "" }, setPhoto)
+	route(mux, client, bridgeapi.GroupDescription, "POST with group_jid is required",
+		func(r bridgeapi.GroupDescriptionRequest) bool { return r.GroupJID != "" }, setDescription)
 	route(mux, client, bridgeapi.GroupInfo, "POST with group_jid is required",
 		func(r bridgeapi.GroupRequest) bool { return r.GroupJID != "" }, groupInfo)
 	route(mux, client, bridgeapi.Poll,

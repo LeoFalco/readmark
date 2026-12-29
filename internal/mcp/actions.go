@@ -204,6 +204,9 @@ Args:
 	addTool(s, send, tools.GetGroupInviteLink, func(c call, a bridgeapi.GroupInviteRequest) (any, error) {
 		return result(b.GroupInviteLink(c.ctx, c.tenant, a.GroupJID, a.Reset))
 	})
+	addTool(s, send, tools.SetGroupDescription, func(c call, a bridgeapi.GroupDescriptionRequest) (any, error) {
+		return result(b.SetGroupDescription(c.ctx, c.tenant, a.GroupJID, a.Description))
+	})
 	addTool(s, send, tools.Spec[SetGroupPhotoArgs]{Name: "set_group_photo", Description: fmt.Sprintf(`Replace a WhatsApp group's photo. Requires being an admin of the group, unless it lets everyone
 edit its info. The photo is a square JPEG (640x640 is what WhatsApp shows), at most %d bytes; it is not resized.
 Give either photo_base64, or upload_id. When you can run a shell, prefer create_upload with a .jpg

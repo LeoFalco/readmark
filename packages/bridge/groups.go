@@ -30,6 +30,10 @@ func setPhoto(ctx context.Context, client *bridgeClient, req bridgeapi.GroupPhot
 	return whatsapp.SetGroupPhoto(ctx, client, req.GroupJID, jpeg)
 }
 
+func setDescription(ctx context.Context, client *bridgeClient, req bridgeapi.GroupDescriptionRequest) (string, error) {
+	return whatsapp.SetGroupDescription(ctx, client, req.GroupJID, req.Description)
+}
+
 func addParticipants(ctx context.Context, client *bridgeClient, req bridgeapi.GroupAddRequest) (string, error) {
 	return whatsapp.AddGroupParticipants(ctx, client, req.GroupJID, req.Participants)
 }

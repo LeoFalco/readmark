@@ -1590,5 +1590,25 @@
       "type": "object"
     },
     "name": "set_group_photo"
+  },
+  {
+    "description": "Replace a WhatsApp group's description. Requires being an admin of the group, unless it lets\n    everyone edit its info.\n\n    Args:\n        group_jid: The group JID (ends with @g.us, from list_chats)\n        description: The new description, at most 2048 characters; empty removes it",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "group_jid": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "group_jid",
+        "description"
+      ],
+      "type": "object"
+    },
+    "name": "set_group_description"
   }
 ]
