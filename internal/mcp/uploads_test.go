@@ -13,6 +13,7 @@ import (
 	hubmcp "github.com/LeoFalco/hub/internal/mcp"
 	"github.com/LeoFalco/hub/internal/uploads"
 	"github.com/modelcontextprotocol/go-sdk/auth"
+	"go.mau.fi/whatsmeow/types"
 )
 
 // serveWithUploads replaces the env's server with one that also serves PUT /uploads/{id}.
@@ -110,5 +111,53 @@ func TestCreateUploadNeedsSend(t *testing.T) {
 	res := call(t, e, e.connect(t, "a-read"), "create_upload", map[string]any{"filename": "a.png"})
 	if !strings.Contains(strings.Join(texts(res), ""), "wa:send") {
 		t.Fatalf("read-only token: %v", texts(res))
+	}
+}
+
+func TestSetGroupPhotoByUpload(t *testing.T) {
+	e := setup(t)
+	serveWithUploads(t, e)
+	cs := e.connect(t, "a-read+send")
+	upload := func(filename string) string {
+		res := call(t, e, cs, "create_upload", map[string]any{"filename": filename})
+		var slot hubmcp.UploadSlot
+		if err := json.Unmarshal([]byte(strings.Join(texts(res), "")), &slot); err != nil {
+			t.Fatalf("create_upload: %v %v", texts(res), err)
+		}
+		req, _ := http.NewRequest(http.MethodPut, slot.URL, strings.NewReader("\xff\xd8\xff photo"))
+		req.Header.Set("Authorization", slot.Authorization)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("PUT: %v %v", resp, err)
+		}
+		resp.Body.Close()
+		return slot.UploadID
+	}
+	// The hub keeps only WhatsApp's reference: the photo comes back through Download.
+	e.wa.Media = []byte("\xff\xd8\xff photo")
+
+	res := call(t, e, cs, "set_group_photo", map[string]any{"group_jid": family, "upload_id": upload("doc.pdf")})
+	if !strings.Contains(strings.Join(texts(res), ""), "must be a JPEG image") {
+		t.Fatalf("a PDF upload: %v", texts(res))
+	}
+	id := upload("photo.jpg")
+	res = call(t, e, cs, "set_group_photo", map[string]any{"group_jid": family, "upload_id": id})
+	if !strings.Contains(strings.Join(texts(res), ""), "photo set for group "+family) {
+		t.Fatalf("set_group_photo: %v", texts(res))
+	}
+	if got := string(e.wa.Photos[types.NewJID("120363000000000001", types.GroupServer)]); got != "\xff\xd8\xff photo" {
+		t.Fatalf("photo %q", got)
+	}
+	res = call(t, e, cs, "set_group_photo", map[string]any{"group_jid": family, "upload_id": id})
+	if !strings.Contains(strings.Join(texts(res), ""), "not found") {
+		t.Fatalf("an upload is used once: %v", texts(res))
+	}
+	for args, want := range map[string]map[string]any{
+		"not both":                 {"group_jid": family, "upload_id": "x", "photo_base64": "/9j/"},
+		"give photo_base64 or upl": {"group_jid": family},
+	} {
+		if res := call(t, e, cs, "set_group_photo", want); !strings.Contains(strings.Join(texts(res), ""), args) {
+			t.Errorf("%s: %v", args, texts(res))
+		}
 	}
 }

@@ -23,7 +23,11 @@ func inviteLink(ctx context.Context, client *bridgeClient, req bridgeapi.GroupIn
 }
 
 func setPhoto(ctx context.Context, client *bridgeClient, req bridgeapi.GroupPhotoRequest) (string, error) {
-	return whatsapp.SetGroupPhoto(ctx, client, req.GroupJID, req.PhotoBase64)
+	jpeg, err := whatsapp.DecodeGroupPhoto(req.PhotoBase64)
+	if err != nil {
+		return "", err
+	}
+	return whatsapp.SetGroupPhoto(ctx, client, req.GroupJID, jpeg)
 }
 
 func addParticipants(ctx context.Context, client *bridgeClient, req bridgeapi.GroupAddRequest) (string, error) {

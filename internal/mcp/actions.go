@@ -10,6 +10,7 @@ import (
 	"github.com/LeoFalco/hub/internal/oauth"
 	"github.com/LeoFalco/hub/packages/bridgeapi"
 	"github.com/LeoFalco/hub/packages/tools"
+	"github.com/LeoFalco/hub/packages/whatsapp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -31,6 +32,11 @@ type (
 		Authorization string `json:"authorization"`
 		ExpiresAt     string `json:"expires_at"`
 		Curl          string `json:"curl"`
+	}
+	SetGroupPhotoArgs struct {
+		GroupJID    string `json:"group_jid"`
+		PhotoBase64 string `json:"photo_base64,omitempty"`
+		UploadID    string `json:"upload_id,omitempty"`
 	}
 	SendAudioArgs struct {
 		Recipient     string `json:"recipient"`
@@ -68,6 +74,21 @@ func (t *toolset) sendUpload(c call, a SendFileArgs) (any, error) {
 		return result("", err)
 	}
 	out, err := t.Bridge.SendUpload(c.ctx, c.tenant, a.Recipient, up, a.Caption)
+	release(err == nil)
+	return result(out, err)
+}
+
+// setPhotoFromUpload forgets the upload only after the photo was set, so a refused call can be
+// retried with the same upload_id.
+func (t *toolset) setPhotoFromUpload(c call, a SetGroupPhotoArgs) (any, error) {
+	if t.Uploads == nil {
+		return result("", fmt.Errorf("uploads are not available on this server"))
+	}
+	up, release, err := t.Uploads.Claim(c.tenant, a.UploadID)
+	if err != nil {
+		return result("", err)
+	}
+	out, err := t.Bridge.SetGroupPhotoFromUpload(c.ctx, c.tenant, a.GroupJID, up)
 	release(err == nil)
 	return result(out, err)
 }
@@ -111,7 +132,7 @@ Args:
 	if t.Uploads != nil {
 		addTool(s, send, tools.Spec[CreateUploadArgs]{Name: "create_upload", Description: fmt.Sprintf(`Reserve an upload to send a file without passing it through the conversation as base64.
 PUT the file to the returned url with the returned Authorization header (the curl field is a ready command:
-replace <path> with the file's path), then call send_file with upload_id. The file goes straight to
+replace <path> with the file's path), then call send_file (or set_group_photo) with upload_id. The file goes straight to
 WhatsApp's media servers; the hub keeps only a reference, which expires %d minutes after the reservation or the upload.
 At most %d MiB.
 
@@ -183,9 +204,26 @@ Args:
 	addTool(s, send, tools.GetGroupInviteLink, func(c call, a bridgeapi.GroupInviteRequest) (any, error) {
 		return result(b.GroupInviteLink(c.ctx, c.tenant, a.GroupJID, a.Reset))
 	})
-	addTool(s, send, tools.SetGroupPhoto, func(c call, a bridgeapi.GroupPhotoRequest) (any, error) {
-		return result(b.SetGroupPhoto(c.ctx, c.tenant, a.GroupJID, a.PhotoBase64))
-	})
+	addTool(s, send, tools.Spec[SetGroupPhotoArgs]{Name: "set_group_photo", Description: fmt.Sprintf(`Replace a WhatsApp group's photo. Requires being an admin of the group, unless it lets everyone
+edit its info. The photo is a square JPEG (640x640 is what WhatsApp shows), at most %d bytes; it is not resized.
+Give either photo_base64, or upload_id. When you can run a shell, prefer create_upload with a .jpg
+file name and upload_id: the photo then never passes through the conversation as base64.
+
+Args:
+    group_jid: The group JID (ends with @g.us, from list_chats)
+    photo_base64: The JPEG, base64 encoded
+    upload_id: An upload of a .jpg file from create_upload whose file was already sent with PUT`, whatsapp.MaxGroupPhotoBytes)},
+		func(c call, a SetGroupPhotoArgs) (any, error) {
+			switch {
+			case a.UploadID != "" && a.PhotoBase64 != "":
+				return result("", fmt.Errorf("give either photo_base64 or upload_id, not both"))
+			case a.UploadID != "":
+				return t.setPhotoFromUpload(c, a)
+			case a.PhotoBase64 == "":
+				return result("", fmt.Errorf("give photo_base64 or upload_id"))
+			}
+			return result(b.SetGroupPhoto(c.ctx, c.tenant, a.GroupJID, a.PhotoBase64))
+		})
 	addTool(s, send, tools.SendPoll, func(c call, a bridgeapi.PollRequest) (any, error) {
 		return result(b.SendPoll(c.ctx, c.tenant, a.ChatJID, a.Question, a.Options, a.SelectableCount))
 	})
