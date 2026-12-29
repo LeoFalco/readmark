@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/LeoFalco/hub/internal/db"
-	"github.com/LeoFalco/hub/internal/db/dbtest"
+	"github.com/LeoFalco/readmark/internal/db"
+	"github.com/LeoFalco/readmark/internal/db/dbtest"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -24,7 +24,7 @@ func TestEnsureNoRLSBypass(t *testing.T) {
 
 	// A role that is not a superuser but has BYPASSRLS is refused too.
 	if _, err := d.Admin.Exec(ctx, `DO $$ BEGIN
-		CREATE ROLE hub_bypass NOLOGIN NOSUPERUSER BYPASSRLS;
+		CREATE ROLE readmark_bypass NOLOGIN NOSUPERUSER BYPASSRLS;
 	EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
 	END $$`); err != nil {
 		t.Fatal(err)
@@ -34,7 +34,7 @@ func TestEnsureNoRLSBypass(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
-		_, err := conn.Exec(ctx, "SET ROLE hub_bypass")
+		_, err := conn.Exec(ctx, "SET ROLE readmark_bypass")
 		return err
 	}
 	bypass, err := db.OpenConfig(ctx, cfg)

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Prepares a fresh Debian 12 e2-micro for the hub stack. Idempotent: safe to run again.
+# Prepares a fresh Debian 12 e2-micro for the Readmark stack. Idempotent: safe to run again.
 #
 #   sudo bash vm-setup.sh [deploy-public-key-file]
 #
 # - 1 GB swapfile (the VM has 1 GB of RAM)
 # - Docker Engine + compose plugin from Docker's official apt repository
-# - user `deploy` in the docker group, with ~/hub and optionally an authorized SSH key
+# - user `deploy` in the docker group, with ~/readmark and optionally an authorized SSH key
 # - unattended-upgrades for security updates
 # - ufw allowing only 22, 80 and 443 (plus 443/udp for HTTP/3)
 set -euo pipefail
@@ -29,7 +29,7 @@ if ! grep -qx /swapfile <<<"$(swapon --show=NAME --noheadings)"; then
 	swapon /swapfile
 fi
 grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
-echo 'vm.swappiness=10' >/etc/sysctl.d/99-hub-swap.conf
+echo 'vm.swappiness=10' >/etc/sysctl.d/99-readmark-swap.conf
 sysctl -q --system
 
 echo "== packages"
@@ -56,7 +56,7 @@ if ! id -u "$DEPLOY_USER" >/dev/null 2>&1; then
 fi
 usermod -aG docker "$DEPLOY_USER"
 home=$(getent passwd "$DEPLOY_USER" | cut -d: -f6)
-install -d -m 0750 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$home/hub"
+install -d -m 0750 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$home/readmark"
 install -d -m 0700 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$home/.ssh"
 if [ -n "$PUBKEY_FILE" ]; then
 	key=$(cat "$PUBKEY_FILE")

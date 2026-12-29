@@ -25,9 +25,9 @@ func TestSentryGetsErrorLogsAndPanics(t *testing.T) {
 		t.Fatalf("%d events for logs below error", n)
 	}
 	log.Error("web: render", "page", "dashboard", "err", errors.New("boom"))
-	log.Error("hub stopped")
+	log.Error("readmark stopped")
 	events := sent.Events()
-	if len(events) != 2 || len(events[0].Exception) == 0 || events[1].Message != "hub stopped" {
+	if len(events) != 2 || len(events[0].Exception) == 0 || events[1].Message != "readmark stopped" {
 		t.Fatalf("events for two error logs: %+v", events)
 	}
 	if got := events[0].Exception[len(events[0].Exception)-1].Value; got != "web: render: boom" {

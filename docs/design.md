@@ -1,4 +1,4 @@
-# hub: hosted WhatsApp MCP for hobbyists (codename)
+# Readmark: hosted WhatsApp MCP for hobbyists
 
 Hosted, multi-tenant version of whatsapp-mcp (seeded from the local server in `packages/` at the commit in
 `UPSTREAM_COMMIT`, MIT, see `LICENSE`). Each customer pairs one personal WhatsApp
@@ -9,18 +9,18 @@ product name or logo; show a "not affiliated with WhatsApp or Meta" notice in th
 
 ## Scope of the MVP
 
-- Free closed beta: at most `HUB_MAX_TENANTS` (default 20) paired sessions; later sign-ups go to a
+- Free closed beta: at most `READMARK_MAX_TENANTS` (default 20) paired sessions; later sign-ups go to a
   waitlist. One WhatsApp number per tenant. No billing (Stripe is phase 2).
 - Login with GitHub or Google only. No passwords.
 - Pairing with `PairPhone` (8 character code typed on the phone) or by QR code shown in the panel.
 - Remote MCP at `/mcp` (Streamable HTTP), protected by OAuth 2.1.
 - REST API at `/v1/...` with personal API tokens created in the panel.
-- Message history kept 7 days (`HUB_RETENTION`), media never stored (downloaded on demand).
+- Message history kept 7 days (`READMARK_RETENTION`), media never stored (downloaded on demand).
 - Voice note transcription (whisper) is out of scope.
 
 ## Architecture
 
-One Go binary (`cmd/hub`) plus Postgres.
+One Go binary (`cmd/readmark`) plus Postgres.
 
 | Package | Responsibility |
 | --- | --- |
@@ -33,9 +33,9 @@ One Go binary (`cmd/hub`) plus Postgres.
 | `internal/login` | GitHub and Google login, signed session cookie. |
 | `internal/api` | REST `/v1` behind the same bearer middleware as `/mcp` (personal API tokens or OAuth access tokens): `GET /v1/chats`, `GET /v1/chats/{jid}/messages`, `GET /v1/messages/{id}?chat=`, `POST /v1/messages` (send text), `GET /v1/session`. Reads need `wa:read`, sending `wa:send` (403 otherwise). |
 | `internal/ratelimit` | in-memory token buckets: per tenant 60 requests/min shared by `/mcp` and `/v1` (HTTP 429 with `Retry-After`), 200 sends/day (every message the bridge sends: text, files, polls, reactions, edits, deletes, forwards; MCP tools answer a failed result naming the limit, REST answers 429), and 10 dynamic client registrations/hour per IP. |
-| `internal/jobs` | scheduler for the hourly jobs: retention (`store.DeleteOlderThan(now - HUB_RETENTION)`), OAuth cleanup and login session cleanup. |
+| `internal/jobs` | scheduler for the hourly jobs: retention (`store.DeleteOlderThan(now - READMARK_RETENTION)`), OAuth cleanup and login session cleanup. |
 | `internal/web` | server-rendered panel (`html/template`): landing with the not-affiliated and waitlist notices, dashboard (session status polled every 4 s, pairing code, unpair), connected OAuth clients with revoke, API tokens, MCP connection instructions, delete account. |
-| `internal/app`, `cmd/hub` | configuration from the environment and the wiring of everything above; graceful shutdown on SIGTERM. |
+| `internal/app`, `cmd/readmark` | configuration from the environment and the wiring of everything above; graceful shutdown on SIGTERM. |
 
 The panel's polling uses `internal/web/static/hx.js`, a few lines that implement the `hx-get` /
 `hx-trigger="every Ns"` attributes of htmx and always swap the element itself. It is not a drop-in
@@ -58,7 +58,7 @@ transaction, so no database connection is held while waiting.
   one row whose `provider:provider_user_id` equals `app.login_subject`. Nothing sets that today:
   the login finds accounts in `identities`, which has no row level security. Writes need the tenant.
 - At startup the service calls `db.EnsureNoRLSBypass`, which refuses a role that is a superuser or
-  has BYPASSRLS. `HUB_ALLOW_RLS_BYPASS=1` skips it, for local development only.
+  has BYPASSRLS. `READMARK_ALLOW_RLS_BYPASS=1` skips it, for local development only.
 - The whatsmeow device store (`whatsmeow_*` tables: keys, sessions, address book, LID map of every
   tenant) is keyed by device JID and cannot use the tenant setting, so it has no row level
   security. Only `internal/sessions` touches it, through its own connection (`sqlstore`), which may
@@ -72,30 +72,30 @@ transaction, so no database connection is held while waiting.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `HUB_DATABASE_URL` | required | the hub's Postgres; its role must not bypass row level security |
-| `HUB_DEVICE_DATABASE_URL` | `HUB_DATABASE_URL` | whatsmeow's device store (may use the owner role) |
-| `HUB_BASE_URL` | required | public URL, e.g. `https://hub.example`; issuer and `/mcp` resource |
-| `HUB_SESSION_KEY` | required | at least 32 bytes; signs cookies and CSRF tokens |
-| `HUB_GITHUB_CLIENT_ID`, `HUB_GITHUB_CLIENT_SECRET` | unset | GitHub login (both or neither) |
-| `HUB_GOOGLE_CLIENT_ID`, `HUB_GOOGLE_CLIENT_SECRET` | unset | Google login (both or neither) |
-| `HUB_MAX_TENANTS` | 20 | paired or pairing sessions; more pairings get the waitlist message |
-| `HUB_MAX_ACCOUNTS` | 200 | accounts login creates (0: no cap); signed-in accounts without a slot are the waitlist |
-| `HUB_RETENTION` | 168h | message history window (at least 1h) |
-| `HUB_ADDR` | `:8080` | listen address |
-| `HUB_RATE_REQUESTS_PER_MINUTE` | 60 | per tenant on `/mcp` and `/v1` (0 disables) |
-| `HUB_RATE_SENDS_PER_DAY` | 200 | per tenant (0 disables) |
-| `HUB_RATE_REGISTERS_PER_HOUR` | 10 | dynamic client registrations per client IP (0 disables) |
-| `HUB_MCP_SESSION_IDLE` | 30m | MCP sessions close after this long without a request (at least 1m) |
-| `HUB_MCP_MAX_SESSIONS` | 20 | live MCP sessions per tenant; opening one more closes the least recently used |
-| `HUB_TRUST_PROXY` | off | `1` takes the client IP from the last `X-Forwarded-For` entry; set it behind Caddy, never when the service is reachable directly |
-| `HUB_SENTRY_DSN` | off | Sentry DSN for the hub: errors (each error log and panic), traces and warning/error logs |
-| `HUB_SENTRY_WEB_DSN` | off | Sentry DSN for the panel in the browser: errors, traces and session replays; visible in the page |
-| `HUB_SENTRY_TRACES_SAMPLE_RATE` | 1 | share of requests the hub traces, from 0 to 1 |
-| `HUB_ALLOW_RLS_BYPASS` | off | `1` accepts a superuser or BYPASSRLS role; local development only |
+| `READMARK_DATABASE_URL` | required | Readmark's Postgres; its role must not bypass row level security |
+| `READMARK_DEVICE_DATABASE_URL` | `READMARK_DATABASE_URL` | whatsmeow's device store (may use the owner role) |
+| `READMARK_BASE_URL` | required | public URL, e.g. `https://readmark.example`; issuer and `/mcp` resource |
+| `READMARK_SESSION_KEY` | required | at least 32 bytes; signs cookies and CSRF tokens |
+| `READMARK_GITHUB_CLIENT_ID`, `READMARK_GITHUB_CLIENT_SECRET` | unset | GitHub login (both or neither) |
+| `READMARK_GOOGLE_CLIENT_ID`, `READMARK_GOOGLE_CLIENT_SECRET` | unset | Google login (both or neither) |
+| `READMARK_MAX_TENANTS` | 20 | paired or pairing sessions; more pairings get the waitlist message |
+| `READMARK_MAX_ACCOUNTS` | 200 | accounts login creates (0: no cap); signed-in accounts without a slot are the waitlist |
+| `READMARK_RETENTION` | 168h | message history window (at least 1h) |
+| `READMARK_ADDR` | `:8080` | listen address |
+| `READMARK_RATE_REQUESTS_PER_MINUTE` | 60 | per tenant on `/mcp` and `/v1` (0 disables) |
+| `READMARK_RATE_SENDS_PER_DAY` | 200 | per tenant (0 disables) |
+| `READMARK_RATE_REGISTERS_PER_HOUR` | 10 | dynamic client registrations per client IP (0 disables) |
+| `READMARK_MCP_SESSION_IDLE` | 30m | MCP sessions close after this long without a request (at least 1m) |
+| `READMARK_MCP_MAX_SESSIONS` | 20 | live MCP sessions per tenant; opening one more closes the least recently used |
+| `READMARK_TRUST_PROXY` | off | `1` takes the client IP from the last `X-Forwarded-For` entry; set it behind Caddy, never when the service is reachable directly |
+| `READMARK_SENTRY_DSN` | off | Sentry DSN for Readmark: errors (each error log and panic), traces and warning/error logs |
+| `READMARK_SENTRY_WEB_DSN` | off | Sentry DSN for the panel in the browser: errors, traces and session replays; visible in the page |
+| `READMARK_SENTRY_TRACES_SAMPLE_RATE` | 1 | share of requests Readmark traces, from 0 to 1 |
+| `READMARK_ALLOW_RLS_BYPASS` | off | `1` accepts a superuser or BYPASSRLS role; local development only |
 
 ## Data lifecycle
 
-- Retention (hourly): messages older than `HUB_RETENTION`, polls created before it (with their
+- Retention (hourly): messages older than `READMARK_RETENTION`, polls created before it (with their
   votes), and chats left without messages whose last activity is older. Contacts are kept: they are
   the address book synced from the phone, not conversation history, and the tools need them to name
   people; they go with the account.
@@ -108,8 +108,8 @@ transaction, so no database connection is held while waiting.
 
 ## Operations
 
-- GCP e2-micro (us-central1) running Docker Compose: `hub` + Caddy (automatic TLS). Postgres on
-  Supabase (session pooler, schema `hub`). 1 GB swap.
+- GCP e2-micro (us-central1) running Docker Compose: `readmark` + Caddy (automatic TLS). Postgres on
+  Supabase (session pooler, schema `readmark`). 1 GB swap.
 - GitHub Actions: test, build image, push to GHCR, deploy over SSH (`docker compose pull && up -d`).
 - `/healthz` returns 200 when the database answers a ping, 503 otherwise; no auth. The deploy
   workflow checks it after each deploy.
@@ -121,7 +121,7 @@ transaction, so no database connection is held while waiting.
   tokens and can corrupt the file, so a client with a shell sends files out of band.
   `create_upload` reserves an upload and answers its URL, `PUT /uploads/{id}`, and a secret
   for the `Authorization` header (not the URL, which access logs record). The PUT passes the
-  file straight to WhatsApp's media servers (`bridge.Service.Upload`) and the hub keeps only the
+  file straight to WhatsApp's media servers (`bridge.Service.Upload`) and Readmark keeps only the
   reference WhatsApp answers; `send_file` with `upload_id` sends it once. Reservations and
   references live in memory for 10 minutes (from the reservation, then from the upload), at most
   10 per tenant; a restart drops them and the client reserves again. The PUT is outside the
@@ -145,6 +145,6 @@ transaction, so no database connection is held while waiting.
    a send tool is denied with only `wa:read`.
 4. Pairing calls `PairPhone` and returns the code (fake client).
 5. Retention deletes messages older than 7 days; rate limit answers 429 (tests).
-6. `docker compose up` starts hub + Postgres and `/healthz` answers 200.
+6. `docker compose up` starts Readmark + Postgres and `/healthz` answers 200.
 7. The deploy workflow passes actionlint.
 8. `https://<host>/healthz` answers 200 on the e2-micro.

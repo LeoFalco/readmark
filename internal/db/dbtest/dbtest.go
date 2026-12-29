@@ -1,11 +1,11 @@
 // Package dbtest gives integration tests a migrated Postgres database of their own.
 //
 // A test package calls Main from TestMain; it creates a fresh database on the server at
-// HUB_TEST_DATABASE_URL, applies the migrations, and drops the database when the package's tests
-// end. Tests call Open, which skips when the variable is unset, or fails when CI=true.
+// READMARK_TEST_DATABASE_URL, applies the migrations, and drops the database when the package's
+// tests end. Tests call Open, which skips when the variable is unset, or fails when CI=true.
 //
-// The App pool runs as the non-superuser role hub_app, so row level security applies to it the way
-// it does to the service in production. Superusers bypass row level security even when forced.
+// The App pool runs as the non-superuser role readmark_app, so row level security applies to it the
+// way it does to the service in production. Superusers bypass row level security even when forced.
 package dbtest
 
 import (
@@ -18,22 +18,22 @@ import (
 	"testing"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/db"
+	"github.com/LeoFalco/readmark/internal/db"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // EnvURL names the variable with the URL of a server where the tests may create databases.
-const EnvURL = "HUB_TEST_DATABASE_URL"
+const EnvURL = "READMARK_TEST_DATABASE_URL"
 
-const AppRole = "hub_app"
+const AppRole = "readmark_app"
 
 type DB struct {
 	// URL connects to the test database as the server's (superuser) user.
 	URL string
 	// Admin is a pool as the superuser: it bypasses row level security.
 	Admin *pgxpool.Pool
-	// App is a pool whose connections run SET ROLE hub_app: row level security applies.
+	// App is a pool whose connections run SET ROLE readmark_app: row level security applies.
 	App *pgxpool.Pool
 }
 
@@ -91,7 +91,7 @@ func create(ctx context.Context, base string) (string, func(), error) {
 	if _, err := rand.Read(suffix); err != nil {
 		return "", nil, err
 	}
-	name := "hub_test_" + hex.EncodeToString(suffix)
+	name := "readmark_test_" + hex.EncodeToString(suffix)
 
 	conn, err := pgx.Connect(ctx, base)
 	if err != nil {

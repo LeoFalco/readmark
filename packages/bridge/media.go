@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LeoFalco/hub/packages/bridgeapi"
+	"github.com/LeoFalco/readmark/packages/bridgeapi"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waMmsRetry"

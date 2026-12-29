@@ -1,10 +1,14 @@
-# Production stack on the e2-micro: hub + Caddy (automatic TLS). Postgres runs on Supabase.
-# Lives in ~/hub of the deploy user on the VM, next to Caddyfile and .env (copy deploy/env.example
-# to ~/hub/.env and fill it in).
+# Production stack on the e2-micro: Readmark + Caddy (automatic TLS). Postgres runs on Supabase.
+# Lives in ~/readmark of the deploy user on the VM, next to Caddyfile and .env (copy
+# deploy/env.example to ~/readmark/.env and fill it in).
 #
 #   docker compose pull && docker compose up -d
 #
-# Rollback: HUB_IMAGE_TAG=<commit sha> docker compose up -d (see docs/deploy.md).
+# Rollback: READMARK_IMAGE_TAG=<commit sha> docker compose up -d (see docs/deploy.md).
+#
+# The project keeps the name it was first deployed with: the running containers and the caddy-data
+# volume (certificates) belong to the project "hub", and another name would start a second stack
+# next to them.
 name: hub
 
 x-logging: &logging
@@ -14,13 +18,13 @@ x-logging: &logging
     max-file: "3"
 
 services:
-  hub:
-    image: ghcr.io/leofalco/hub:${HUB_IMAGE_TAG:-latest}
+  readmark:
+    image: ghcr.io/leofalco/readmark:${READMARK_IMAGE_TAG:-latest}
     env_file: .env
     environment:
-      HUB_ADDR: ":8080"
+      READMARK_ADDR: ":8080"
       # Caddy is the only way in, so client IPs come from X-Forwarded-For.
-      HUB_TRUST_PROXY: "1"
+      READMARK_TRUST_PROXY: "1"
       # Soft heap limit below the container limit so the GC works harder before the OOM killer.
       GOMEMLIMIT: 360MiB
     restart: unless-stopped
@@ -43,9 +47,9 @@ services:
   caddy:
     image: caddy:2-alpine
     depends_on:
-      - hub
+      - readmark
     environment:
-      HUB_DOMAIN: ${HUB_DOMAIN:?set HUB_DOMAIN in .env}
+      READMARK_DOMAIN: ${READMARK_DOMAIN:?set READMARK_DOMAIN in .env}
     restart: unless-stopped
     stop_grace_period: 30s
     mem_limit: 128m

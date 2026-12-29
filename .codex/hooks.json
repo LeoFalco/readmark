@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "'/Users/leofalco/LeoFalco/hub/.codex/hooks/cspell.sh'",
+            "command": "'/Users/leofalco/LeoFalco/readmark/.codex/hooks/cspell.sh'",
             "timeout": 30,
             "statusMessage": "cspell"
           }

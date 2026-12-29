@@ -1,6 +1,6 @@
-# HUB_DOMAIN comes from .env through compose (for example hub.example.com, or
+# READMARK_DOMAIN comes from .env through compose (for example readmark.example.com, or
 # 203-0-113-10.sslip.io when there is no domain yet). Caddy obtains and renews the certificate.
-{$HUB_DOMAIN} {
+{$READMARK_DOMAIN} {
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
@@ -10,14 +10,14 @@
 		-Server
 	}
 
-	# Outer bound only: the hub limits each route itself (24 MiB on /mcp, so a 16 MiB file fits as
+	# Outer bound only: Readmark limits each route itself (24 MiB on /mcp, so a 16 MiB file fits as
 	# base64 in send_file). Keep this above that.
 	request_body {
 		max_size 32MB
 	}
 
 	# No encode directive: compressing would buffer the SSE status stream and MCP responses.
-	reverse_proxy hub:8080 {
+	reverse_proxy readmark:8080 {
 		# Flush every write right away: SSE (panel status) and Streamable HTTP (/mcp).
 		flush_interval -1
 	}

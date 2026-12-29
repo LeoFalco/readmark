@@ -14,11 +14,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/bridge"
-	"github.com/LeoFalco/hub/internal/oauth"
-	"github.com/LeoFalco/hub/internal/ratelimit"
-	"github.com/LeoFalco/hub/internal/sessions"
-	"github.com/LeoFalco/hub/internal/store"
+	"github.com/LeoFalco/readmark/internal/bridge"
+	"github.com/LeoFalco/readmark/internal/oauth"
+	"github.com/LeoFalco/readmark/internal/ratelimit"
+	"github.com/LeoFalco/readmark/internal/sessions"
+	"github.com/LeoFalco/readmark/internal/store"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 )

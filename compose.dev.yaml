@@ -1,16 +1,16 @@
-# Local development: hub built from the Dockerfile plus Postgres 17.
+# Local development: Readmark built from the Dockerfile plus Postgres 17.
 #
 #   docker compose -f compose.dev.yaml up -d --build
 #   curl http://localhost:8080/livez      # process up
 #   curl http://localhost:8080/healthz    # database reachable
 #   docker compose -f compose.dev.yaml down -v
 #
-# The app connects as the non-superuser role hub_app created by deploy/dev-init.sql, so row level
-# security is enforced exactly as in production and HUB_ALLOW_RLS_BYPASS is not needed.
-# OAuth login needs real client IDs: export HUB_GITHUB_CLIENT_ID etc. before `up`.
-name: hub-dev
+# The app connects as the non-superuser role readmark_app created by deploy/dev-init.sql, so row
+# level security is enforced exactly as in production and READMARK_ALLOW_RLS_BYPASS is not needed.
+# OAuth login needs real client IDs: export READMARK_GITHUB_CLIENT_ID etc. before `up`.
+name: readmark-dev
 
-x-db-url: &db_url postgres://hub_app:hub_app@db:5432/hub?sslmode=disable
+x-db-url: &db_url postgres://readmark_app:readmark_app@db:5432/readmark?sslmode=disable
 
 services:
   db:
@@ -19,18 +19,18 @@ services:
       POSTGRES_PASSWORD: postgres
     volumes:
       - db-data:/var/lib/postgresql/data
-      - ./deploy/dev-init.sql:/docker-entrypoint-initdb.d/10-hub.sql:ro
-    # Reachable from the host for scripts/dev.sh, which runs the hub outside Docker.
+      - ./deploy/dev-init.sql:/docker-entrypoint-initdb.d/10-readmark.sql:ro
+    # Reachable from the host for scripts/dev.sh, which runs Readmark outside Docker.
     ports:
-      - "127.0.0.1:${HUB_DEV_DB_PORT:-5433}:5432"
+      - "127.0.0.1:${READMARK_DEV_DB_PORT:-5433}:5432"
     healthcheck:
-      # Query over TCP as hub_app: pg_isready already answers while the init script runs.
-      test: ["CMD-SHELL", "psql -h 127.0.0.1 -U hub_app -d hub -tAc 'SELECT 1'"]
+      # Query over TCP as readmark_app: pg_isready already answers while the init script runs.
+      test: ["CMD-SHELL", "psql -h 127.0.0.1 -U readmark_app -d readmark -tAc 'SELECT 1'"]
       interval: 2s
       timeout: 3s
       retries: 30
 
-  hub:
+  readmark:
     build: .
     # Room for the app's 15s graceful shutdown (Docker's default is 10s).
     stop_grace_period: 30s
@@ -44,19 +44,20 @@ services:
       db:
         condition: service_healthy
     environment:
-      HUB_ADDR: ":8080"
-      HUB_DATABASE_URL: *db_url
-      HUB_BASE_URL: http://localhost:${HUB_DEV_PORT:-8080}
-      # Development-only key; production keys live in ~/hub/.env on the VM (see deploy/env.example).
-      HUB_SESSION_KEY: ${HUB_SESSION_KEY:-0000000000000000000000000000000000000000000000000000000000000000}
-      HUB_GITHUB_CLIENT_ID: ${HUB_GITHUB_CLIENT_ID:-}
-      HUB_GITHUB_CLIENT_SECRET: ${HUB_GITHUB_CLIENT_SECRET:-}
-      HUB_GOOGLE_CLIENT_ID: ${HUB_GOOGLE_CLIENT_ID:-}
-      HUB_GOOGLE_CLIENT_SECRET: ${HUB_GOOGLE_CLIENT_SECRET:-}
-      HUB_MAX_TENANTS: "20"
-      HUB_RETENTION: 168h
+      READMARK_ADDR: ":8080"
+      READMARK_DATABASE_URL: *db_url
+      READMARK_BASE_URL: http://localhost:${READMARK_DEV_PORT:-8080}
+      # Development-only key; production keys live in ~/readmark/.env on the VM (see
+      # deploy/env.example).
+      READMARK_SESSION_KEY: ${READMARK_SESSION_KEY:-0000000000000000000000000000000000000000000000000000000000000000}
+      READMARK_GITHUB_CLIENT_ID: ${READMARK_GITHUB_CLIENT_ID:-}
+      READMARK_GITHUB_CLIENT_SECRET: ${READMARK_GITHUB_CLIENT_SECRET:-}
+      READMARK_GOOGLE_CLIENT_ID: ${READMARK_GOOGLE_CLIENT_ID:-}
+      READMARK_GOOGLE_CLIENT_SECRET: ${READMARK_GOOGLE_CLIENT_SECRET:-}
+      READMARK_MAX_TENANTS: "20"
+      READMARK_RETENTION: 168h
     ports:
-      - "127.0.0.1:${HUB_DEV_PORT:-8080}:8080"
+      - "127.0.0.1:${READMARK_DEV_PORT:-8080}:8080"
 
 volumes:
   db-data:

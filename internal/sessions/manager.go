@@ -47,7 +47,7 @@ const (
 const DefaultMaxTenants = 20
 
 type Options struct {
-	// MaxTenants caps the tenants that are paired or pairing (HUB_MAX_TENANTS).
+	// MaxTenants caps the tenants that are paired or pairing (READMARK_MAX_TENANTS).
 	MaxTenants int
 	// PairTimeout is how long a pairing code waits to be typed on the phone. After it the client
 	// is dropped and the tenant goes back to unpaired, freeing the slot. Default 3 minutes.
@@ -220,7 +220,7 @@ type tenantState struct {
 func (m *Manager) reserve(ctx context.Context, tenantID uuid.UUID, phone string) (tenantState, error) {
 	var previous tenantState
 	err := pgx.BeginFunc(ctx, m.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext('hub_sessions_capacity'))"); err != nil {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext('readmark_sessions_capacity'))"); err != nil {
 			return err
 		}
 		var prev string

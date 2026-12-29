@@ -3,6 +3,7 @@ package oauth_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -14,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/db/dbtest"
-	"github.com/LeoFalco/hub/internal/login"
-	"github.com/LeoFalco/hub/internal/login/logintest"
-	"github.com/LeoFalco/hub/internal/oauth"
+	"github.com/LeoFalco/readmark/internal/db/dbtest"
+	"github.com/LeoFalco/readmark/internal/login"
+	"github.com/LeoFalco/readmark/internal/login/logintest"
+	"github.com/LeoFalco/readmark/internal/oauth"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"golang.org/x/oauth2"
@@ -419,7 +420,16 @@ func TestEndToEnd(t *testing.T) {
 	if status, _ := e.callMCP(plain); status != http.StatusUnauthorized {
 		t.Fatalf("revoked api token: %d", status)
 	}
-	if status, _ := e.callMCP("hub_at_garbage"); status != http.StatusUnauthorized {
+	// A personal API token created before the rename to Readmark keeps working.
+	legacy := sha256.Sum256([]byte("hub_pat_old"))
+	if _, err := dbtest.Open(t).Admin.Exec(context.Background(),
+		"INSERT INTO api_tokens (hash, tenant_id, name, scopes) VALUES ($1, $2, 'old', '{wa:read}')", legacy[:], tenant); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := e.callMCP("hub_pat_old"); status != http.StatusOK {
+		t.Fatalf("legacy api token: %d", status)
+	}
+	if status, _ := e.callMCP("readmark_at_garbage"); status != http.StatusUnauthorized {
 		t.Fatalf("garbage token: %d", status)
 	}
 }
@@ -604,12 +614,12 @@ func TestCodeExchangeChecksTheResource(t *testing.T) {
 func TestRegisterRateLimitHook(t *testing.T) {
 	d := dbtest.Open(t)
 	d.Reset(t)
-	sessions, err := login.New(login.Config{Pool: d.App, BaseURL: "http://hub.test", SessionKey: bytes.Repeat([]byte{7}, 32)})
+	sessions, err := login.New(login.Config{Pool: d.App, BaseURL: "http://readmark.test", SessionKey: bytes.Repeat([]byte{7}, 32)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	n := 0
-	as, err := oauth.New(oauth.Config{Pool: d.App, BaseURL: "http://hub.test", Sessions: sessions,
+	as, err := oauth.New(oauth.Config{Pool: d.App, BaseURL: "http://readmark.test", Sessions: sessions,
 		AllowRegister: func(*http.Request) (bool, time.Duration) { n++; return n <= 1, time.Minute }})
 	if err != nil {
 		t.Fatal(err)

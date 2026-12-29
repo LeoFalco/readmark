@@ -1,5 +1,5 @@
 // Starts Sentry in the browser: errors, traces and session replay. layout.html loads it, after the
-// SDK, only when the hub has a DSN for the panel.
+// SDK, only when Readmark has a DSN for the panel.
 (function () {
   var cfg = document.currentScript.dataset;
   if (!window.Sentry) return; // the SDK was blocked, for example by an ad blocker

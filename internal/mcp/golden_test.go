@@ -15,12 +15,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/bridge"
-	"github.com/LeoFalco/hub/internal/bridge/bridgetest"
-	"github.com/LeoFalco/hub/internal/db/dbtest"
-	hubmcp "github.com/LeoFalco/hub/internal/mcp"
-	"github.com/LeoFalco/hub/internal/oauth"
-	"github.com/LeoFalco/hub/internal/store"
+	"github.com/LeoFalco/readmark/internal/bridge"
+	"github.com/LeoFalco/readmark/internal/bridge/bridgetest"
+	"github.com/LeoFalco/readmark/internal/db/dbtest"
+	readmarkmcp "github.com/LeoFalco/readmark/internal/mcp"
+	"github.com/LeoFalco/readmark/internal/oauth"
+	"github.com/LeoFalco/readmark/internal/store"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -112,7 +112,7 @@ func setup(t *testing.T) *env {
 
 	e.clients = bridgetest.Clients{e.a: e.wa}
 	log := slog.New(slog.DiscardHandler)
-	handler := hubmcp.NewHandler(hubmcp.Deps{Store: e.store, Bridge: bridge.New(e.store, e.clients, log), Log: log, PollInterval: 10 * time.Millisecond})
+	handler := readmarkmcp.NewHandler(readmarkmcp.Deps{Store: e.store, Bridge: bridge.New(e.store, e.clients, log), Log: log, PollInterval: 10 * time.Millisecond})
 	e.srv = httptest.NewServer(auth.RequireBearerToken(e.verify, nil)(handler))
 	t.Cleanup(e.srv.Close)
 	return e

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/bridge"
-	hubmcp "github.com/LeoFalco/hub/internal/mcp"
-	"github.com/LeoFalco/hub/internal/uploads"
+	"github.com/LeoFalco/readmark/internal/bridge"
+	readmarkmcp "github.com/LeoFalco/readmark/internal/mcp"
+	"github.com/LeoFalco/readmark/internal/uploads"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"go.mau.fi/whatsmeow/types"
 )
@@ -25,7 +25,7 @@ func serveWithUploads(t *testing.T, e *env) {
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	mux.Handle("/", auth.RequireBearerToken(e.verify, nil)(hubmcp.NewHandler(hubmcp.Deps{
+	mux.Handle("/", auth.RequireBearerToken(e.verify, nil)(readmarkmcp.NewHandler(readmarkmcp.Deps{
 		Store: e.store, Bridge: br, Log: log, Uploads: up, BaseURL: srv.URL + "/"})))
 	mux.Handle("PUT /uploads/{id}", &uploads.Handler{Store: up, Uploader: br, Log: log})
 	e.srv = srv
@@ -37,7 +37,7 @@ func TestSendFileByUpload(t *testing.T) {
 	cs := e.connect(t, "a-read+send")
 
 	res := call(t, e, cs, "create_upload", map[string]any{"filename": "shot.png"})
-	var slot hubmcp.UploadSlot
+	var slot readmarkmcp.UploadSlot
 	if err := json.Unmarshal([]byte(strings.Join(texts(res), "")), &slot); err != nil || slot.UploadID == "" {
 		t.Fatalf("create_upload: %v %v", texts(res), err)
 	}
@@ -120,7 +120,7 @@ func TestSetGroupPhotoByUpload(t *testing.T) {
 	cs := e.connect(t, "a-read+send")
 	upload := func(filename string) string {
 		res := call(t, e, cs, "create_upload", map[string]any{"filename": filename})
-		var slot hubmcp.UploadSlot
+		var slot readmarkmcp.UploadSlot
 		if err := json.Unmarshal([]byte(strings.Join(texts(res), "")), &slot); err != nil {
 			t.Fatalf("create_upload: %v %v", texts(res), err)
 		}
@@ -133,7 +133,7 @@ func TestSetGroupPhotoByUpload(t *testing.T) {
 		resp.Body.Close()
 		return slot.UploadID
 	}
-	// The hub keeps only WhatsApp's reference: the photo comes back through Download.
+	// Readmark keeps only WhatsApp's reference: the photo comes back through Download.
 	e.wa.Media = []byte("\xff\xd8\xff photo")
 
 	res := call(t, e, cs, "set_group_photo", map[string]any{"group_jid": family, "upload_id": upload("doc.pdf")})

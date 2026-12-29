@@ -8,22 +8,22 @@ import (
 	"testing"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/bridge"
-	hubmcp "github.com/LeoFalco/hub/internal/mcp"
+	"github.com/LeoFalco/readmark/internal/bridge"
+	readmarkmcp "github.com/LeoFalco/readmark/internal/mcp"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // serve replaces the env's server with a handler built from deps (Store, Bridge and Log are
 // filled in).
-func (e *env) serve(t *testing.T, deps hubmcp.Deps) *hubmcp.Handler {
+func (e *env) serve(t *testing.T, deps readmarkmcp.Deps) *readmarkmcp.Handler {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
 	deps.Store, deps.Bridge, deps.Log = e.store, bridge.New(e.store, e.clients, log), log
 	if deps.PollInterval == 0 {
 		deps.PollInterval = 10 * time.Millisecond
 	}
-	h := hubmcp.NewHandler(deps)
+	h := readmarkmcp.NewHandler(deps)
 	e.srv = httptest.NewServer(auth.RequireBearerToken(e.verify, nil)(h))
 	t.Cleanup(e.srv.Close)
 	return h
@@ -42,7 +42,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 
 func TestIdleSessionsAreClosed(t *testing.T) {
 	e := setup(t)
-	h := e.serve(t, hubmcp.Deps{SessionIdle: 200 * time.Millisecond})
+	h := e.serve(t, readmarkmcp.Deps{SessionIdle: 200 * time.Millisecond})
 	cs := e.connect(t, "a-read")
 	if _, err := cs.ListTools(e.ctx, nil); err != nil {
 		t.Fatal(err)
@@ -58,7 +58,7 @@ func TestIdleSessionsAreClosed(t *testing.T) {
 
 func TestSessionsAreCappedPerTenant(t *testing.T) {
 	e := setup(t)
-	h := e.serve(t, hubmcp.Deps{MaxSessionsPerTenant: 2})
+	h := e.serve(t, readmarkmcp.Deps{MaxSessionsPerTenant: 2})
 	var sessions []*mcp.ClientSession
 	for range 3 {
 		cs := e.connect(t, "a-read")
@@ -87,7 +87,7 @@ func TestSessionsAreCappedPerTenant(t *testing.T) {
 
 func TestSendFileAcceptsLargeFiles(t *testing.T) {
 	e := setup(t)
-	e.serve(t, hubmcp.Deps{})
+	e.serve(t, readmarkmcp.Deps{})
 	data := make([]byte, 5<<20) // 5 MiB: about 6.7 MiB of base64, over the SDK's 4 MiB default
 	for i := range data {
 		data[i] = byte(i)
@@ -104,7 +104,7 @@ func TestSendFileAcceptsLargeFiles(t *testing.T) {
 
 func TestCloseEndsRunningWaits(t *testing.T) {
 	e := setup(t)
-	h := e.serve(t, hubmcp.Deps{})
+	h := e.serve(t, readmarkmcp.Deps{})
 	cs := e.connect(t, "a-read")
 	done := make(chan error, 1)
 	go func() {

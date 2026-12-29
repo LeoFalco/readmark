@@ -17,12 +17,16 @@ import (
 // checked again on every request.
 const apiTokenInfoTTL = time.Hour
 
+// legacyAPIPrefix starts the personal API tokens created before the rename to Readmark. They do
+// not expire, so they stay valid. Old access tokens need nothing: the client refreshes them.
+const legacyAPIPrefix = "hub_pat_"
+
 func (s *Server) Verifier() auth.TokenVerifier {
 	return func(ctx context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
 		switch {
 		case strings.HasPrefix(token, accessPrefix):
 			return s.verifyAccess(ctx, token)
-		case strings.HasPrefix(token, apiPrefix):
+		case strings.HasPrefix(token, apiPrefix), strings.HasPrefix(token, legacyAPIPrefix):
 			return s.verifyAPIToken(ctx, token)
 		}
 		return nil, auth.ErrInvalidToken

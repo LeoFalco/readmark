@@ -1,5 +1,5 @@
 {
-  "name": "hub",
+  "name": "readmark",
   "private": true,
   "scripts": {
     "spell": "cspell lint --dot --gitignore --no-progress \"**\" \"!.git/**\"",

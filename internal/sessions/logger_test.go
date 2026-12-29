@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/LeoFalco/hub/internal/sessions"
+	"github.com/LeoFalco/readmark/internal/sessions"
 )
 
 func TestLoggerRedactsNumbersAndJIDs(t *testing.T) {

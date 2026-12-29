@@ -23,7 +23,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/db"
+	"github.com/LeoFalco/readmark/internal/db"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -32,8 +32,8 @@ import (
 )
 
 const (
-	sessionCookie = "hub_session"
-	flowCookie    = "hub_login"
+	sessionCookie = "readmark_session"
+	flowCookie    = "readmark_login"
 	SessionTTL    = 30 * 24 * time.Hour
 	flowTTL       = 10 * time.Minute
 )
@@ -295,7 +295,7 @@ func (s *Service) findOrCreate(ctx context.Context, provider string, id Identity
 		err = db.WithTenant(ctx, s.pool, u.TenantID, func(tx pgx.Tx) error {
 			if s.maxAccounts > 0 {
 				// The lock serializes first logins, so two cannot both take the last account.
-				if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext('hub_login_accounts'))"); err != nil {
+				if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext('readmark_login_accounts'))"); err != nil {
 					return err
 				}
 				if full, err := s.accountsFull(ctx, tx); err != nil {

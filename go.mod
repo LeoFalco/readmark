@@ -1,4 +1,4 @@
-module github.com/LeoFalco/hub
+module github.com/LeoFalco/readmark
 
 go 1.26.0
 

@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/bridge"
-	"github.com/LeoFalco/hub/internal/bridge/bridgetest"
-	"github.com/LeoFalco/hub/internal/db/dbtest"
-	"github.com/LeoFalco/hub/internal/store"
-	"github.com/LeoFalco/hub/packages/whatsapp"
+	"github.com/LeoFalco/readmark/internal/bridge"
+	"github.com/LeoFalco/readmark/internal/bridge/bridgetest"
+	"github.com/LeoFalco/readmark/internal/db/dbtest"
+	"github.com/LeoFalco/readmark/internal/store"
+	"github.com/LeoFalco/readmark/packages/whatsapp"
 	"github.com/google/uuid"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waCommon"
@@ -300,7 +300,7 @@ func TestFilesMediaHistoryPollsAndNumbers(t *testing.T) {
 		t.Fatalf("RequestHistory = %q, %v", got, err)
 	}
 
-	// A poll sent through the hub decodes the votes.
+	// A poll sent through Readmark decodes the votes.
 	e.wa.Groups[groupJID] = &types.GroupInfo{GroupName: types.GroupName{Name: "Family"}, Participants: []types.GroupParticipant{
 		{JID: aliceJID}, {JID: types.NewJID(bob, types.DefaultUserServer)}}}
 	out, err := e.svc.SendPoll(ctx, e.tenant, group, "Pizza?", []string{"yes", "no"}, 1)

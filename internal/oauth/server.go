@@ -23,7 +23,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/login"
+	"github.com/LeoFalco/readmark/internal/login"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
@@ -42,10 +42,10 @@ const (
 
 // Token prefixes tell the kinds apart (and make leaked tokens easy to recognize).
 const (
-	accessPrefix  = "hub_at_"
-	refreshPrefix = "hub_rt_"
-	apiPrefix     = "hub_pat_"
-	codePrefix    = "hub_ac_"
+	accessPrefix  = "readmark_at_"
+	refreshPrefix = "readmark_rt_"
+	apiPrefix     = "readmark_pat_"
+	codePrefix    = "readmark_ac_"
 )
 
 // tenantIDKey is the TokenInfo.Extra key holding the tenant id (a uuid string).

@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/app"
-	"github.com/LeoFalco/hub/internal/db"
-	"github.com/LeoFalco/hub/internal/db/dbtest"
-	"github.com/LeoFalco/hub/internal/oauth"
-	"github.com/LeoFalco/hub/internal/sessions"
-	"github.com/LeoFalco/hub/internal/store"
+	"github.com/LeoFalco/readmark/internal/app"
+	"github.com/LeoFalco/readmark/internal/db"
+	"github.com/LeoFalco/readmark/internal/db/dbtest"
+	"github.com/LeoFalco/readmark/internal/oauth"
+	"github.com/LeoFalco/readmark/internal/sessions"
+	"github.com/LeoFalco/readmark/internal/store"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -107,7 +107,7 @@ func TestRESTWithAPITokens(t *testing.T) {
 	if resp, _ := h.bearer(http.MethodGet, "/v1/chats", "", ""); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("no token: %d", resp.StatusCode)
 	}
-	if resp, _ := h.bearer(http.MethodGet, "/v1/chats", "hub_pat_nope", ""); resp.StatusCode != http.StatusUnauthorized {
+	if resp, _ := h.bearer(http.MethodGet, "/v1/chats", "readmark_pat_nope", ""); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("bad token: %d", resp.StatusCode)
 	}
 	resp, body = h.bearer(http.MethodPost, "/v1/messages", apiToken(t, h, other, oauth.ScopeSend), sendBody)
@@ -170,9 +170,9 @@ func TestRegisterIsLimitedPerIP(t *testing.T) {
 
 func TestConfigFromEnv(t *testing.T) {
 	env := map[string]string{
-		"HUB_DATABASE_URL": "postgres://u:p@h/db",
-		"HUB_BASE_URL":     "https://hub.example/",
-		"HUB_SESSION_KEY":  strings.Repeat("k", 32),
+		"READMARK_DATABASE_URL": "postgres://u:p@h/db",
+		"READMARK_BASE_URL":     "https://readmark.example/",
+		"READMARK_SESSION_KEY":  strings.Repeat("k", 32),
 	}
 	c, err := app.ConfigFromEnv(func(k string) string { return env[k] })
 	if err != nil {
@@ -180,7 +180,7 @@ func TestConfigFromEnv(t *testing.T) {
 	}
 	// What is unset falls back: the device store to the main database, each limit to its own
 	// default, the switches to off. The base URL loses its trailing slash.
-	if c.DeviceDatabaseURL != c.DatabaseURL || c.BaseURL != "https://hub.example" || c.AllowRLSBypass || c.TrustProxy {
+	if c.DeviceDatabaseURL != c.DatabaseURL || c.BaseURL != "https://readmark.example" || c.AllowRLSBypass || c.TrustProxy {
 		t.Fatalf("unset settings: %+v", c)
 	}
 	if c.MaxTenants != sessions.DefaultMaxTenants || c.MaxAccounts != app.DefaultMaxAccounts || c.Retention != app.DefaultRetention ||
@@ -189,25 +189,25 @@ func TestConfigFromEnv(t *testing.T) {
 		c.MCPMaxSessions != app.DefaultMCPMaxSessions || c.SentryDSN != "" || c.SentryTracesSampleRate != 1 {
 		t.Fatalf("defaults: %+v", c)
 	}
-	env["HUB_SENTRY_TRACES_SAMPLE_RATE"] = "2"
+	env["READMARK_SENTRY_TRACES_SAMPLE_RATE"] = "2"
 	if _, err := app.ConfigFromEnv(func(k string) string { return env[k] }); err == nil {
 		t.Fatal("a trace sample rate above 1 was accepted")
 	}
-	env["HUB_SENTRY_TRACES_SAMPLE_RATE"] = "0.25"
+	env["READMARK_SENTRY_TRACES_SAMPLE_RATE"] = "0.25"
 	if c, err = app.ConfigFromEnv(func(k string) string { return env[k] }); err != nil || c.SentryTracesSampleRate != 0.25 {
 		t.Fatalf("trace sample rate: %v %v", err, c.SentryTracesSampleRate)
 	}
-	env["HUB_MCP_SESSION_IDLE"], env["HUB_MCP_MAX_SESSIONS"] = "45m", "5"
+	env["READMARK_MCP_SESSION_IDLE"], env["READMARK_MCP_MAX_SESSIONS"] = "45m", "5"
 	if c, err = app.ConfigFromEnv(func(k string) string { return env[k] }); err != nil ||
 		c.MCPSessionIdle != 45*time.Minute || c.MCPMaxSessions != 5 {
 		t.Fatalf("MCP session settings: %v %+v", err, c)
 	}
-	env["HUB_MCP_SESSION_IDLE"] = "1s"
-	env["HUB_RETENTION"] = "10m"
-	env["HUB_GITHUB_CLIENT_ID"] = "only-id"
-	delete(env, "HUB_SESSION_KEY")
+	env["READMARK_MCP_SESSION_IDLE"] = "1s"
+	env["READMARK_RETENTION"] = "10m"
+	env["READMARK_GITHUB_CLIENT_ID"] = "only-id"
+	delete(env, "READMARK_SESSION_KEY")
 	_, err = app.ConfigFromEnv(func(k string) string { return env[k] })
-	for _, want := range []string{"HUB_RETENTION", "HUB_GITHUB_CLIENT_SECRET", "HUB_SESSION_KEY", "HUB_MCP_SESSION_IDLE"} {
+	for _, want := range []string{"READMARK_RETENTION", "READMARK_GITHUB_CLIENT_SECRET", "READMARK_SESSION_KEY", "READMARK_MCP_SESSION_IDLE"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("error %v does not mention %s", err, want)
 		}

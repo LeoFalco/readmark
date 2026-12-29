@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/store"
-	"github.com/LeoFalco/hub/packages/whatsapp"
+	"github.com/LeoFalco/readmark/internal/store"
+	"github.com/LeoFalco/readmark/packages/whatsapp"
 	"github.com/google/uuid"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -83,7 +83,7 @@ func (ss *session) deliver(ctx context.Context, recipient string, to types.JID, 
 	return fmt.Sprintf("Message sent to %s (ID: %s)", recipient, resp.ID), nil
 }
 
-// storeSent stores a message the hub sent. The sending device gets no copy of its own message, so
+// storeSent stores a message Readmark sent. The sending device gets no copy of its own message, so
 // without this it could not be listed, edited or deleted later.
 func (ss *session) storeSent(ctx context.Context, chat types.JID, resp whatsmeow.SendResponse, msg *waE2E.Message) {
 	sent, _ := newStoredMessage(resp.ID, chat.String(), ownJID(ss.wa).User, resp.Timestamp, true, msg)
@@ -147,7 +147,7 @@ func (s *Service) SendFile(ctx context.Context, tenantID uuid.UUID, req FileRequ
 }
 
 // Upload is a file already on WhatsApp's media servers, ready to be sent by the tenant whose
-// session uploaded it. The hub keeps only this reference, never the file.
+// session uploaded it. Readmark keeps only this reference, never the file.
 type Upload struct {
 	kind     whatsmeow.MediaType
 	mimeType string

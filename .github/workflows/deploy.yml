@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE: ghcr.io/leofalco/hub
+  IMAGE: ghcr.io/leofalco/readmark
 
 jobs:
   test:
@@ -43,7 +43,7 @@ jobs:
           context: .
           platforms: linux/amd64
           push: true
-          build-args: HUB_RELEASE=${{ github.sha }}
+          build-args: READMARK_RELEASE=${{ github.sha }}
           tags: |
             ${{ env.IMAGE }}:${{ github.sha }}
             ${{ env.IMAGE }}:latest
@@ -59,14 +59,14 @@ jobs:
     timeout-minutes: 15
     environment:
       name: production
-      url: https://${{ vars.HUB_DOMAIN }}
+      url: https://${{ vars.READMARK_DOMAIN }}
     permissions:
       contents: read
       packages: read
     env:
       DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
       DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-      HUB_DOMAIN: ${{ vars.HUB_DOMAIN }}
+      READMARK_DOMAIN: ${{ vars.READMARK_DOMAIN }}
       TAG: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v7
@@ -76,8 +76,8 @@ jobs:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
-          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_USER" ] || [ -z "$HUB_DOMAIN" ]; then
-            echo "DEPLOY_HOST, DEPLOY_USER (secrets) and HUB_DOMAIN (variable) are required" >&2
+          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_USER" ] || [ -z "$READMARK_DOMAIN" ]; then
+            echo "DEPLOY_HOST, DEPLOY_USER (secrets) and READMARK_DOMAIN (variable) are required" >&2
             exit 1
           fi
           install -d -m 700 ~/.ssh
@@ -94,9 +94,9 @@ jobs:
             StrictHostKeyChecking yes
           CONF
 
-      # ~/hub/.env is not copied: it is created once on the VM from deploy/env.example.
+      # ~/readmark/.env is not copied: it is created once on the VM from deploy/env.example.
       - name: Copy compose files
-        run: scp deploy/compose.yaml deploy/Caddyfile deploy-target:hub/
+        run: scp deploy/compose.yaml deploy/Caddyfile deploy-target:readmark/
 
       - name: Pull and restart
         env:
@@ -110,8 +110,8 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | ssh deploy-target "docker login ghcr.io -u '$GHCR_USER' --password-stdin"
           ssh deploy-target bash -s -- "$TAG" <<'REMOTE'
           set -eu
-          cd ~/hub
-          export HUB_IMAGE_TAG="$1"
+          cd ~/readmark
+          export READMARK_IMAGE_TAG="$1"
           status=0
           docker compose pull || status=$?
           docker logout ghcr.io >/dev/null
@@ -123,7 +123,7 @@ jobs:
 
       - name: Health check
         run: |
-          url="https://$HUB_DOMAIN/healthz"
+          url="https://$READMARK_DOMAIN/healthz"
           for i in $(seq 1 30); do
             code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$url" || true)
             echo "attempt $i: $url answered $code"
@@ -133,5 +133,5 @@ jobs:
             sleep 10
           done
           echo "health check failed; recent logs:" >&2
-          ssh deploy-target "cd hub && docker compose logs --tail 50 hub caddy" || true
+          ssh deploy-target "cd readmark && docker compose logs --tail 50 readmark caddy" || true
           exit 1

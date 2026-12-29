@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/bridge"
-	"github.com/LeoFalco/hub/internal/ratelimit"
+	"github.com/LeoFalco/readmark/internal/bridge"
+	"github.com/LeoFalco/readmark/internal/ratelimit"
 	"github.com/google/uuid"
 )
 

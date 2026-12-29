@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/db"
+	"github.com/LeoFalco/readmark/internal/db"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"

@@ -101,7 +101,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	clientID := newToken("hub_client_")
+	clientID := newToken("readmark_client_")
 	var issued int64
 	err = s.pool.QueryRow(r.Context(), `INSERT INTO oauth_clients (client_id, name, redirect_uris)
 		VALUES ($1, $2, $3) RETURNING extract(epoch FROM created_at)::bigint`,

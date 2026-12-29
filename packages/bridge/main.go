@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/LeoFalco/hub/packages/bridgeapi"
+	"github.com/LeoFalco/readmark/packages/bridgeapi"
 
 	"github.com/mdp/qrterminal"
 	"go.mau.fi/whatsmeow"

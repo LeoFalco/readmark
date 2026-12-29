@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/LeoFalco/hub/packages/tools"
-	"github.com/LeoFalco/hub/packages/whatsapp"
+	"github.com/LeoFalco/readmark/packages/tools"
+	"github.com/LeoFalco/readmark/packages/whatsapp"
 )
 
 const contactNameSQL = "COALESCE(NULLIF(c.full_name, ''), NULLIF(c.push_name, ''), NULLIF(c.business_name, ''))"

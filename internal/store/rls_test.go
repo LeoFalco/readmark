@@ -6,15 +6,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/LeoFalco/hub/internal/db"
-	"github.com/LeoFalco/hub/internal/db/dbtest"
-	"github.com/LeoFalco/hub/internal/store"
+	"github.com/LeoFalco/readmark/internal/db"
+	"github.com/LeoFalco/readmark/internal/db/dbtest"
+	"github.com/LeoFalco/readmark/internal/store"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// TestRowLevelSecurityIsolatesTenants proves, as the non-superuser role hub_app, that a tenant sees
+// TestRowLevelSecurityIsolatesTenants proves, as the non-superuser role readmark_app, that a tenant sees
 // and writes only its own rows.
 func TestRowLevelSecurityIsolatesTenants(t *testing.T) {
 	d := dbtest.Open(t)
