@@ -2,6 +2,7 @@ package whatsapp
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"strings"
 	"testing"
@@ -20,7 +21,19 @@ type fakeGroups struct {
 	changed     []types.GroupParticipant
 	left        types.JID
 	createdWith whatsmeow.ReqCreateGroup
+	reset       bool
+	photo       []byte
 	err         error
+}
+
+func (f *fakeGroups) GetGroupInviteLink(_ context.Context, jid types.JID, reset bool) (string, error) {
+	f.reset = reset
+	return "https://chat.whatsapp.com/" + jid.User, f.err
+}
+
+func (f *fakeGroups) SetGroupPhoto(_ context.Context, _ types.JID, avatar []byte) (string, error) {
+	f.photo = avatar
+	return "photo-id", f.err
 }
 
 func (f *fakeGroups) CreateGroup(_ context.Context, req whatsmeow.ReqCreateGroup) (*types.GroupInfo, error) {
@@ -57,6 +70,8 @@ func TestGroupActions(t *testing.T) {
 	list := func(jid string) (string, error) { return GroupParticipants(ctx, client, names, jid) }
 	add := func(jid string) (string, error) { return AddGroupParticipants(ctx, client, jid, []string{"5511001"}) }
 	leave := func(jid string) (string, error) { return LeaveGroup(ctx, client, jid) }
+	invite := func(jid string) (string, error) { return GroupInviteLink(ctx, client, jid, true) }
+	photo := func(jid string) (string, error) { return SetGroupPhoto(ctx, client, jid, "/9j/AA==") }
 
 	for _, c := range []struct {
 		name    string
@@ -67,6 +82,8 @@ func TestGroupActions(t *testing.T) {
 		{"list", list, nil, "Team: 2 participant(s)\nAna (5511001)\n (905)"},
 		{"add", add, []types.GroupParticipant{{JID: ana}}, "1 participant(s) added"},
 		{"leave", leave, nil, "left group " + group},
+		{"invite", invite, nil, "https://chat.whatsapp.com/120"},
+		{"photo", photo, nil, "photo set for group " + group},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			client.changed, client.err = c.changed, nil
@@ -85,6 +102,9 @@ func TestGroupActions(t *testing.T) {
 	}
 	if client.left.String() != group {
 		t.Errorf("left %s", client.left)
+	}
+	if !client.reset || string(client.photo) != "\xff\xd8\xff\x00" {
+		t.Errorf("reset %v, photo %x", client.reset, client.photo)
 	}
 
 	client.changed, client.err = []types.GroupParticipant{{JID: ana, Error: 403}}, nil
@@ -130,6 +150,24 @@ func TestCreateGroup(t *testing.T) {
 	client.err = errOffline
 	if _, err := CreateGroup(ctx, client, "Team", []string{"5511001"}); !errors.Is(err, errOffline) {
 		t.Errorf("error %v does not wrap the client's", err)
+	}
+}
+
+func TestSetGroupPhotoRefusesBadPhotos(t *testing.T) {
+	ctx := context.Background()
+	client := &fakeGroups{}
+	tooBig := base64.StdEncoding.EncodeToString(append([]byte{0xFF, 0xD8, 0xFF}, make([]byte, MaxGroupPhotoBytes)...))
+	for name, photo := range map[string]string{
+		"not base64": "not base64!",
+		"png":        base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n")),
+		"too big":    tooBig,
+	} {
+		if _, err := SetGroupPhoto(ctx, client, group, photo); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	if client.photo != nil {
+		t.Error("a refused photo reached WhatsApp")
 	}
 }
 

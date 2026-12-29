@@ -1548,5 +1548,45 @@
       "type": "object"
     },
     "name": "create_group"
+  },
+  {
+    "description": "Get a WhatsApp group's invite link, to bring in someone whose privacy settings refuse being\n    added. Requires being an admin of the group.\n\n    Args:\n        group_jid: The group JID (ends with @g.us, from list_chats)\n        reset: Revoke the current link and make a new one; whoever has the old link can no longer join (default False)",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "group_jid": {
+          "type": "string"
+        },
+        "reset": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "group_jid"
+      ],
+      "type": "object"
+    },
+    "name": "get_group_invite_link"
+  },
+  {
+    "description": "Replace a WhatsApp group's photo. Requires being an admin of the group, unless it lets everyone\n    edit its info.\n\n    Args:\n        group_jid: The group JID (ends with @g.us, from list_chats)\n        photo_base64: A square JPEG (640x640 is what WhatsApp shows), base64 encoded, at most 1048576 bytes; it is not resized",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "group_jid": {
+          "type": "string"
+        },
+        "photo_base64": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "group_jid",
+        "photo_base64"
+      ],
+      "type": "object"
+    },
+    "name": "set_group_photo"
   }
 ]

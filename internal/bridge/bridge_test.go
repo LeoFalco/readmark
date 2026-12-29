@@ -324,6 +324,13 @@ func TestFilesMediaHistoryPollsAndNumbers(t *testing.T) {
 		t.Fatalf("CreateGroup = %q, %v", created, err)
 	}
 
+	if link, err := e.svc.GroupInviteLink(ctx, e.tenant, group, false); err != nil || link != "https://chat.whatsapp.com/"+groupJID.User {
+		t.Fatalf("GroupInviteLink = %q, %v", link, err)
+	}
+	if out, err := e.svc.SetGroupPhoto(ctx, e.tenant, group, "/9j/AA=="); err != nil || out != "photo set for group "+group || len(e.wa.Photos[groupJID]) != 4 {
+		t.Fatalf("SetGroupPhoto = %q, %v; photos %v", out, err, e.wa.Photos)
+	}
+
 	if out, err := e.svc.LeaveGroup(ctx, e.tenant, group); err != nil || out != "left group "+group || !slices.Equal(e.wa.Left, []types.JID{groupJID}) {
 		t.Fatalf("LeaveGroup = %q, %v; left %v", out, err, e.wa.Left)
 	}

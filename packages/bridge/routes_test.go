@@ -254,6 +254,18 @@ func TestGroupCreateRoute(t *testing.T) {
 	rt.expect("/api/group_create", `{"name":"Team","participants":["5511888"]}`, false, "error creating group: rate limited")
 }
 
+func TestGroupInviteAndPhotoRoutes(t *testing.T) {
+	rt := newRouteTester(t)
+	const group = "120-team@g.us"
+	rt.expectBadRequest("/api/group_invite", `{`, `{}`)
+	rt.expect("/api/group_invite", `{"group_jid":"`+group+`"}`, true, "https://chat.whatsapp.com/120-team")
+	rt.expectBadRequest("/api/group_photo", `{`, `{}`, `{"group_jid":"`+group+`"}`)
+	rt.expect("/api/group_photo", `{"group_jid":"`+group+`","photo_base64":"/9j/AA=="}`, true, "photo set for group "+group)
+	if string(rt.api.photo) != "\xff\xd8\xff\x00" {
+		t.Errorf("photo = %x", rt.api.photo)
+	}
+}
+
 func TestGroupLeaveRoute(t *testing.T) {
 	rt := newRouteTester(t)
 	const group = "120-leave@g.us"

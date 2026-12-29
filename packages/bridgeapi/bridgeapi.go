@@ -54,6 +54,8 @@ const (
 	GroupAdd       Route[GroupAddRequest]     = "group_add"
 	GroupInfo      Route[GroupRequest]        = "group_info"
 	GroupLeave     Route[GroupRequest]        = "group_leave"
+	GroupInvite    Route[GroupInviteRequest]  = "group_invite"
+	GroupPhoto     Route[GroupPhotoRequest]   = "group_photo"
 	Poll           Route[PollRequest]         = "poll"
 	PollVotes      Route[PollVotesRequest]    = "poll_votes"
 	RequestHistory Route[HistoryRequest]      = "request_history"
@@ -124,6 +126,16 @@ type GroupCreateRequest struct {
 type GroupAddRequest struct {
 	GroupJID     string   `json:"group_jid"`
 	Participants []string `json:"participants"`
+}
+
+type GroupInviteRequest struct {
+	GroupJID string `json:"group_jid"`
+	Reset    bool   `json:"reset,omitempty"`
+}
+
+type GroupPhotoRequest struct {
+	GroupJID    string `json:"group_jid"`
+	PhotoBase64 string `json:"photo_base64"`
 }
 
 type PollRequest struct {

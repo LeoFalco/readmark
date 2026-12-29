@@ -180,6 +180,12 @@ Args:
 	addTool(s, send, tools.LeaveGroup, func(c call, a bridgeapi.GroupRequest) (any, error) {
 		return result(b.LeaveGroup(c.ctx, c.tenant, a.GroupJID))
 	})
+	addTool(s, send, tools.GetGroupInviteLink, func(c call, a bridgeapi.GroupInviteRequest) (any, error) {
+		return result(b.GroupInviteLink(c.ctx, c.tenant, a.GroupJID, a.Reset))
+	})
+	addTool(s, send, tools.SetGroupPhoto, func(c call, a bridgeapi.GroupPhotoRequest) (any, error) {
+		return result(b.SetGroupPhoto(c.ctx, c.tenant, a.GroupJID, a.PhotoBase64))
+	})
 	addTool(s, send, tools.SendPoll, func(c call, a bridgeapi.PollRequest) (any, error) {
 		return result(b.SendPoll(c.ctx, c.tenant, a.ChatJID, a.Question, a.Options, a.SelectableCount))
 	})

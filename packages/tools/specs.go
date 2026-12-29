@@ -245,6 +245,21 @@ Args:
 Args:
     group_jid: The group JID (ends with @g.us, from list_chats)`}
 
+	GetGroupInviteLink = Spec[bridgeapi.GroupInviteRequest]{Name: "get_group_invite_link", Description: `Get a WhatsApp group's invite link, to bring in someone whose privacy settings refuse being
+added. Requires being an admin of the group.
+
+Args:
+    group_jid: The group JID (ends with @g.us, from list_chats)
+    reset: Revoke the current link and make a new one; whoever has the old link can no longer join (default False)`,
+		Fixes: []SchemaFix{Defaults(map[string]any{"reset": false})}}
+
+	SetGroupPhoto = Spec[bridgeapi.GroupPhotoRequest]{Name: "set_group_photo", Description: fmt.Sprintf(`Replace a WhatsApp group's photo. Requires being an admin of the group, unless it lets everyone
+edit its info.
+
+Args:
+    group_jid: The group JID (ends with @g.us, from list_chats)
+    photo_base64: A square JPEG (640x640 is what WhatsApp shows), base64 encoded, at most %d bytes; it is not resized`, whatsapp.MaxGroupPhotoBytes)}
+
 	SendPoll = Spec[bridgeapi.PollRequest]{Name: "send_poll", Description: fmt.Sprintf(`Send a native WhatsApp poll to a chat or group.
 
 Args:

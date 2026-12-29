@@ -32,6 +32,7 @@ type Fake struct {
 	LIDs     map[types.JID]types.JID
 	Groups   map[types.JID]*types.GroupInfo
 	Left     []types.JID
+	Photos   map[types.JID][]byte
 	// Media is what Download returns; Vote is what DecryptPollVote returns.
 	Media  []byte
 	Vote   *waE2E.PollVoteMessage
@@ -151,6 +152,25 @@ func (f *Fake) CreateGroup(_ context.Context, req whatsmeow.ReqCreateGroup) (*ty
 	}
 	f.Groups[info.JID] = info
 	return info, nil
+}
+
+// GetGroupInviteLink answers a link made from the group JID, with a different one after a reset.
+func (f *Fake) GetGroupInviteLink(_ context.Context, jid types.JID, reset bool) (string, error) {
+	if reset {
+		return "https://chat.whatsapp.com/new-" + jid.User, nil
+	}
+	return "https://chat.whatsapp.com/" + jid.User, nil
+}
+
+// SetGroupPhoto records the photo in Photos by group.
+func (f *Fake) SetGroupPhoto(_ context.Context, jid types.JID, avatar []byte) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.Photos == nil {
+		f.Photos = map[types.JID][]byte{}
+	}
+	f.Photos[jid] = avatar
+	return "photo-id", nil
 }
 func (f *Fake) LeaveGroup(_ context.Context, jid types.JID) error {
 	f.mu.Lock()

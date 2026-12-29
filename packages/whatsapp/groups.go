@@ -1,7 +1,10 @@
 package whatsapp
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -15,7 +18,9 @@ const MaxGroupNameLength = 25
 type GroupClient interface {
 	CreateGroup(ctx context.Context, req whatsmeow.ReqCreateGroup) (*types.GroupInfo, error)
 	GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error)
+	GetGroupInviteLink(ctx context.Context, jid types.JID, reset bool) (string, error)
 	LeaveGroup(ctx context.Context, jid types.JID) error
+	SetGroupPhoto(ctx context.Context, jid types.JID, avatar []byte) (string, error)
 	UpdateGroupParticipants(ctx context.Context, jid types.JID, participantChanges []types.JID, action whatsmeow.ParticipantChange) ([]types.GroupParticipant, error)
 }
 
@@ -110,6 +115,49 @@ func AddGroupParticipants(ctx context.Context, client GroupClient, groupJID stri
 		return "", fmt.Errorf("not added: %s", strings.Join(failures, ", "))
 	}
 	return fmt.Sprintf("%d participant(s) added", len(result)), nil
+}
+
+// GroupInviteLink gives the group's invite link, the way to bring in someone whose privacy settings
+// refuse being added. reset revokes the current link first. The owner must be a group admin.
+func GroupInviteLink(ctx context.Context, client GroupClient, groupJID string, reset bool) (string, error) {
+	group, err := ParseGroupJID(groupJID)
+	if err != nil {
+		return "", fmt.Errorf("invalid group_jid: %w", err)
+	}
+	link, err := client.GetGroupInviteLink(ctx, group, reset)
+	if err != nil {
+		return "", fmt.Errorf("error getting invite link: %w", err)
+	}
+	return link, nil
+}
+
+// MaxGroupPhotoBytes bounds the photo sent to WhatsApp, which expects a small square JPEG (640x640).
+const MaxGroupPhotoBytes = 1 << 20
+
+// SetGroupPhoto replaces the group's photo with a base64 JPEG. WhatsApp does not resize it: the caller
+// sends it square. The owner must be a group admin, unless the group lets everyone edit its info.
+func SetGroupPhoto(ctx context.Context, client GroupClient, groupJID, photoBase64 string) (string, error) {
+	group, err := ParseGroupJID(groupJID)
+	if err != nil {
+		return "", fmt.Errorf("invalid group_jid: %w", err)
+	}
+	if base64.StdEncoding.DecodedLen(len(photoBase64)) > MaxGroupPhotoBytes+2 {
+		return "", fmt.Errorf("the photo must have at most %d bytes", MaxGroupPhotoBytes)
+	}
+	jpeg, err := base64.StdEncoding.DecodeString(photoBase64)
+	if err != nil {
+		return "", fmt.Errorf("photo_base64 is not valid base64: %w", err)
+	}
+	if len(jpeg) > MaxGroupPhotoBytes {
+		return "", fmt.Errorf("the photo must have at most %d bytes", MaxGroupPhotoBytes)
+	}
+	if !bytes.HasPrefix(jpeg, []byte{0xFF, 0xD8, 0xFF}) {
+		return "", errors.New("the photo must be a JPEG")
+	}
+	if _, err := client.SetGroupPhoto(ctx, group, jpeg); err != nil {
+		return "", fmt.Errorf("error setting group photo: %w", err)
+	}
+	return "photo set for group " + group.String(), nil
 }
 
 func LeaveGroup(ctx context.Context, client GroupClient, groupJID string) (string, error) {

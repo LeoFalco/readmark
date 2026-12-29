@@ -25,6 +25,7 @@ type whatsAppAPI interface {
 	Disconnect()
 	Download(ctx context.Context, msg whatsmeow.DownloadableMessage) ([]byte, error)
 	GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error)
+	GetGroupInviteLink(ctx context.Context, jid types.JID, reset bool) (string, error)
 	GetQRChannel(ctx context.Context) (<-chan whatsmeow.QRChannelItem, error)
 	IsConnected() bool
 	IsOnWhatsApp(ctx context.Context, phones []string) ([]types.IsOnWhatsAppResponse, error)
@@ -36,6 +37,7 @@ type whatsAppAPI interface {
 	SendPeerMessage(ctx context.Context, message *waE2E.Message) (whatsmeow.SendResponse, error)
 	SendMessage(ctx context.Context, to types.JID, message *waE2E.Message, extra ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error)
 	SendPresence(ctx context.Context, state types.Presence) error
+	SetGroupPhoto(ctx context.Context, jid types.JID, avatar []byte) (string, error)
 	SubscribePresence(ctx context.Context, jid types.JID) error
 	UpdateGroupParticipants(ctx context.Context, jid types.JID, participantChanges []types.JID, action whatsmeow.ParticipantChange) ([]types.GroupParticipant, error)
 	WaitForConnection(timeout time.Duration) bool
