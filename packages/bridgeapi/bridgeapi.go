@@ -50,6 +50,7 @@ const (
 	MarkRead       Route[ChatRequest]         = "mark_read"
 	Typing         Route[TypingRequest]       = "typing"
 	LastSeen       Route[LastSeenRequest]     = "last_seen"
+	GroupCreate    Route[GroupCreateRequest]  = "group_create"
 	GroupAdd       Route[GroupAddRequest]     = "group_add"
 	GroupInfo      Route[GroupRequest]        = "group_info"
 	GroupLeave     Route[GroupRequest]        = "group_leave"
@@ -113,6 +114,11 @@ type LastSeenRequest struct {
 
 type GroupRequest struct {
 	GroupJID string `json:"group_jid"`
+}
+
+type GroupCreateRequest struct {
+	Name         string   `json:"name"`
+	Participants []string `json:"participants"`
 }
 
 type GroupAddRequest struct {

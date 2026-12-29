@@ -20,6 +20,7 @@ type whatsAppAPI interface {
 	BuildReaction(chat, sender types.JID, id types.MessageID, reaction string) *waE2E.Message
 	BuildRevoke(chat, sender types.JID, id types.MessageID) *waE2E.Message
 	Connect() error
+	CreateGroup(ctx context.Context, req whatsmeow.ReqCreateGroup) (*types.GroupInfo, error)
 	DecryptPollVote(ctx context.Context, vote *events.Message) (*waE2E.PollVoteMessage, error)
 	Disconnect()
 	Download(ctx context.Context, msg whatsmeow.DownloadableMessage) ([]byte, error)

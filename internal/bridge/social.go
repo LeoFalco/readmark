@@ -36,6 +36,15 @@ func (s *Service) GroupParticipants(ctx context.Context, tenantID uuid.UUID, gro
 	return message, ss.explain(err)
 }
 
+func (s *Service) CreateGroup(ctx context.Context, tenantID uuid.UUID, name string, participants []string) (string, error) {
+	ss, err := s.session(tenantID)
+	if err != nil {
+		return "", err
+	}
+	message, err := whatsapp.CreateGroup(ctx, ss.wa, name, participants)
+	return message, ss.explain(err)
+}
+
 // AddGroupParticipants adds people to a group; the owner must be a group admin.
 func (s *Service) AddGroupParticipants(ctx context.Context, tenantID uuid.UUID, groupJID string, participants []string) (string, error) {
 	ss, err := s.session(tenantID)

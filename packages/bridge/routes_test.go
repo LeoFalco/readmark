@@ -243,6 +243,17 @@ func TestGroupAddRoute(t *testing.T) {
 	rt.expect("/api/group_add", `{"group_jid":"`+group+`","participants":["5511888"]}`, false, "error adding participants: not admin")
 }
 
+func TestGroupCreateRoute(t *testing.T) {
+	rt := newRouteTester(t)
+	rt.expectBadRequest("/api/group_create", `{`, `{}`, `{"name":"Team"}`, `{"participants":["5511888"]}`)
+	rt.expect("/api/group_create", `{"name":"Team","participants":["5511888"]}`, true, "created group Team (120-new@g.us)")
+	if len(rt.api.created) != 1 || rt.api.created[0].Name != "Team" || rt.api.created[0].Participants[0].User != "5511888" {
+		t.Errorf("created = %+v", rt.api.created)
+	}
+	rt.api.createErr = errors.New("rate limited")
+	rt.expect("/api/group_create", `{"name":"Team","participants":["5511888"]}`, false, "error creating group: rate limited")
+}
+
 func TestGroupLeaveRoute(t *testing.T) {
 	rt := newRouteTester(t)
 	const group = "120-leave@g.us"

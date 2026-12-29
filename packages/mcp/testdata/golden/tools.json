@@ -1279,6 +1279,45 @@
     }
   },
   {
+    "description": "Create a WhatsApp group with you as its admin and add people to it.\n    WhatsApp may refuse someone whose privacy settings block being added; the group is still created\n    and the answer names them.\n\n    Args:\n        name: The group name, 1 to 25 characters\n        participants: Phone numbers with country code (no + or symbols) or contact JIDs; you are added by yourself\n    ",
+    "inputSchema": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "participants": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Participants",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "participants"
+      ],
+      "title": "create_groupArguments",
+      "type": "object"
+    },
+    "name": "create_group",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "additionalProperties": true,
+          "title": "Result",
+          "type": "object"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "create_groupOutput",
+      "type": "object"
+    }
+  },
+  {
     "description": "Add people to a WhatsApp group. Requires being an admin of the group.\n\n    Args:\n        group_jid: The group JID (ends with @g.us, from list_chats)\n        participants: Phone numbers with country code (no + or symbols) or contact JIDs\n    ",
     "inputSchema": {
       "properties": {

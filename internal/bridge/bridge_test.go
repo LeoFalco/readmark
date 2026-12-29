@@ -319,6 +319,11 @@ func TestFilesMediaHistoryPollsAndNumbers(t *testing.T) {
 		t.Fatalf("votes:\n%s", votes)
 	}
 
+	created, err := e.svc.CreateGroup(ctx, e.tenant, "Trip", []string{alice})
+	if err != nil || !strings.HasPrefix(created, "created group Trip (120") {
+		t.Fatalf("CreateGroup = %q, %v", created, err)
+	}
+
 	if out, err := e.svc.LeaveGroup(ctx, e.tenant, group); err != nil || out != "left group "+group || !slices.Equal(e.wa.Left, []types.JID{groupJID}) {
 		t.Fatalf("LeaveGroup = %q, %v; left %v", out, err, e.wa.Left)
 	}

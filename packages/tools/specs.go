@@ -226,6 +226,14 @@ Args:
 Args:
     group_jid: The group JID (ends with @g.us, from list_chats)`}
 
+	CreateGroup = Spec[bridgeapi.GroupCreateRequest]{Name: "create_group", Description: fmt.Sprintf(`Create a WhatsApp group with you as its admin and add people to it.
+WhatsApp may refuse someone whose privacy settings block being added; the group is still created
+and the answer names them.
+
+Args:
+    name: The group name, 1 to %d characters
+    participants: Phone numbers with country code (no + or symbols) or contact JIDs; you are added by yourself`, whatsapp.MaxGroupNameLength)}
+
 	AddGroupParticipants = Spec[bridgeapi.GroupAddRequest]{Name: "add_group_participants", Description: `Add people to a WhatsApp group. Requires being an admin of the group.
 
 Args:
