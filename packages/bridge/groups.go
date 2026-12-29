@@ -14,6 +14,10 @@ func groupInfo(ctx context.Context, client *bridgeClient, req bridgeapi.GroupReq
 	return whatsapp.GroupParticipants(ctx, client, names, req.GroupJID)
 }
 
+func createGroup(ctx context.Context, client *bridgeClient, req bridgeapi.GroupCreateRequest) (string, error) {
+	return whatsapp.CreateGroup(ctx, client, req.Name, req.Participants)
+}
+
 func addParticipants(ctx context.Context, client *bridgeClient, req bridgeapi.GroupAddRequest) (string, error) {
 	return whatsapp.AddGroupParticipants(ctx, client, req.GroupJID, req.Participants)
 }

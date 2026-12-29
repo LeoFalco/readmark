@@ -125,6 +125,8 @@ func newRESTHandler(client *bridgeClient, token string) http.Handler {
 		}, setTyping)
 	route(mux, client, bridgeapi.LastSeen, "POST with recipient is required",
 		func(r bridgeapi.LastSeenRequest) bool { return r.Recipient != "" }, lastSeen)
+	route(mux, client, bridgeapi.GroupCreate, "POST with name and participants is required",
+		func(r bridgeapi.GroupCreateRequest) bool { return r.Name != "" && len(r.Participants) > 0 }, createGroup)
 	route(mux, client, bridgeapi.GroupAdd, "POST with group_jid and participants is required",
 		func(r bridgeapi.GroupAddRequest) bool { return r.GroupJID != "" && len(r.Participants) > 0 }, addParticipants)
 	route(mux, client, bridgeapi.GroupLeave, "POST with group_jid is required",

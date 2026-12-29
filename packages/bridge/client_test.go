@@ -63,6 +63,8 @@ type fakeAPI struct {
 	markRead    []markReadCall
 	markReadErr error
 
+	created     []whatsmeow.ReqCreateGroup
+	createErr   error
 	added       []types.JID
 	addResult   []types.GroupParticipant
 	addErr      error
@@ -201,6 +203,14 @@ func (f *fakeAPI) SendMessage(ctx context.Context, to types.JID, msg *waE2E.Mess
 	}
 	f.sent = append(f.sent, sentMessage{to, msg})
 	return f.sendResp, nil
+}
+
+func (f *fakeAPI) CreateGroup(ctx context.Context, req whatsmeow.ReqCreateGroup) (*types.GroupInfo, error) {
+	if f.createErr != nil {
+		return nil, f.createErr
+	}
+	f.created = append(f.created, req)
+	return &types.GroupInfo{JID: types.NewJID("120-new", types.GroupServer), GroupName: types.GroupName{Name: req.Name}}, nil
 }
 
 func (f *fakeAPI) LeaveGroup(ctx context.Context, jid types.JID) error {

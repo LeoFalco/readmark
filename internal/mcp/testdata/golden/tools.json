@@ -1522,5 +1522,31 @@
       "type": "object"
     },
     "name": "leave_group"
+  },
+  {
+    "description": "Create a WhatsApp group with you as its admin and add people to it.\n    WhatsApp may refuse someone whose privacy settings block being added; the group is still created\n    and the answer names them.\n\n    Args:\n        name: The group name, 1 to 25 characters\n        participants: Phone numbers with country code (no + or symbols) or contact JIDs; you are added by yourself",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "participants": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "participants"
+      ],
+      "type": "object"
+    },
+    "name": "create_group"
   }
 ]

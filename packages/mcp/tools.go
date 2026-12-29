@@ -113,6 +113,7 @@ Returns:
 	addTool(s, tools.SetTyping, writeTool(bridgeapi.Typing))
 	addTool(s, tools.GetLastSeen, lookupTool(bridgeapi.LastSeen))
 	addTool(s, tools.ForwardMessage, writeTool(bridgeapi.Forward))
+	addTool(s, tools.CreateGroup, writeTool(bridgeapi.GroupCreate))
 	addTool(s, tools.AddGroupParticipants, writeTool(bridgeapi.GroupAdd))
 	addTool(s, tools.LeaveGroup, writeTool(bridgeapi.GroupLeave))
 	addTool(s, tools.SendPoll, writeTool(bridgeapi.Poll))

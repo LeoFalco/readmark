@@ -136,6 +136,22 @@ func (f *Fake) SendMessage(_ context.Context, to types.JID, msg *waE2E.Message, 
 	f.NextID++
 	return whatsmeow.SendResponse{ID: fmt.Sprintf("SENT%d", f.NextID), Timestamp: time.Now().Truncate(time.Microsecond)}, nil
 }
+
+// CreateGroup registers the group in Groups under a new JID, with every participant added.
+func (f *Fake) CreateGroup(_ context.Context, req whatsmeow.ReqCreateGroup) (*types.GroupInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.NextID++
+	info := &types.GroupInfo{JID: types.NewJID(fmt.Sprintf("120%d", f.NextID), types.GroupServer), GroupName: types.GroupName{Name: req.Name}}
+	for _, j := range req.Participants {
+		info.Participants = append(info.Participants, types.GroupParticipant{JID: j})
+	}
+	if f.Groups == nil {
+		f.Groups = map[types.JID]*types.GroupInfo{}
+	}
+	f.Groups[info.JID] = info
+	return info, nil
+}
 func (f *Fake) LeaveGroup(_ context.Context, jid types.JID) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -171,6 +171,9 @@ Args:
 	addTool(s, send, tools.ForwardMessage, func(c call, a bridgeapi.ForwardRequest) (any, error) {
 		return result(b.Forward(c.ctx, c.tenant, a.ChatJID, a.MessageID, a.Recipient))
 	})
+	addTool(s, send, tools.CreateGroup, func(c call, a bridgeapi.GroupCreateRequest) (any, error) {
+		return result(b.CreateGroup(c.ctx, c.tenant, a.Name, a.Participants))
+	})
 	addTool(s, send, tools.AddGroupParticipants, func(c call, a bridgeapi.GroupAddRequest) (any, error) {
 		return result(b.AddGroupParticipants(c.ctx, c.tenant, a.GroupJID, a.Participants))
 	})

@@ -3,6 +3,7 @@ package whatsapp
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"go.mau.fi/whatsmeow"
@@ -15,10 +16,16 @@ var errOffline = errors.New("offline")
 
 // fakeGroups answers every call with its fields.
 type fakeGroups struct {
-	info    *types.GroupInfo
-	changed []types.GroupParticipant
-	left    types.JID
-	err     error
+	info        *types.GroupInfo
+	changed     []types.GroupParticipant
+	left        types.JID
+	createdWith whatsmeow.ReqCreateGroup
+	err         error
+}
+
+func (f *fakeGroups) CreateGroup(_ context.Context, req whatsmeow.ReqCreateGroup) (*types.GroupInfo, error) {
+	f.createdWith = req
+	return f.info, f.err
 }
 
 func (f *fakeGroups) GetGroupInfo(context.Context, types.JID) (*types.GroupInfo, error) {
@@ -86,6 +93,43 @@ func TestGroupActions(t *testing.T) {
 	}
 	if _, err := AddGroupParticipants(ctx, client, group, []string{"+55 11"}); err == nil {
 		t.Error("an invalid participant was accepted")
+	}
+}
+
+func TestCreateGroup(t *testing.T) {
+	ctx := context.Background()
+	ana := types.NewJID("5511001", types.DefaultUserServer)
+	bia := types.NewJID("5511002", types.DefaultUserServer)
+	client := &fakeGroups{info: &types.GroupInfo{JID: types.NewJID("120", types.GroupServer), GroupName: types.GroupName{Name: "Team"},
+		Participants: []types.GroupParticipant{{JID: ana}, {JID: bia, Error: 403}}}}
+
+	got, err := CreateGroup(ctx, client, "  Team ", []string{"5511001", "5511002"})
+	if err != nil || got != "created group Team ("+group+"); not added: 5511002@s.whatsapp.net (error 403)" {
+		t.Errorf("got %q, %v", got, err)
+	}
+	if req := client.createdWith; req.Name != "Team" || len(req.Participants) != 2 || req.Participants[0] != ana {
+		t.Errorf("request = %+v", req)
+	}
+
+	client.info.Participants = []types.GroupParticipant{{JID: ana}}
+	if got, err := CreateGroup(ctx, client, "Team", []string{"5511001"}); err != nil || got != "created group Team ("+group+")" {
+		t.Errorf("got %q, %v", got, err)
+	}
+
+	for _, name := range []string{"", "   ", "abcdefghijklmnopqrstuvwxyz"} {
+		if _, err := CreateGroup(ctx, client, name, []string{"5511001"}); err == nil {
+			t.Errorf("name %q was accepted", name)
+		}
+	}
+	if _, err := CreateGroup(ctx, client, strings.Repeat("é", MaxGroupNameLength), []string{"5511001"}); err != nil {
+		t.Errorf("a 25 character name with accents was refused: %v", err)
+	}
+	if _, err := CreateGroup(ctx, client, "Team", []string{"+55 11"}); err == nil {
+		t.Error("an invalid participant was accepted")
+	}
+	client.err = errOffline
+	if _, err := CreateGroup(ctx, client, "Team", []string{"5511001"}); !errors.Is(err, errOffline) {
+		t.Errorf("error %v does not wrap the client's", err)
 	}
 }
 
