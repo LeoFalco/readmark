@@ -134,19 +134,25 @@ func GroupInviteLink(ctx context.Context, client GroupClient, groupJID string, r
 // MaxGroupPhotoBytes bounds the photo sent to WhatsApp, which expects a small square JPEG (640x640).
 const MaxGroupPhotoBytes = 1 << 20
 
-// SetGroupPhoto replaces the group's photo with a base64 JPEG. WhatsApp does not resize it: the caller
-// sends it square. The owner must be a group admin, unless the group lets everyone edit its info.
-func SetGroupPhoto(ctx context.Context, client GroupClient, groupJID, photoBase64 string) (string, error) {
-	group, err := ParseGroupJID(groupJID)
-	if err != nil {
-		return "", fmt.Errorf("invalid group_jid: %w", err)
-	}
+// DecodeGroupPhoto decodes the photo_base64 argument, refusing one far above MaxGroupPhotoBytes
+// before decoding it.
+func DecodeGroupPhoto(photoBase64 string) ([]byte, error) {
 	if base64.StdEncoding.DecodedLen(len(photoBase64)) > MaxGroupPhotoBytes+2 {
-		return "", fmt.Errorf("the photo must have at most %d bytes", MaxGroupPhotoBytes)
+		return nil, fmt.Errorf("the photo must have at most %d bytes", MaxGroupPhotoBytes)
 	}
 	jpeg, err := base64.StdEncoding.DecodeString(photoBase64)
 	if err != nil {
-		return "", fmt.Errorf("photo_base64 is not valid base64: %w", err)
+		return nil, fmt.Errorf("photo_base64 is not valid base64: %w", err)
+	}
+	return jpeg, nil
+}
+
+// SetGroupPhoto replaces the group's photo with a JPEG. WhatsApp does not resize it: the caller
+// sends it square. The owner must be a group admin, unless the group lets everyone edit its info.
+func SetGroupPhoto(ctx context.Context, client GroupClient, groupJID string, jpeg []byte) (string, error) {
+	group, err := ParseGroupJID(groupJID)
+	if err != nil {
+		return "", fmt.Errorf("invalid group_jid: %w", err)
 	}
 	if len(jpeg) > MaxGroupPhotoBytes {
 		return "", fmt.Errorf("the photo must have at most %d bytes", MaxGroupPhotoBytes)

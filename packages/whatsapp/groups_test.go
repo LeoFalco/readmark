@@ -71,7 +71,7 @@ func TestGroupActions(t *testing.T) {
 	add := func(jid string) (string, error) { return AddGroupParticipants(ctx, client, jid, []string{"5511001"}) }
 	leave := func(jid string) (string, error) { return LeaveGroup(ctx, client, jid) }
 	invite := func(jid string) (string, error) { return GroupInviteLink(ctx, client, jid, true) }
-	photo := func(jid string) (string, error) { return SetGroupPhoto(ctx, client, jid, "/9j/AA==") }
+	photo := func(jid string) (string, error) { return SetGroupPhoto(ctx, client, jid, []byte("\xff\xd8\xff\x00")) }
 
 	for _, c := range []struct {
 		name    string
@@ -162,7 +162,11 @@ func TestSetGroupPhotoRefusesBadPhotos(t *testing.T) {
 		"png":        base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n")),
 		"too big":    tooBig,
 	} {
-		if _, err := SetGroupPhoto(ctx, client, group, photo); err == nil {
+		jpeg, err := DecodeGroupPhoto(photo)
+		if err == nil {
+			_, err = SetGroupPhoto(ctx, client, group, jpeg)
+		}
+		if err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}

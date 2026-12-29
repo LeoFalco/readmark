@@ -69,7 +69,30 @@ func (s *Service) SetGroupPhoto(ctx context.Context, tenantID uuid.UUID, groupJI
 	if err != nil {
 		return "", err
 	}
-	message, err := whatsapp.SetGroupPhoto(ctx, ss.wa, groupJID, photoBase64)
+	jpeg, err := whatsapp.DecodeGroupPhoto(photoBase64)
+	if err != nil {
+		return "", badInput("%w", err)
+	}
+	message, err := whatsapp.SetGroupPhoto(ctx, ss.wa, groupJID, jpeg)
+	return message, ss.explain(err)
+}
+
+// SetGroupPhotoFromUpload sets the group photo from an image Upload of the same tenant. The hub
+// keeps only WhatsApp's reference to the file, so the photo is downloaded back from WhatsApp.
+func (s *Service) SetGroupPhotoFromUpload(ctx context.Context, tenantID uuid.UUID, groupJID string, up Upload) (string, error) {
+	ss, err := s.session(tenantID)
+	if err != nil {
+		return "", err
+	}
+	image := up.message("").GetImageMessage()
+	if image == nil || up.mimeType != "image/jpeg" {
+		return "", badInput("the upload must be a JPEG image (.jpg or .jpeg)")
+	}
+	jpeg, err := ss.wa.Download(ctx, image)
+	if err != nil {
+		return "", ss.explain(fmt.Errorf("error downloading the uploaded photo: %w", err))
+	}
+	message, err := whatsapp.SetGroupPhoto(ctx, ss.wa, groupJID, jpeg)
 	return message, ss.explain(err)
 }
 
